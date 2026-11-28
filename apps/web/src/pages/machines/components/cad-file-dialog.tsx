@@ -81,24 +81,30 @@ function CadFileBody({ target, dialog }: CadFileBodyProps) {
         <form.AppForm>
             <form.Subscribe selector={(state) => state.isSubmitting}>
                 {(isSubmitting) => (
-                    <DialogForm onSubmit={() => void form.handleSubmit()} submitting={isSubmitting}>
+                    <DialogForm
+                        onSubmit={() => form.handleSubmit()}
+                        submitting={isSubmitting}
+                        footer={
+                            <FormDialogFooter
+                                error={error}
+                                submitLabel="Upload"
+                                onCancel={dialog.close}
+                            />
+                        }
+                    >
                         <FieldGroup>
                             <form.AppField name="file">
                                 {(field) => (
                                     <field.FileUploadForm
                                         label="STEP file"
                                         mode="single"
+                                        disabled={isSubmitting}
                                         accept={STEP_FILE_ACCEPT}
                                         maxSize={STEP_FILE_MAX_SIZE}
                                     />
                                 )}
                             </form.AppField>
                         </FieldGroup>
-                        <FormDialogFooter
-                            error={error}
-                            submitLabel="Upload"
-                            onCancel={dialog.close}
-                        />
                     </DialogForm>
                 )}
             </form.Subscribe>

@@ -123,7 +123,17 @@ function KnowledgeFormBody({ instanceId, item, bucket, dialog }: KnowledgeFormBo
         <form.AppForm>
             <form.Subscribe selector={(state) => state.isSubmitting}>
                 {(isSubmitting) => (
-                    <DialogForm onSubmit={() => void form.handleSubmit()} submitting={isSubmitting}>
+                    <DialogForm
+                        onSubmit={() => form.handleSubmit()}
+                        submitting={isSubmitting}
+                        footer={
+                            <FormDialogFooter
+                                error={error}
+                                submitLabel={item ? 'Save' : 'Add'}
+                                onCancel={dialog.cancel}
+                            />
+                        }
+                    >
                         <FieldGroup className="grid items-start gap-x-6 gap-y-5 sm:grid-cols-2">
                             <div className="sm:col-span-2">
                                 <form.AppField name="statement">
@@ -197,11 +207,6 @@ function KnowledgeFormBody({ instanceId, item, bucket, dialog }: KnowledgeFormBo
                                 )}
                             </form.AppField>
                         </FieldGroup>
-                        <FormDialogFooter
-                            error={error}
-                            submitLabel={item ? 'Save' : 'Add'}
-                            onCancel={dialog.cancel}
-                        />
                     </DialogForm>
                 )}
             </form.Subscribe>
