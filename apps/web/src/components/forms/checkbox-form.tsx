@@ -1,9 +1,8 @@
 import * as React from 'react'
-import { getVisibleFieldErrors } from '@utils/field-errors'
 import { Checkbox } from '../atomic/atoms'
 import { Field, FieldContent, FieldDescription, FieldError } from '../atomic/molecules'
 import { FormLabel } from './form-label'
-import { useFieldContext } from './form-context'
+import { useFormField } from './use-form-field'
 
 export type CheckboxFormProps = Omit<
     React.ComponentProps<typeof Checkbox>,
@@ -11,7 +10,6 @@ export type CheckboxFormProps = Omit<
 > & {
     label: string
     description?: string
-    optional?: boolean
     info?: string
 }
 
@@ -19,41 +17,30 @@ export function CheckboxForm({
     id,
     label,
     description,
-    optional,
     info,
     'aria-describedby': ariaDescribedBy,
     ...props
 }: CheckboxFormProps) {
-    const field = useFieldContext<boolean>()
-
-    const generatedId = React.useId()
-    const checkboxId = id ?? `${generatedId}-checkbox`
-    const descriptionId = description ? `${checkboxId}-description` : undefined
-    const infoId = info ? `${checkboxId}-info` : undefined
-
-    const errors = getVisibleFieldErrors(field.state.meta.errors, field.state.meta.isTouched)
-    const errorId = errors.length > 0 ? `${checkboxId}-error` : undefined
-
-    const describedBy =
-        [ariaDescribedBy, descriptionId, infoId, errorId].filter(Boolean).join(' ') || undefined
+    const { field, controlId, errors, invalid, descriptionId, infoId, errorId, describedBy } =
+        useFormField<boolean>({ id, description, info, 'aria-describedby': ariaDescribedBy })
 
     return (
-        <Field orientation="horizontal" data-invalid={errors.length > 0}>
+        <Field orientation="horizontal" data-invalid={invalid}>
             <Checkbox
                 {...props}
-                id={checkboxId}
+                id={controlId}
                 name={field.name}
                 checked={field.state.value}
                 onBlur={field.handleBlur}
                 onCheckedChange={field.handleChange}
-                aria-invalid={errors.length > 0}
+                aria-invalid={invalid}
                 aria-describedby={describedBy}
             />
             <FieldContent>
                 <FormLabel
-                    htmlFor={checkboxId}
+                    htmlFor={controlId}
                     label={label}
-                    optional={optional}
+                    required={props.required}
                     info={info}
                     infoId={infoId}
                 />

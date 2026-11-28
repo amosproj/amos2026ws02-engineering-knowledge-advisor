@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSelector } from '@tanstack/react-form'
 
-import { Badge, FieldGroup, NativeSelectOption, toast, useAppForm } from '@components'
+import { FieldGroup, NativeSelectOption, toast, useAppForm } from '@components'
 
 import {
     FIELD_HINTS,
@@ -134,13 +134,13 @@ function KnowledgeFormBody({ instanceId, item, bucket, dialog }: KnowledgeFormBo
                             />
                         }
                     >
-                        <FieldGroup className="grid items-start gap-x-6 gap-y-5 sm:grid-cols-2">
+                        <FieldGroup className="grid items-start gap-x-6 sm:grid-cols-2">
                             <div className="sm:col-span-2">
                                 <form.AppField name="statement">
                                     {(field) => (
                                         <field.TextareaForm
                                             label={FIELD_LABELS.statement}
-                                            labelAction={<Badge variant="outline">Required</Badge>}
+                                            required
                                             placeholder={
                                                 bucket?.example ??
                                                 'e.g. Chamfer the nest so parts slide in without jamming.'

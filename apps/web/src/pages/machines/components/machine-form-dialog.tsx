@@ -148,7 +148,9 @@ function MachineFormBody({ machine, dialog }: MachineFormBodyProps) {
                         >
                             <FieldGroup>
                                 <form.AppField name="name">
-                                    {(field) => <field.InputForm label="Name" autoComplete="off" />}
+                                    {(field) => (
+                                        <field.InputForm label="Name" required autoComplete="off" />
+                                    )}
                                 </form.AppField>
                                 <form.AppField name="identifier">
                                     {(field) => (
@@ -179,7 +181,6 @@ function MachineFormBody({ machine, dialog }: MachineFormBodyProps) {
                                         {(field) => (
                                             <field.FileUploadForm
                                                 label="STEP file"
-                                                optional
                                                 info="It can also be uploaded later."
                                                 mode="single"
                                                 disabled={isSubmitting}

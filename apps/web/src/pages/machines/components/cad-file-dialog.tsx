@@ -97,6 +97,7 @@ function CadFileBody({ target, dialog }: CadFileBodyProps) {
                                 {(field) => (
                                     <field.FileUploadForm
                                         label="STEP file"
+                                        required
                                         mode="single"
                                         disabled={isSubmitting}
                                         accept={STEP_FILE_ACCEPT}

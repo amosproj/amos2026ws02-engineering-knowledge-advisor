@@ -1,7 +1,6 @@
 import * as React from 'react'
 import { ViewIcon, ViewOffIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { getVisibleFieldErrors } from '@utils/field-errors'
 import {
     Field,
     FieldDescription,
@@ -12,7 +11,7 @@ import {
     InputGroupInput,
 } from '../atomic/molecules'
 import { FormLabel } from './form-label'
-import { useFieldContext } from './form-context'
+import { useFormField } from './use-form-field'
 
 export type PasswordFormProps = Omit<
     React.ComponentProps<typeof InputGroupInput>,
@@ -20,9 +19,7 @@ export type PasswordFormProps = Omit<
 > & {
     label: string
     description?: React.ReactNode
-    optional?: boolean
     info?: string
-    /** Rendered next to the label, e.g. a "Forgot password?" link. */
     labelAction?: React.ReactNode
     groupClassName?: string
 }
@@ -31,34 +28,37 @@ export function PasswordForm({
     id,
     label,
     description,
-    optional,
     info,
     labelAction,
     groupClassName,
     'aria-describedby': ariaDescribedBy,
     ...props
 }: PasswordFormProps) {
-    const field = useFieldContext<string>()
     const [visible, setVisible] = React.useState(false)
-
-    const generatedId = React.useId()
-    const inputId = id ?? `${generatedId}-input`
-    const errors = getVisibleFieldErrors(field.state.meta.errors, field.state.meta.isTouched)
-    const errorId = errors.length > 0 ? `${inputId}-error` : undefined
-    // Password hints usually restate the rule that failed, so the error replaces them.
-    const showDescription = Boolean(description) && errors.length === 0
-    const descriptionId = showDescription ? `${inputId}-description` : undefined
-    const infoId = info ? `${inputId}-info` : undefined
-
-    const describedBy =
-        [ariaDescribedBy, descriptionId, infoId, errorId].filter(Boolean).join(' ') || undefined
+    const {
+        field,
+        controlId,
+        errors,
+        invalid,
+        showDescription,
+        descriptionId,
+        infoId,
+        errorId,
+        describedBy,
+    } = useFormField<string>({
+        id,
+        description,
+        info,
+        'aria-describedby': ariaDescribedBy,
+        hideDescriptionOnError: true,
+    })
 
     return (
-        <Field data-invalid={errors.length > 0}>
+        <Field data-invalid={invalid}>
             <FormLabel
-                htmlFor={inputId}
+                htmlFor={controlId}
                 label={label}
-                optional={optional}
+                required={props.required}
                 info={info}
                 infoId={infoId}
                 action={labelAction}
@@ -66,13 +66,13 @@ export function PasswordForm({
             <InputGroup className={groupClassName}>
                 <InputGroupInput
                     {...props}
-                    id={inputId}
+                    id={controlId}
                     name={field.name}
                     type={visible ? 'text' : 'password'}
                     value={field.state.value}
                     onBlur={field.handleBlur}
                     onChange={(event) => field.handleChange(event.target.value)}
-                    aria-invalid={errors.length > 0}
+                    aria-invalid={invalid}
                     aria-describedby={describedBy}
                 />
                 <InputGroupAddon align="inline-end">
@@ -81,7 +81,7 @@ export function PasswordForm({
                         className="text-muted-foreground hover:text-foreground"
                         aria-label={visible ? 'Hide password' : 'Show password'}
                         aria-pressed={visible}
-                        aria-controls={inputId}
+                        aria-controls={controlId}
                         onClick={() => setVisible((current) => !current)}
                     >
                         <HugeiconsIcon

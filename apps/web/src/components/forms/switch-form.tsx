@@ -1,9 +1,8 @@
 import * as React from 'react'
-import { getVisibleFieldErrors } from '@utils/field-errors'
 import { Switch } from '../atomic/atoms'
 import { Field, FieldContent, FieldDescription, FieldError } from '../atomic/molecules'
 import { FormLabel } from './form-label'
-import { useFieldContext } from './form-context'
+import { useFormField } from './use-form-field'
 
 export type SwitchFormProps = Omit<
     React.ComponentProps<typeof Switch>,
@@ -11,7 +10,6 @@ export type SwitchFormProps = Omit<
 > & {
     label: string
     description?: string
-    optional?: boolean
     info?: string
 }
 
@@ -19,31 +17,20 @@ export function SwitchForm({
     id,
     label,
     description,
-    optional,
     info,
     'aria-describedby': ariaDescribedBy,
     ...props
 }: SwitchFormProps) {
-    const field = useFieldContext<boolean>()
-
-    const generatedId = React.useId()
-    const switchId = id ?? `${generatedId}-switch`
-    const descriptionId = description ? `${switchId}-description` : undefined
-    const infoId = info ? `${switchId}-info` : undefined
-
-    const errors = getVisibleFieldErrors(field.state.meta.errors, field.state.meta.isTouched)
-    const errorId = errors.length > 0 ? `${switchId}-error` : undefined
-
-    const describedBy =
-        [ariaDescribedBy, descriptionId, infoId, errorId].filter(Boolean).join(' ') || undefined
+    const { field, controlId, errors, invalid, descriptionId, infoId, errorId, describedBy } =
+        useFormField<boolean>({ id, description, info, 'aria-describedby': ariaDescribedBy })
 
     return (
-        <Field orientation="horizontal" data-invalid={errors.length > 0}>
+        <Field orientation="horizontal" data-invalid={invalid}>
             <FieldContent>
                 <FormLabel
-                    htmlFor={switchId}
+                    htmlFor={controlId}
                     label={label}
-                    optional={optional}
+                    required={props.required}
                     info={info}
                     infoId={infoId}
                 />
@@ -54,12 +41,12 @@ export function SwitchForm({
             </FieldContent>
             <Switch
                 {...props}
-                id={switchId}
+                id={controlId}
                 name={field.name}
                 checked={field.state.value}
                 onBlur={field.handleBlur}
                 onCheckedChange={field.handleChange}
-                aria-invalid={errors.length > 0}
+                aria-invalid={invalid}
                 aria-describedby={describedBy}
             />
         </Field>
