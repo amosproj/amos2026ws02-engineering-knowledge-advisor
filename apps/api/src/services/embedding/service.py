@@ -1,0 +1,51 @@
+import asyncio
+
+import numpy as np
+from fastembed import TextEmbedding
+from fastembed.common.model_description import ModelSource, PoolingType
+
+from config.settings import Settings
+from services import EmbeddingService
+
+
+def _prefix_text(text: str, prefix: str) -> str:
+    """Adds a prefix to the text if it doesn't already start with it."""
+    return text if text.startswith(prefix) else f"{prefix}{text}"
+
+
+class FastEmbedService(EmbeddingService):
+    def __init__(self, settings: Settings) -> None:
+        model_name: str = settings.embedding_model
+        if not any(
+            model["model"].lower() == model_name.lower()
+            for model in TextEmbedding.list_supported_models()
+        ):
+            TextEmbedding.add_custom_model(
+                model=model_name,
+                pooling=PoolingType.MEAN,
+                normalization=True,
+                sources=ModelSource(hf=model_name),
+                dim=settings.embedding_dimensions,
+                model_file="onnx/model.onnx",
+            )
+
+        self.name = f"fastembed:{model_name}"
+        self._model = TextEmbedding(model_name=model_name)
+
+    async def embed_texts(self, texts: list[str]) -> np.ndarray:
+        prefixed_texts = [_prefix_text(t, "passage: ") for t in texts]
+
+        def _compute() -> np.ndarray:
+            embeddings_generator = self._model.embed(prefixed_texts, normalize=True)
+            return np.array(list(embeddings_generator), dtype=np.float32)
+
+        return await asyncio.to_thread(_compute)
+
+    async def embed_query(self, query_text: str) -> np.ndarray:
+        prefixed_query = _prefix_text(query_text, "query: ")
+
+        def _compute() -> np.ndarray:
+            embeddings_generator = self._model.embed([prefixed_query], normalize=True)
+            return np.array(next(iter(embeddings_generator)), dtype=np.float32)
+
+        return await asyncio.to_thread(_compute)
