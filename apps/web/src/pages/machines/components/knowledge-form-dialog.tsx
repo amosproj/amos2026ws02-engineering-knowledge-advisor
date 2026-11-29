@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSelector } from '@tanstack/react-form'
 
-import { FieldGroup, NativeSelectOption, toast, useAppForm } from '@components'
+import { FieldGroup, toast, useAppForm } from '@components'
 
 import {
     FIELD_HINTS,
@@ -26,6 +26,16 @@ import {
     type KnowledgeItemView,
 } from '../query/knowledge-api'
 import { DialogForm, FormDialog, FormDialogFooter, type FormDialogControls } from './form-dialog'
+
+const ITEM_TYPE_ITEMS = [
+    { value: '', label: 'No type' },
+    ...ITEM_TYPES.map((type) => ({ value: type, label: type })),
+]
+
+const CONFIDENCE_ITEMS = [
+    { value: '', label: 'Not set' },
+    ...CONFIDENCE_LEVELS.map((level) => ({ value: level, label: level })),
+]
 
 type KnowledgeFormDialogProps = {
     instanceId: string
@@ -161,14 +171,10 @@ function KnowledgeFormBody({ instanceId, item, bucket, dialog }: KnowledgeFormBo
                             </form.AppField>
                             <form.AppField name="itemType">
                                 {(field) => (
-                                    <field.NativeSelectForm label={FIELD_LABELS.itemType}>
-                                        <NativeSelectOption value="">No type</NativeSelectOption>
-                                        {ITEM_TYPES.map((type) => (
-                                            <NativeSelectOption key={type} value={type}>
-                                                {type}
-                                            </NativeSelectOption>
-                                        ))}
-                                    </field.NativeSelectForm>
+                                    <field.SelectForm
+                                        label={FIELD_LABELS.itemType}
+                                        items={ITEM_TYPE_ITEMS}
+                                    />
                                 )}
                             </form.AppField>
                             {DETAIL_FIELDS.map((key) => (
@@ -184,17 +190,11 @@ function KnowledgeFormBody({ instanceId, item, bucket, dialog }: KnowledgeFormBo
                             ))}
                             <form.AppField name="confidence">
                                 {(field) => (
-                                    <field.NativeSelectForm
+                                    <field.SelectForm
                                         label={FIELD_LABELS.confidence}
                                         description={FIELD_HINTS.confidence}
-                                    >
-                                        <NativeSelectOption value="">Not set</NativeSelectOption>
-                                        {CONFIDENCE_LEVELS.map((level) => (
-                                            <NativeSelectOption key={level} value={level}>
-                                                {level}
-                                            </NativeSelectOption>
-                                        ))}
-                                    </field.NativeSelectForm>
+                                        items={CONFIDENCE_ITEMS}
+                                    />
                                 )}
                             </form.AppField>
                             <form.AppField name="reference">

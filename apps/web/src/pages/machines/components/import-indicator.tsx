@@ -39,14 +39,14 @@ export function ImportIndicator() {
                     {items.length === 1 ? 'Upload' : `${items.length} uploads`} · {percent} %
                 </span>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-96">
+            <PopoverContent align="end" className="w-96 max-w-(--available-width)">
                 <PopoverHeader>
                     <PopoverTitle>CAD file uploads</PopoverTitle>
                     <PopoverDescription>
                         Keep this tab open until the files are uploaded.
                     </PopoverDescription>
                 </PopoverHeader>
-                <ul className="flex flex-col gap-3">
+                <ul className="flex max-h-72 flex-col gap-3 overflow-y-auto">
                     {items.map((item) => (
                         <li key={item.machineId} className="flex items-start gap-2">
                             <div className="flex min-w-0 flex-1 flex-col gap-1">

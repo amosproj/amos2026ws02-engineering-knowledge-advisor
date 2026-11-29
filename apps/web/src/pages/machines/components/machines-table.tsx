@@ -44,13 +44,13 @@ export function MachinesTable({ machines }: { machines: MachineView[] | undefine
     return (
         <div className="@container">
             <Table>
-                <TableHeader className="hidden @3xl:table-header-group">
+                <TableHeader className="sr-only @3xl:not-sr-only">
                     <TableRow>
                         <TableHead>Name</TableHead>
-                        <TableHead>Identifier</TableHead>
-                        <TableHead>Customer</TableHead>
+                        <TableHead className={WIDE_COLUMN}>Identifier</TableHead>
+                        <TableHead className={WIDE_COLUMN}>Customer</TableHead>
                         <TableHead className={WIDEST_COLUMN}>CAD file</TableHead>
-                        <TableHead>Status</TableHead>
+                        <TableHead className={WIDE_COLUMN}>Status</TableHead>
                         <TableHead className="w-10">
                             <span className="sr-only">Actions</span>
                         </TableHead>
@@ -145,7 +145,21 @@ function MachineRow({ machine }: { machine: MachineView }) {
                             {record.name}
                         </Link>
                         <p className="truncate @3xl:hidden">
-                            {[record.identifier, record.customer].filter(Boolean).join(' · ')}
+                            {record.identifier ? (
+                                <span>
+                                    <span className="sr-only">Identifier: </span>
+                                    {record.identifier}
+                                </span>
+                            ) : null}
+                            {record.identifier && record.customer ? (
+                                <span aria-hidden="true"> · </span>
+                            ) : null}
+                            {record.customer ? (
+                                <span>
+                                    <span className="sr-only">Customer: </span>
+                                    {record.customer}
+                                </span>
+                            ) : null}
                         </p>
                         {record.description ? (
                             <p className="text-muted-foreground mt-0.5 line-clamp-1 whitespace-normal @3xl:line-clamp-2">

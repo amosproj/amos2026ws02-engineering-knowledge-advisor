@@ -490,9 +490,9 @@ function MachineView({ machineId }: { machineId: string }) {
                                             </Button>
                                         }
                                     >
-                                        <div className="min-h-0 flex-1 overflow-auto p-2">
-                                            {details}
-                                        </div>
+                                        <ScrollArea className="min-h-0 flex-1">
+                                            <div className="p-2">{details}</div>
+                                        </ScrollArea>
                                     </Panel>
                                 </div>
                             ) : null}

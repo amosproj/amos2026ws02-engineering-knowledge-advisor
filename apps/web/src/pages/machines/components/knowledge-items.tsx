@@ -33,7 +33,7 @@ export function KnowledgeItems({ instanceId, instanceName }: KnowledgeItemsProps
                     Knowledge
                 </h3>
                 <Button variant="outline" size="sm" onClick={() => add()}>
-                    <HugeiconsIcon icon={Add01Icon} strokeWidth={2} />
+                    <HugeiconsIcon icon={Add01Icon} strokeWidth={2} data-icon="inline-start" />
                     Add knowledge
                 </Button>
             </div>
