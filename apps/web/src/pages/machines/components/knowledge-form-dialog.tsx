@@ -5,15 +5,16 @@ import { useSelector } from '@tanstack/react-form'
 import { FieldGroup, toast, useAppForm } from '@components'
 
 import {
-    FIELD_HINTS,
+    FIELD_INFO,
     FIELD_LABELS,
+    FIELD_PLACEHOLDERS,
     knowledgeFormSchema,
     newKnowledgeForm,
     toKnowledgeBody,
     toKnowledgeChanges,
     toKnowledgeForm,
-    type Bucket,
     type KnowledgeForm,
+    type Topic,
 } from '../models/knowledge-model'
 import { errorMessage, isStale } from '../models/machine-errors'
 import {
@@ -40,8 +41,7 @@ const CONFIDENCE_ITEMS = [
 type KnowledgeFormDialogProps = {
     instanceId: string
     item?: KnowledgeItemView
-    // Bucket a new item starts from
-    bucket?: Bucket
+    topic?: Topic
     open: boolean
     onOpenChange: (open: boolean) => void
 }
@@ -49,7 +49,7 @@ type KnowledgeFormDialogProps = {
 export function KnowledgeFormDialog({
     instanceId,
     item,
-    bucket,
+    topic,
     open,
     onOpenChange,
 }: KnowledgeFormDialogProps) {
@@ -65,7 +65,7 @@ export function KnowledgeFormDialog({
                 <KnowledgeFormBody
                     instanceId={instanceId}
                     item={item}
-                    bucket={item ? undefined : bucket}
+                    topic={item ? undefined : topic}
                     dialog={dialog}
                 />
             )}
@@ -76,11 +76,11 @@ export function KnowledgeFormDialog({
 type KnowledgeFormBodyProps = {
     instanceId: string
     item?: KnowledgeItemView
-    bucket?: Bucket
+    topic?: Topic
     dialog: FormDialogControls
 }
 
-function KnowledgeFormBody({ instanceId, item, bucket, dialog }: KnowledgeFormBodyProps) {
+function KnowledgeFormBody({ instanceId, item, topic, dialog }: KnowledgeFormBodyProps) {
     const queryClient = useQueryClient()
     const [error, setError] = useState<string | null>(null)
     // Version of the form values: a refetch while editing must not hide a concurrent save
@@ -102,7 +102,7 @@ function KnowledgeFormBody({ instanceId, item, bucket, dialog }: KnowledgeFormBo
     }
 
     const form = useAppForm({
-        defaultValues: item ? toKnowledgeForm(item) : newKnowledgeForm(bucket),
+        defaultValues: item ? toKnowledgeForm(item) : newKnowledgeForm(topic),
         validators: { onSubmit: knowledgeFormSchema },
         onSubmit: async ({ value }) => {
             setError(null)
@@ -152,7 +152,7 @@ function KnowledgeFormBody({ instanceId, item, bucket, dialog }: KnowledgeFormBo
                                             label={FIELD_LABELS.statement}
                                             required
                                             placeholder={
-                                                bucket?.example ??
+                                                topic?.example ??
                                                 'e.g. Chamfer the nest so parts slide in without jamming.'
                                             }
                                             rows={3}
@@ -162,11 +162,7 @@ function KnowledgeFormBody({ instanceId, item, bucket, dialog }: KnowledgeFormBo
                             </div>
                             <form.AppField name="name">
                                 {(field) => (
-                                    <field.InputForm
-                                        label={FIELD_LABELS.name}
-                                        description={FIELD_HINTS.name}
-                                        autoComplete="off"
-                                    />
+                                    <field.InputForm label={FIELD_LABELS.name} autoComplete="off" />
                                 )}
                             </form.AppField>
                             <form.AppField name="itemType">
@@ -182,7 +178,8 @@ function KnowledgeFormBody({ instanceId, item, bucket, dialog }: KnowledgeFormBo
                                     {(field) => (
                                         <field.TextareaForm
                                             label={FIELD_LABELS[key]}
-                                            description={FIELD_HINTS[key]}
+                                            info={FIELD_INFO[key]}
+                                            placeholder={FIELD_PLACEHOLDERS[key]}
                                             rows={2}
                                         />
                                     )}
@@ -192,7 +189,7 @@ function KnowledgeFormBody({ instanceId, item, bucket, dialog }: KnowledgeFormBo
                                 {(field) => (
                                     <field.SelectForm
                                         label={FIELD_LABELS.confidence}
-                                        description={FIELD_HINTS.confidence}
+                                        info={FIELD_INFO.confidence}
                                         items={CONFIDENCE_ITEMS}
                                     />
                                 )}
@@ -201,7 +198,7 @@ function KnowledgeFormBody({ instanceId, item, bucket, dialog }: KnowledgeFormBo
                                 {(field) => (
                                     <field.InputForm
                                         label={FIELD_LABELS.reference}
-                                        description={FIELD_HINTS.reference}
+                                        placeholder={FIELD_PLACEHOLDERS.reference}
                                         autoComplete="off"
                                     />
                                 )}

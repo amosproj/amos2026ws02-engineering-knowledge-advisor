@@ -1,13 +1,10 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Add01Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
-
 import { Button, Skeleton } from '@components'
 
-import type { Bucket } from '../models/knowledge-model'
+import { unusedTopics, type Topic } from '../models/knowledge-model'
 import { knowledgeItemsQuery } from '../query/knowledge-api'
-import { KnowledgeBuckets } from './knowledge-buckets'
+import { AddKnowledgeButton } from './add-knowledge-button'
 import { KnowledgeFormDialog } from './knowledge-form-dialog'
 import { KnowledgeItemCard } from './knowledge-item-card'
 
@@ -19,32 +16,24 @@ type KnowledgeItemsProps = {
 export function KnowledgeItems({ instanceId, instanceName }: KnowledgeItemsProps) {
     const items = useQuery(knowledgeItemsQuery(instanceId))
     const [adding, setAdding] = useState(false)
-    const [bucket, setBucket] = useState<Bucket>()
+    const [topic, setTopic] = useState<Topic>()
 
-    const add = (from?: Bucket) => {
-        setBucket(from)
+    const add = (from?: Topic) => {
+        setTopic(from)
         setAdding(true)
     }
 
     return (
         <section className="mt-2 grid gap-2" aria-labelledby={`knowledge-${instanceId}`}>
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 id={`knowledge-${instanceId}`} className="font-medium">
                     Knowledge
                 </h3>
-                <Button variant="outline" size="sm" onClick={() => add()}>
-                    <HugeiconsIcon icon={Add01Icon} strokeWidth={2} data-icon="inline-start" />
-                    Add knowledge
-                </Button>
-            </div>
-            {/* Shown once the items are known, so a used bucket never flashes up */}
-            {items.isSuccess ? (
-                <KnowledgeBuckets
-                    instanceId={instanceId}
-                    items={items.data}
-                    onSelect={(entry) => add(entry)}
+                <AddKnowledgeButton
+                    topics={items.isSuccess ? unusedTopics(items.data) : []}
+                    onAdd={add}
                 />
-            ) : null}
+            </div>
             {items.isPending ? (
                 <div className="grid gap-2">
                     <Skeleton className="h-16" />
@@ -79,7 +68,7 @@ export function KnowledgeItems({ instanceId, instanceName }: KnowledgeItemsProps
             )}
             <KnowledgeFormDialog
                 instanceId={instanceId}
-                bucket={bucket}
+                topic={topic}
                 open={adding}
                 onOpenChange={setAdding}
             />

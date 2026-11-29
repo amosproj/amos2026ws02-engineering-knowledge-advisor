@@ -12,7 +12,7 @@ type FormLabelProps = {
 
 export function FormLabel({ htmlFor, label, required, info, infoId, action }: FormLabelProps) {
     const heading = (
-        <div className="flex items-center gap-1">
+        <div className="flex h-5 items-center gap-1">
             <FieldLabel htmlFor={htmlFor} className="gap-0.5">
                 {label}
                 {required ? <span aria-hidden>*</span> : null}

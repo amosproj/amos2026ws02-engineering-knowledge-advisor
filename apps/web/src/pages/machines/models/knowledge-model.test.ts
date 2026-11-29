@@ -3,12 +3,12 @@ import { describe, expect, it } from 'vitest'
 import type { KnowledgeItemView } from '../query/knowledge-api'
 import {
     knowledgeDetails,
-    BUCKETS,
     newKnowledgeForm,
-    unusedBuckets,
+    TOPICS,
     toKnowledgeBody,
     toKnowledgeChanges,
     toKnowledgeForm,
+    unusedTopics,
     type KnowledgeForm,
 } from './knowledge-model'
 
@@ -115,27 +115,27 @@ describe('toKnowledgeForm', () => {
 })
 
 describe('newKnowledgeForm', () => {
-    it('names a new item after its bucket, as a requirement', () => {
-        expect(newKnowledgeForm(BUCKETS[1])).toEqual({
+    it('names a new item after its topic, as a requirement', () => {
+        expect(newKnowledgeForm(TOPICS[1])).toEqual({
             ...EMPTY,
             name: 'Cycle time of system',
             itemType: 'requirement',
         })
     })
 
-    it('starts empty without a bucket', () => {
+    it('starts empty without a topic', () => {
         expect(newKnowledgeForm(undefined)).toEqual(EMPTY)
     })
 })
 
-describe('unusedBuckets', () => {
-    it('leaves out the buckets an item is named after', () => {
+describe('unusedTopics', () => {
+    it('leaves out the topics an item is named after', () => {
         const used = item('a')
         used.record.properties.name = 'Cycle time of system'
 
-        const names = unusedBuckets([used, item('b')]).map((bucket) => bucket.name)
+        const names = unusedTopics([used, item('b')]).map((topic) => topic.name)
 
-        expect(names).toHaveLength(BUCKETS.length - 1)
+        expect(names).toHaveLength(TOPICS.length - 1)
         expect(names).not.toContain('Cycle time of system')
     })
 })
@@ -147,8 +147,8 @@ describe('knowledgeDetails', () => {
         entry.record.properties.reasoning = 'Parts jam'
 
         expect(knowledgeDetails(entry)).toEqual([
-            { key: 'reasoning', label: 'Reasoning', value: 'Parts jam' },
-            { key: 'recommendation', label: 'Recommendation', value: 'Chamfer it' },
+            { key: 'reasoning', label: 'Why it holds', value: 'Parts jam' },
+            { key: 'recommendation', label: 'What to do', value: 'Chamfer it' },
         ])
     })
 })
