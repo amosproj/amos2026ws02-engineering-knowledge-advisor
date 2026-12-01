@@ -39,10 +39,7 @@ export function StatusBadge({ status, queuePosition, importItem, children }: Sta
             </Badge>
         )
     }
-    if (
-        importItem?.phase === 'processing' &&
-        (status === 'empty' || status === 'uploading')
-    ) {
+    if (importItem?.phase === 'processing' && (status === 'empty' || status === 'uploading')) {
         return <Badge className={statusStyles.uploading}>Finishing upload</Badge>
     }
     return (

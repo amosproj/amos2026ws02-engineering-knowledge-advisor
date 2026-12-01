@@ -125,11 +125,7 @@ function MachineRow({ machine }: { machine: MachineView }) {
         status === 'failed' && cadFile && !importItem ? (
             <FailedStatus cadFileId={cadFile['@id']} />
         ) : (
-            <StatusBadge
-                status={status}
-                queuePosition={queuePosition}
-                importItem={importItem}
-            />
+            <StatusBadge status={status} queuePosition={queuePosition} importItem={importItem} />
         )
 
     return (
