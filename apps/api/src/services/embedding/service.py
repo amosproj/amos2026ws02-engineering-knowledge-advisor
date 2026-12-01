@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Iterable
 
 import numpy as np
 from fastembed import TextEmbedding
@@ -33,19 +34,23 @@ class FastEmbedService(EmbeddingService):
         self._model = TextEmbedding(model_name=model_name)
 
     async def embed_texts(self, texts: list[str]) -> np.ndarray:
-        prefixed_texts = [_prefix_text(t, "passage: ") for t in texts]
+        prefixed_texts: list[str] = [_prefix_text(t, "passage: ") for t in texts]
 
         def _compute() -> np.ndarray:
-            embeddings_generator = self._model.embed(prefixed_texts, normalize=True)
+            embeddings_generator: Iterable[np.ndarray] = self._model.embed(
+                prefixed_texts, normalize=True
+            )
             return np.array(list(embeddings_generator), dtype=np.float32)
 
         return await asyncio.to_thread(_compute)
 
     async def embed_query(self, query_text: str) -> np.ndarray:
-        prefixed_query = _prefix_text(query_text, "query: ")
+        prefixed_query: str = _prefix_text(query_text, "query: ")
 
         def _compute() -> np.ndarray:
-            embeddings_generator = self._model.embed([prefixed_query], normalize=True)
+            embeddings_generator: Iterable[np.ndarray] = self._model.embed(
+                [prefixed_query], normalize=True
+            )
             return np.array(next(iter(embeddings_generator)), dtype=np.float32)
 
         return await asyncio.to_thread(_compute)
