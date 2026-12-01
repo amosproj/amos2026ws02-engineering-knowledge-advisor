@@ -52,7 +52,7 @@ export function KnowledgeItems({ instanceId, instanceName }: KnowledgeItemsProps
                     </Button>
                 </div>
             ) : items.data.length === 0 ? (
-                <p className="text-muted-foreground rounded-lg border border-dashed p-4 text-center">
+                <p className="text-muted-foreground rounded-lg border border-dashed p-4 text-center wrap-anywhere">
                     No knowledge about {instanceName} yet.
                 </p>
             ) : (
