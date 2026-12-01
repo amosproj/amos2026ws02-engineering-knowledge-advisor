@@ -48,7 +48,11 @@ class Conditions:
 class Statements:
     @staticmethod
     def overwrite_loaded[S: Executable](stmt: S) -> S:
-        """Returns ``stmt`` set to overwrite objects the session already loaded (``populate_existing``)."""
+        """Returns ``stmt`` set to overwrite objects the session already loaded (``populate_existing``).
+
+        Use for every store query that loads whole models, e.g. ``select(Model)``, ``returning(Model)``.
+        Otherwise reads return cached models without later table writes, as request's session lives for the whole request.
+        """
         return stmt.execution_options(populate_existing=True)
 
     @staticmethod

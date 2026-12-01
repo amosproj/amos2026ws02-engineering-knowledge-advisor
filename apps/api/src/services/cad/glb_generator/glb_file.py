@@ -14,6 +14,7 @@ JSON_CHUNK: int = 0x4E4F534A
 HEADER_SIZE: int = 12
 CHUNK_HEADER_SIZE: int = 8
 ERROR_MALFORMED: str = "malformed glTF: {key!r} is not of type {expected}"
+ERROR_NO_INDEX: str = "malformed glTF: {key!r} has no index {index}"
 
 
 def read_glb(path: Path) -> tuple[JsonObject, bytes]:
@@ -46,6 +47,12 @@ def get_objects(container: Mapping[str, JsonValue], key: str) -> list[JsonObject
     return [_expect(item, dict, key) for item in _get_list(container, key)]
 
 
+def get_object_at(objects: list[JsonObject], index: int, key: str) -> JsonObject:
+    if not 0 <= index < len(objects):
+        raise GlbGenerationError(ERROR_NO_INDEX.format(key=key, index=index))
+    return objects[index]
+
+
 def get_ints(container: Mapping[str, JsonValue], key: str) -> list[int]:
     return [_expect(item, int, key) for item in _get_list(container, key)]
 
@@ -72,7 +79,8 @@ def _get_list(container: Mapping[str, JsonValue], key: str) -> list[JsonValue]:
 
 
 def _expect[T](value: JsonValue, kind: type[T], key: str) -> T:
-    if not isinstance(value, kind):
+    # bool is a subclass of int
+    if not isinstance(value, kind) or (isinstance(value, bool) and kind is not bool):
         raise GlbGenerationError(
             ERROR_MALFORMED.format(key=key, expected=kind.__name__)
         )

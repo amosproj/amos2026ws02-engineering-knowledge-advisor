@@ -16,6 +16,7 @@ from services.cad.glb_generator.glb_file import (
     VERSION,
     get_int,
     get_ints,
+    get_object_at,
     get_objects,
     get_str,
     read_glb,
@@ -266,13 +267,24 @@ def test_json_chunk_that_is_not_object_raises(tmp_path: Path):
 
 @pytest.mark.parametrize(
     "container",
-    [{"nodes": 5}, {"nodes": [5]}, {"nodes": [{"children": ["0"]}]}],
-    ids=["no list", "no objects", "no integers"],
+    [
+        {"nodes": 5},
+        {"nodes": [5]},
+        {"nodes": [{"children": ["0"]}]},
+        {"nodes": [{"children": [True]}]},
+    ],
+    ids=["no list", "no objects", "no integers", "boolean"],
 )
 def test_malformed_gltf_raises(container: JsonObject):
     with pytest.raises(GlbGenerationError):
         for node in get_objects(container, "nodes"):
             get_ints(node, "children")
+
+
+@pytest.mark.parametrize("index", [1, -1], ids=["past the end", "negative"])
+def test_an_index_outside_the_list_raises(index: int):
+    with pytest.raises(GlbGenerationError):
+        get_object_at([{}], index, "nodes")
 
 
 def test_rewriting_the_json_keeps_the_binary_chunk(tmp_path: Path):

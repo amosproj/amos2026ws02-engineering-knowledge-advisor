@@ -21,6 +21,7 @@ from services.cad.glb_generator.glb_file import (
     ensure_object,
     get_int,
     get_ints,
+    get_object_at,
     get_objects,
     get_str,
     read_glb,
@@ -136,7 +137,7 @@ def _set_ids(gltf: JsonObject, occurrences: list[CadOccurrence]) -> None:
     pending: list[tuple[int, str | None]] = [(index, None) for index in roots]
     while pending:
         index, parent_path = pending.pop()
-        node: JsonObject = nodes[index]
+        node: JsonObject = get_object_at(nodes, index, "nodes")
         name: str = get_str(node, "name")
         match: re.Match[str] | None = ENTRY_SUFFIX.match(name)
         product: str = match.group(1) if match else name
@@ -166,7 +167,9 @@ def _drop_points_and_lines(gltf: JsonObject) -> None:
         mesh_index: int | None = get_int(node, "mesh")
         if mesh_index is not None and not any(
             get_int(primitive, "mode") in (None, TRIANGLES)
-            for primitive in get_objects(meshes[mesh_index], "primitives")
+            for primitive in get_objects(
+                get_object_at(meshes, mesh_index, "meshes"), "primitives"
+            )
         ):
             del node["mesh"]
 
