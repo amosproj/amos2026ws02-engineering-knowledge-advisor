@@ -61,9 +61,10 @@ async def process_next_cad_upload(
     back; the next claimant requeues processing rows whose job lock is free.
     """
     locked_id: str | None = None
-    async with engine.connect() as connection, AsyncSession(
-        bind=connection, expire_on_commit=False
-    ) as session:
+    async with (
+        engine.connect() as connection,
+        AsyncSession(bind=connection, expire_on_commit=False) as session,
+    ):
         try:
             async with session.begin():
                 upload: Upload | None = await catalog.uploads.claim_next_to_process(
@@ -77,18 +78,16 @@ async def process_next_cad_upload(
             logger.info(f"Processing CAD file {locked_id}")
             try:
                 async with session.begin():
-                    processing_upload: Upload | None = (
-                        await catalog.uploads.lock_processing(locked_id, session)
-                    )
+                    processing_upload: (
+                        Upload | None
+                    ) = await catalog.uploads.lock_processing(locked_id, session)
                     if processing_upload is None:
                         return True
                     error_code: str | None = await _process(
                         catalog, session, processing_upload, stopping, on_progress
                     )
                     if error_code is not None:
-                        await catalog.uploads.set_failed(
-                            locked_id, error_code, session
-                        )
+                        await catalog.uploads.set_failed(locked_id, error_code, session)
             except StopRequested:
                 raise
             except Exception:
@@ -100,9 +99,7 @@ async def process_next_cad_upload(
             else:
                 logger.info(f"CAD file {locked_id} failed: {error_code}")
                 if error_code != UPLOAD_NOT_FOUND:
-                    await asyncio.to_thread(
-                        catalog.delete_source_folders, [source_key]
-                    )
+                    await asyncio.to_thread(catalog.delete_source_folders, [source_key])
             return True
         finally:
             if locked_id is not None:

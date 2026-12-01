@@ -123,7 +123,10 @@ class UploadStore(ABC):
     async def claim_next_to_process(
         self, max_concurrent_jobs: int, tx: Tx
     ) -> Upload | None:
-        """Claims the oldest queued upload if the global CAD concurrency limit allows it."""
+        """Claims the oldest queued upload if capacity allows.
+
+        The caller must keep the database connection checked out until releasing its job lock.
+        """
         ...
 
     @abstractmethod

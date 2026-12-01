@@ -853,9 +853,7 @@ def test_the_up_axis_of_a_ready_file_is_changed_for_every_reader(
     assert_problem(client.patch(UPLOAD_URL, json={"upAxis": "W"}), 422)
 
 
-@pytest.mark.parametrize(
-    "status", [None, UploadStatus.QUEUED, UploadStatus.PROCESSING]
-)
+@pytest.mark.parametrize("status", [None, UploadStatus.QUEUED, UploadStatus.PROCESSING])
 def test_the_up_axis_of_a_file_not_ready_is_a_conflict(
     client: TestClient,
     service: OgRagService,

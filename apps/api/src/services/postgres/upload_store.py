@@ -261,9 +261,7 @@ class PgUploadStore(UploadStore):
         }
 
     @override
-    async def lock_processing(
-        self, file_id: str, tx: AsyncSession
-    ) -> Upload | None:
+    async def lock_processing(self, file_id: str, tx: AsyncSession) -> Upload | None:
         row: UploadModel | None = await tx.scalar(
             Statements.overwrite_loaded(
                 select(UploadModel)
@@ -347,9 +345,7 @@ class PgUploadStore(UploadStore):
             select(UploadModel.file_id)
             .where(
                 UploadModel.file_id == file_id,
-                UploadModel.status.in_(
-                    [UploadStatus.QUEUED, UploadStatus.PROCESSING]
-                ),
+                UploadModel.status.in_([UploadStatus.QUEUED, UploadStatus.PROCESSING]),
             )
             .with_for_update(skip_locked=True)
         )

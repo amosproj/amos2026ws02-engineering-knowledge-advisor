@@ -232,9 +232,9 @@ class CatalogService:
         uploads: dict[str, Upload] = await self.uploads.get_uploads(
             list(file_records), session
         )
-        queue_positions_by_file: dict[str, int] = await self.uploads.get_queue_positions(
-            list(uploads), session
-        )
+        queue_positions_by_file: dict[
+            str, int
+        ] = await self.uploads.get_queue_positions(list(uploads), session)
         statuses_by_id: dict[str, list[UploadStatus]] = {}
         positions_by_id: dict[str, list[int]] = {}
         for file_id, upload in uploads.items():

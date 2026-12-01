@@ -109,9 +109,7 @@ async def _run_jobs(
         except StopRequested:
             return
         except TRANSIENT_ERRORS:
-            logger.exception(
-                f"Processing failed, retrying in {RETRY_PAUSE_SECONDS} s"
-            )
+            logger.exception(f"Processing failed, retrying in {RETRY_PAUSE_SECONDS} s")
             await _pause(RETRY_PAUSE_SECONDS)
             continue
         if not processed:
