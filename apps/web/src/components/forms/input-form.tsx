@@ -1,9 +1,8 @@
 import * as React from 'react'
-import { getVisibleFieldErrors } from '@utils/field-errors'
 import { Input } from '../atomic/atoms'
 import { Field, FieldDescription, FieldError } from '../atomic/molecules'
 import { FormLabel } from './form-label'
-import { useFieldContext } from './form-context'
+import { useFormField } from './use-form-field'
 
 export type InputFormProps = Omit<
     React.ComponentProps<typeof Input>,
@@ -11,9 +10,7 @@ export type InputFormProps = Omit<
 > & {
     label: string
     description?: string
-    optional?: boolean
     info?: string
-    /** Rendered next to the label, e.g. a "Last used" badge. */
     labelAction?: React.ReactNode
     onValueBlur?: (value: string) => void
 }
@@ -22,39 +19,28 @@ export function InputForm({
     id,
     label,
     description,
-    optional,
     info,
     labelAction,
     onValueBlur,
     'aria-describedby': ariaDescribedBy,
     ...props
 }: InputFormProps) {
-    const field = useFieldContext<string>()
-
-    const generatedId = React.useId()
-    const inputId = id ?? `${generatedId}-input`
-    const descriptionId = description ? `${inputId}-description` : undefined
-    const infoId = info ? `${inputId}-info` : undefined
-
-    const errors = getVisibleFieldErrors(field.state.meta.errors, field.state.meta.isTouched)
-    const errorId = errors.length > 0 ? `${inputId}-error` : undefined
-
-    const describedBy =
-        [ariaDescribedBy, descriptionId, infoId, errorId].filter(Boolean).join(' ') || undefined
+    const { field, controlId, errors, invalid, descriptionId, infoId, errorId, describedBy } =
+        useFormField<string>({ id, description, info, 'aria-describedby': ariaDescribedBy })
 
     return (
-        <Field data-invalid={errors.length > 0}>
+        <Field data-invalid={invalid}>
             <FormLabel
-                htmlFor={inputId}
+                htmlFor={controlId}
                 label={label}
-                optional={optional}
+                required={props.required}
                 info={info}
                 infoId={infoId}
                 action={labelAction}
             />
             <Input
                 {...props}
-                id={inputId}
+                id={controlId}
                 name={field.name}
                 value={field.state.value}
                 onBlur={() => {
@@ -62,7 +48,7 @@ export function InputForm({
                     onValueBlur?.(field.state.value)
                 }}
                 onChange={(event) => field.handleChange(event.target.value)}
-                aria-invalid={errors.length > 0}
+                aria-invalid={invalid}
                 aria-describedby={describedBy}
             />
             {description ? (

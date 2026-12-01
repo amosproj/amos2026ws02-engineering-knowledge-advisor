@@ -100,7 +100,8 @@ function isNavGroup(item: DashboardNavEntry): item is DashboardNavGroup {
 }
 
 function NavGroup({ item, pathname }: { item: DashboardNavGroup; pathname: string }) {
-    const { state, setOpen: setSidebarOpen } = useSidebar()
+    const { state, isMobile, setOpen: setSidebarOpen } = useSidebar()
+    const collapsed = state === 'collapsed' && !isMobile
     const hasActiveItem = item.items.some((subItem) => isActiveLink(subItem.link, pathname))
     const [isOpen, setIsOpen] = React.useState(hasActiveItem)
 
@@ -109,7 +110,7 @@ function NavGroup({ item, pathname }: { item: DashboardNavGroup; pathname: strin
     }, [hasActiveItem])
 
     function toggleGroup() {
-        if (state === 'collapsed') {
+        if (collapsed) {
             setSidebarOpen(true)
             setIsOpen(true)
             return
@@ -123,7 +124,7 @@ function NavGroup({ item, pathname }: { item: DashboardNavGroup; pathname: strin
             <SidebarMenuButton
                 tooltip={item.title}
                 aria-expanded={isOpen}
-                isActive={hasActiveItem && (state === 'collapsed' || !isOpen)}
+                isActive={hasActiveItem && (collapsed || !isOpen)}
                 onClick={toggleGroup}
             >
                 <HugeiconsIcon icon={item.icon} strokeWidth={2} />

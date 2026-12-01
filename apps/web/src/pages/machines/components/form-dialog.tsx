@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Alert02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 
@@ -79,6 +79,7 @@ export function FormDialog({
         >
             {trigger ? <DialogTrigger render={trigger} /> : null}
             <DialogContent
+                showCloseButton={!busy}
                 className={cn(
                     'flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-lg',
                     wide && 'md:max-w-[min(48rem,calc(100%-2rem))]',
@@ -89,7 +90,7 @@ export function FormDialog({
                     <DialogDescription>{description}</DialogDescription>
                 </DialogHeader>
 
-                <div className="-mr-2 min-h-0 overflow-y-auto px-2">
+                <div className="flex min-h-0 flex-col">
                     {children({ close: () => setOpen(false), cancel, setBusy, setUnsaved })}
                 </div>
             </DialogContent>
@@ -107,23 +108,37 @@ export function FormDialog({
 }
 
 type DialogFormProps = {
-    onSubmit: () => void
+    onSubmit: () => Promise<unknown>
     submitting: boolean
+    footer: React.ReactNode
     children: React.ReactNode
 }
 
-export function DialogForm({ onSubmit, submitting, children }: DialogFormProps) {
+export function DialogForm({ onSubmit, submitting, footer, children }: DialogFormProps) {
+    const formRef = useRef<HTMLFormElement>(null)
+
     return (
         <form
+            ref={formRef}
             noValidate
-            onSubmit={(event) => {
+            className="flex min-h-0 flex-col gap-6"
+            onSubmit={async (event) => {
                 event.preventDefault()
-                onSubmit()
+                await onSubmit()
+                requestAnimationFrame(() => {
+                    const invalid =
+                        formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
+                    if (!invalid) return
+                    invalid.focus({ preventScroll: true })
+                    invalid.closest('[data-slot=field]')?.scrollIntoView({ block: 'nearest' })
+                })
             }}
         >
-            {/* Disabled while submitting, so the form cannot be edited or cancelled meanwhile */}
-            <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-6">
-                {children}
+            <fieldset disabled={submitting} className="contents">
+                <div className="-mx-2 flex min-h-0 flex-col gap-6 overflow-y-auto px-2 py-1">
+                    {children}
+                </div>
+                {footer}
             </fieldset>
         </form>
     )
