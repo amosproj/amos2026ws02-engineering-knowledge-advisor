@@ -5,7 +5,7 @@ import numpy as np
 from fastembed import TextEmbedding
 from fastembed.common.model_description import ModelSource, PoolingType
 
-from config.settings import Settings
+from config.settings import Settings, get_schema_settings
 from services import EmbeddingService
 
 
@@ -26,7 +26,7 @@ class FastEmbedService(EmbeddingService):
                 pooling=PoolingType.MEAN,
                 normalization=True,
                 sources=ModelSource(hf=model_name),
-                dim=settings.embedding_dimensions,
+                dim=get_schema_settings().embedding_dimensions,
                 model_file="onnx/model.onnx",
             )
 
