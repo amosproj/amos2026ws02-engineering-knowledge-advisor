@@ -114,7 +114,7 @@ def test_an_upload_is_finished_once():
                 again: Upload | None = await store.finish_upload(
                     FIRST_ID, None, session
                 )
-            assert finished is not None and finished.status == UploadStatus.PROCESSING
+            assert finished is not None and finished.status == UploadStatus.QUEUED
             assert failed is not None and failed.status == UploadStatus.FAILED
             assert failed.error_code == FILE_MISMATCH
             assert again is None
@@ -165,6 +165,95 @@ def test_the_worker_takes_the_oldest_waiting_file_and_skips_locked_ones():
             async with sessions() as session, session.begin():
                 after_move: Upload | None = await store.lock_next_to_process(session)
             assert after_move is not None and after_move.file_id == SECOND_ID
+
+    run_async(run_check)
+
+
+def test_concurrent_workers_respect_the_global_limit_and_fifo_order():
+    async def run_check() -> None:
+        async with open_store(FIRST_ID, SECOND_ID, "file-3") as (store, sessions):
+            await finish(store, sessions, FIRST_ID, SECOND_ID, "file-3")
+
+            async def claim() -> tuple[AsyncSession, Upload | None]:
+                session: AsyncSession = sessions()
+                async with session.begin():
+                    upload: Upload | None = await store.claim_next_to_process(
+                        2, session
+                    )
+                return session, upload
+
+            claimed: tuple[tuple[AsyncSession, Upload | None], ...] = (
+                await asyncio.gather(claim(), claim(), claim())
+            )
+            uploads: list[Upload] = [
+                upload for _, upload in claimed if upload is not None
+            ]
+            assert {upload.file_id for upload in uploads} == {FIRST_ID, SECOND_ID}
+
+            for session, upload in claimed:
+                if upload is not None:
+                    async with session.begin():
+                        await store.release_job_lock(upload.file_id, session)
+                await session.close()
+
+    run_async(run_check)
+
+
+def test_a_crashed_worker_job_is_requeued_and_claimed_again():
+    async def run_check() -> None:
+        async with open_store(FIRST_ID, SECOND_ID) as (store, sessions):
+            await finish(store, sessions, FIRST_ID, SECOND_ID)
+            crashed_worker: AsyncSession = sessions()
+            async with crashed_worker.begin():
+                claimed: Upload | None = await store.claim_next_to_process(
+                    1, crashed_worker
+                )
+            assert claimed is not None and claimed.file_id == FIRST_ID
+
+            async with crashed_worker.begin():
+                await store.release_job_lock(claimed.file_id, crashed_worker)
+            await crashed_worker.close()
+
+            async with sessions() as restarted_worker, restarted_worker.begin():
+                recovered: Upload | None = await store.claim_next_to_process(
+                    1, restarted_worker
+                )
+                assert recovered is not None and recovered.file_id == FIRST_ID
+                await store.release_job_lock(recovered.file_id, restarted_worker)
+
+    run_async(run_check)
+
+
+def test_queue_positions_exclude_running_uploads():
+    async def run_check() -> None:
+        async with open_store(FIRST_ID, SECOND_ID, "file-3", "file-4") as (
+            store,
+            sessions,
+        ):
+            await finish(store, sessions, FIRST_ID, SECOND_ID, "file-3", "file-4")
+            first_worker: AsyncSession = sessions()
+            second_worker: AsyncSession = sessions()
+            async with first_worker.begin():
+                first: Upload | None = await store.claim_next_to_process(
+                    2, first_worker
+                )
+            async with second_worker.begin():
+                second: Upload | None = await store.claim_next_to_process(
+                    2, second_worker
+                )
+            assert first is not None and second is not None
+            assert (first.file_id, second.file_id) == (FIRST_ID, SECOND_ID)
+
+            async with sessions() as session:
+                positions: dict[str, int] = await store.get_queue_positions(
+                    [FIRST_ID, SECOND_ID, "file-3", "file-4"], session
+                )
+            assert positions == {"file-3": 1, "file-4": 2}
+
+            for worker, upload in ((first_worker, first), (second_worker, second)):
+                async with worker.begin():
+                    await store.release_job_lock(upload.file_id, worker)
+                await worker.close()
 
     run_async(run_check)
 

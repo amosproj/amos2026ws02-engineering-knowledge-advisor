@@ -68,32 +68,68 @@ async def run() -> None:
         settings, create_ograg_service(settings, sessions)
     )
     heartbeat: Heartbeat = Heartbeat(HEARTBEAT_FILE)
-    next_cleanup: float = 0.0
     try:
-        while not stopping.is_set():
-            heartbeat.beat()
-
-            if time.monotonic() >= next_cleanup:
-                await _run_cleanup(sessions, catalog, heartbeat)
-                next_cleanup = time.monotonic() + CLEANUP_INTERVAL_SECONDS
-
-            try:
-                processed: bool = await process_next_cad_upload(
-                    sessions, catalog, stopping, heartbeat.beat
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(_run_cleanup_loop(sessions, catalog, heartbeat))
+            for _ in range(settings.cad_queue.max_concurrent_jobs):
+                tasks.create_task(
+                    _run_jobs(
+                        engine,
+                        sessions,
+                        catalog,
+                        settings,
+                        stopping,
+                        heartbeat,
+                    )
                 )
-            except StopRequested:
-                break
-            except TRANSIENT_ERRORS:
-                logger.exception(
-                    f"Processing failed, retrying in {RETRY_PAUSE_SECONDS} s"
-                )
-                await _pause(RETRY_PAUSE_SECONDS)
-                continue
-            if not processed:
-                await _pause(PROCESSING_POLL_SECONDS)
     finally:
         await engine.dispose()
     logger.info("CAD file worker stopped")
+
+
+async def _run_jobs(
+    engine: AsyncEngine,
+    sessions: async_sessionmaker[AsyncSession],
+    catalog: CatalogService,
+    settings: Settings,
+    stopping: threading.Event,
+    heartbeat: Heartbeat,
+) -> None:
+    while not stopping.is_set():
+        heartbeat.beat()
+        try:
+            processed: bool = await process_next_cad_upload(
+                engine,
+                sessions,
+                catalog,
+                stopping,
+                heartbeat.beat,
+                settings.cad_queue.max_concurrent_jobs,
+            )
+        except StopRequested:
+            return
+        except TRANSIENT_ERRORS:
+            logger.exception(
+                f"Processing failed, retrying in {RETRY_PAUSE_SECONDS} s"
+            )
+            await _pause(RETRY_PAUSE_SECONDS)
+            continue
+        if not processed:
+            await _pause(PROCESSING_POLL_SECONDS)
+
+
+async def _run_cleanup_loop(
+    sessions: async_sessionmaker[AsyncSession],
+    catalog: CatalogService,
+    heartbeat: Heartbeat,
+) -> None:
+    next_cleanup: float = 0.0
+    while not stopping.is_set():
+        heartbeat.beat()
+        if time.monotonic() >= next_cleanup:
+            await _run_cleanup(sessions, catalog, heartbeat)
+            next_cleanup = time.monotonic() + CLEANUP_INTERVAL_SECONDS
+        await _pause(min(PROCESSING_POLL_SECONDS, next_cleanup - time.monotonic()))
 
 
 async def _run_cleanup(

@@ -16,6 +16,7 @@ class UploadStatus(StrEnum):
     """Where an uploaded file is in its life cycle."""
 
     UPLOADING = "uploading"
+    QUEUED = "queued"
     PROCESSING = "processing"
     READY = "ready"
     FAILED = "failed"
@@ -44,6 +45,7 @@ class Upload:
         size_bytes: size announced before the upload.
         created_at: when the upload was registered.
         updated_at: last change of the state.
+        queued_at: when the upload entered its current position in the CAD queue.
         model_key: object storage key of the 3D model (GLB), ``None`` without one.
         preview_key: object storage key of the preview image (PNG), ``None`` without one.
         up_axis: axis of the CAD file shown upwards in the 3D view.
@@ -56,6 +58,7 @@ class Upload:
     size_bytes: int
     created_at: datetime
     updated_at: datetime
+    queued_at: datetime | None = None
     model_key: str | None = None
     preview_key: str | None = None
     up_axis: UpAxis = UpAxis.Z
@@ -82,7 +85,7 @@ class UploadStore(ABC):
         Replaces an upload that is still ``uploading`` or has ``failed``.
 
         Returns:
-            The new upload, ``None`` if the file is ``processing`` or ``ready``.
+            The new upload, ``None`` if the file is queued, processing or ready.
         """
         ...
 
@@ -100,7 +103,7 @@ class UploadStore(ABC):
     async def finish_upload(
         self, file_id: str, error_code: str | None, tx: Tx
     ) -> Upload | None:
-        """Moves an uploading file to ``processing``, or to ``failed`` if ``error_code`` is given.
+        """Moves an uploading file to ``queued``, or to ``failed`` if ``error_code`` is given.
 
         Returns:
             The changed upload, ``None`` if the file was not uploading (any more).
@@ -109,11 +112,35 @@ class UploadStore(ABC):
 
     @abstractmethod
     async def lock_next_to_process(self, tx: Tx) -> Upload | None:
-        """Locks the upload waiting longest in ``processing`` until ``tx`` ends, skipping locked ones.
+        """Locks the oldest queued upload until ``tx`` ends, skipping locked ones.
 
         Returns:
             The locked upload, ``None`` if none is waiting.
         """
+        ...
+
+    @abstractmethod
+    async def claim_next_to_process(
+        self, max_concurrent_jobs: int, tx: Tx
+    ) -> Upload | None:
+        """Claims the oldest queued upload if the global CAD concurrency limit allows it."""
+        ...
+
+    @abstractmethod
+    async def get_queue_positions(
+        self, file_ids: Sequence[str], tx: Tx
+    ) -> dict[str, int]:
+        """Returns 1-based positions for queued uploads; running uploads have no position."""
+        ...
+
+    @abstractmethod
+    async def lock_processing(self, file_id: str, tx: Tx) -> Upload | None:
+        """Locks a claimed upload for processing until ``tx`` ends."""
+        ...
+
+    @abstractmethod
+    async def release_job_lock(self, file_id: str, tx: Tx) -> None:
+        """Releases the session-level claim lock held for ``file_id``."""
         ...
 
     @abstractmethod
@@ -144,7 +171,7 @@ class UploadStore(ABC):
 
     @abstractmethod
     async def move_to_back(self, file_id: str, tx: Tx) -> None:
-        """Puts a file still in ``processing`` and not locked at the end of the queue."""
+        """Puts a file still queued or processing and not locked at the end of the queue."""
         ...
 
     @abstractmethod

@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from config.settings import (
     DEFAULT_EMBEDDING_DIMENSIONS,
     DEFAULT_EMBEDDING_MODEL,
+    CadQueueSettings,
     SchemaSettings,
     SearchSettings,
     Settings,
@@ -155,6 +156,24 @@ def test_embedding_dim_must_be_positive(
 
 def test_search_settings_have_defaults():
     assert Settings().search == SearchSettings()  # pyright: ignore[reportCallIssue]
+
+
+def test_cad_queue_settings_default_to_one_job():
+    assert Settings().cad_queue == CadQueueSettings()  # pyright: ignore[reportCallIssue]
+
+
+def test_cad_queue_settings_come_from_env(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("API_CAD_QUEUE__MAX_CONCURRENT_JOBS", "3")
+    assert Settings().cad_queue.max_concurrent_jobs == 3  # pyright: ignore[reportCallIssue]
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "invalid"])
+def test_cad_queue_settings_reject_invalid_limits(
+    monkeypatch: pytest.MonkeyPatch, value: str
+):
+    monkeypatch.setenv("API_CAD_QUEUE__MAX_CONCURRENT_JOBS", value)
+    with pytest.raises(ValidationError):
+        Settings()  # pyright: ignore[reportCallIssue]
 
 
 def test_search_settings_from_env(

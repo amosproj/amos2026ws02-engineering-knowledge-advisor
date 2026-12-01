@@ -9,7 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import BinaryIO
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from cad_file_worker.conversion import Conversion, convert_step_file
 from cad_file_worker.errors import ConversionTimeoutError, StopRequested
@@ -47,45 +47,67 @@ PROCESSING_TIMEOUT: str = "processing_timeout"
 
 
 async def process_next_cad_upload(
+    engine: AsyncEngine,
     sessions: async_sessionmaker[AsyncSession],
     catalog: CatalogService,
     stopping: threading.Event,
     on_progress: Callable[[], None],
+    max_concurrent_jobs: int,
 ) -> bool:
-    """Check, convert and import the STEP file waiting longest in processing. Returns False when no file is waiting.
+    """Process one queued STEP file, returning False when the queue is empty or at capacity.
 
-    The row stays locked until its new status is committed, so other workers skip it, the API
-    refuses to delete it meanwhile, and a crash hands it back to the next run.
+    A database advisory lock protects the claimed job between transactions and is released on
+    process exit. The upload row stays locked during parsing/import, so a crash rolls that work
+    back; the next claimant requeues processing rows whose job lock is free.
     """
     locked_id: str | None = None
-    try:
-        async with sessions() as session, session.begin():
-            upload: Upload | None = await catalog.uploads.lock_next_to_process(session)
+    async with engine.connect() as connection, AsyncSession(
+        bind=connection, expire_on_commit=False
+    ) as session:
+        try:
+            async with session.begin():
+                upload: Upload | None = await catalog.uploads.claim_next_to_process(
+                    max_concurrent_jobs, session
+                )
             if upload is None:
                 return False
 
-            cad_file_id, source_key = upload.file_id, upload.source_key
-            locked_id = cad_file_id
-            logger.info(f"Processing CAD file {cad_file_id}")
-            error_code: str | None = await _process(
-                catalog, session, upload, stopping, on_progress
-            )
-            if error_code is not None:
-                await catalog.uploads.set_failed(cad_file_id, error_code, session)
-    except StopRequested:
-        raise
-    except Exception:
-        if locked_id is not None:
-            await _move_to_back(sessions, catalog.uploads, locked_id)
-        raise
+            locked_id = upload.file_id
+            source_key = upload.source_key
+            logger.info(f"Processing CAD file {locked_id}")
+            try:
+                async with session.begin():
+                    processing_upload: Upload | None = (
+                        await catalog.uploads.lock_processing(locked_id, session)
+                    )
+                    if processing_upload is None:
+                        return True
+                    error_code: str | None = await _process(
+                        catalog, session, processing_upload, stopping, on_progress
+                    )
+                    if error_code is not None:
+                        await catalog.uploads.set_failed(
+                            locked_id, error_code, session
+                        )
+            except StopRequested:
+                raise
+            except Exception:
+                await _move_to_back(sessions, catalog.uploads, locked_id)
+                raise
 
-    if error_code is None:
-        logger.info(f"CAD file {cad_file_id} is ready")
-    else:
-        logger.info(f"CAD file {cad_file_id} failed: {error_code}")
-        if error_code != UPLOAD_NOT_FOUND:
-            await asyncio.to_thread(catalog.delete_source_folders, [source_key])
-    return True
+            if error_code is None:
+                logger.info(f"CAD file {locked_id} is ready")
+            else:
+                logger.info(f"CAD file {locked_id} failed: {error_code}")
+                if error_code != UPLOAD_NOT_FOUND:
+                    await asyncio.to_thread(
+                        catalog.delete_source_folders, [source_key]
+                    )
+            return True
+        finally:
+            if locked_id is not None:
+                await catalog.uploads.release_job_lock(locked_id, session)
+                await session.commit()
 
 
 async def _process(

@@ -88,7 +88,7 @@ function SkeletonRow() {
 }
 
 function MachineRow({ machine }: { machine: MachineView }) {
-    const { record, status } = machine
+    const { record, status, queuePosition } = machine
     const machineId = record['@id']
     const cadFile = findCadFile(machine)
     const { items } = useCadFileImport()
@@ -125,7 +125,11 @@ function MachineRow({ machine }: { machine: MachineView }) {
         status === 'failed' && cadFile && !importItem ? (
             <FailedStatus cadFileId={cadFile['@id']} />
         ) : (
-            <StatusBadge status={status} importItem={importItem} />
+            <StatusBadge
+                status={status}
+                queuePosition={queuePosition}
+                importItem={importItem}
+            />
         )
 
     return (
