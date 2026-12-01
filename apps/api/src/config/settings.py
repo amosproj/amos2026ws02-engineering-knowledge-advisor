@@ -117,8 +117,9 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
 
     ontology_path: Path
+    # dim in get_schema_settings().embedding_dimensions
     embedding_model: str = DEFAULT_EMBEDDING_MODEL
-    embedding_dimensions: int = Field(default=DEFAULT_EMBEDDING_DIMENSIONS, gt=0)
+
     search: SearchSettings = Field(default_factory=SearchSettings)
 
     s3_endpoint_url: str
