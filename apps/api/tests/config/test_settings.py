@@ -6,6 +6,7 @@ from pydantic import ValidationError
 
 from config.settings import (
     DEFAULT_EMBEDDING_DIMENSIONS,
+    DEFAULT_EMBEDDING_MODEL,
     SearchSettings,
     Settings,
     get_settings,
@@ -121,6 +122,18 @@ def test_embedding_dim_defaults_to_embedding_model(
 ):
     monkeypatch.delenv("API_EMBEDDING_DIMENSIONS", raising=False)
     assert Settings().embedding_dimensions == DEFAULT_EMBEDDING_DIMENSIONS  # pyright: ignore[reportCallIssue]
+
+
+def test_embedding_model_defaults_to_fastembed_model(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.delenv("API_EMBEDDING_MODEL", raising=False)
+    assert Settings().embedding_model == DEFAULT_EMBEDDING_MODEL  # pyright: ignore[reportCallIssue]
+
+
+def test_embedding_model_comes_from_env(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("API_EMBEDDING_MODEL", "test/model")
+    assert Settings().embedding_model == "test/model"  # pyright: ignore[reportCallIssue]
 
 
 def test_embedding_dim_come_from_env(

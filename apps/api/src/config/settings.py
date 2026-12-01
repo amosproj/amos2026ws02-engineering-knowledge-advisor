@@ -8,8 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# TODO: env var for embedding model
-# intfloat/multilingual-e5-base
+DEFAULT_EMBEDDING_MODEL: str = "onnx-community/multilingual-e5-base-ONNX"
 DEFAULT_EMBEDDING_DIMENSIONS: int = 768
 
 DEFAULT_SEARCH_TOP_K: int = 10
@@ -118,6 +117,7 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
 
     ontology_path: Path
+    embedding_model: str = DEFAULT_EMBEDDING_MODEL
     embedding_dimensions: int = Field(default=DEFAULT_EMBEDDING_DIMENSIONS, gt=0)
     search: SearchSettings = Field(default_factory=SearchSettings)
 
