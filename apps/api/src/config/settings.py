@@ -8,8 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# TODO: env var for embedding model
-# intfloat/multilingual-e5-base
+DEFAULT_EMBEDDING_MODEL: str = "onnx-community/multilingual-e5-base-ONNX"
 DEFAULT_EMBEDDING_DIMENSIONS: int = 768
 
 DEFAULT_SEARCH_TOP_K: int = 10
@@ -118,7 +117,9 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
 
     ontology_path: Path
-    embedding_dimensions: int = Field(default=DEFAULT_EMBEDDING_DIMENSIONS, gt=0)
+    # dim in get_schema_settings().embedding_dimensions
+    embedding_model: str = DEFAULT_EMBEDDING_MODEL
+
     search: SearchSettings = Field(default_factory=SearchSettings)
 
     s3_endpoint_url: str
@@ -177,6 +178,23 @@ class Settings(BaseSettings):
         }
 
 
+class SchemaSettings(BaseSettings):
+    """Settings the db models are built with. Read when db models are imported.
+
+    Attributes:
+        embedding_dimensions: embedding model vector dimensionality.
+    """
+
+    model_config = Settings.model_config
+
+    embedding_dimensions: int = Field(default=DEFAULT_EMBEDDING_DIMENSIONS, gt=0)
+
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()  # pyright: ignore[reportCallIssue]
+
+
+@lru_cache
+def get_schema_settings() -> SchemaSettings:
+    return SchemaSettings()

@@ -69,6 +69,8 @@ const MachineViewer = lazy(() => import('./components/machine-viewer'))
 
 const NO_INSET: ViewInset = { left: 0, right: 0 }
 
+const MIN_VIEWER_WIDTH = 320
+
 const toTree = (data: RecordTree | null) => (data ? indexAssembly(toAssemblyNode(data)) : null)
 
 export function MachineDetailPage() {
@@ -222,11 +224,16 @@ function MachineView({ machineId }: { machineId: string }) {
     }
 
     const { record } = machine.data
+    const leavesViewerRoom = (treeWidth: number, detailsWidth: number) =>
+        (containerRef.current?.clientWidth ?? 0) - treeWidth - detailsWidth >= MIN_VIEWER_WIDTH
     const showDetails = (node: AssemblyNode) => {
         setSelected(node)
         if (isMobile) setDrawer('details')
         else if (detailsPanelRef.current?.isCollapsed()) {
-            detailsPanelRef.current.resize(panelLayout.current.detailsWidth)
+            const { detailsWidth } = panelLayout.current
+            const treeWidth = treePanelRef.current?.getSize().inPixels ?? 0
+            detailsPanelRef.current.resize(detailsWidth)
+            if (!leavesViewerRoom(treeWidth, detailsWidth)) treePanelRef.current?.collapse()
         }
     }
     const openTree = () => treePanelRef.current?.resize(panelLayout.current.treeWidth)
@@ -280,7 +287,14 @@ function MachineView({ machineId }: { machineId: string }) {
         if (!node) return
         select(node)
         setRevealRequest((count) => count + 1)
-        if (!isMobile && treePanelRef.current?.isCollapsed()) openTree()
+        const { treeWidth, detailsWidth } = panelLayout.current
+        if (
+            !isMobile &&
+            treePanelRef.current?.isCollapsed() &&
+            leavesViewerRoom(treeWidth, detailsWidth)
+        ) {
+            openTree()
+        }
     }
     const closeDetails = () => {
         setSelected(undefined)
@@ -308,9 +322,12 @@ function MachineView({ machineId }: { machineId: string }) {
     }
     const expandTree = () => {
         focusPending.current = true
+        const detailsWidth = detailsPanelRef.current?.getSize().inPixels ?? 0
+        if (!leavesViewerRoom(panelLayout.current.treeWidth, detailsWidth)) closeDetails()
         openTree()
     }
     const saveLayout = (layout: Layout, meta: LayoutChangedMeta) => {
+        setTreeCollapsed(layout.tree === 0)
         const available = [treePanelRef, viewerPanelRef, detailsPanelRef].reduce(
             (sum, ref) => sum + (ref.current?.getSize().inPixels ?? 0),
             0,
@@ -473,9 +490,9 @@ function MachineView({ machineId }: { machineId: string }) {
                                             </Button>
                                         }
                                     >
-                                        <div className="min-h-0 flex-1 overflow-auto p-2">
-                                            {details}
-                                        </div>
+                                        <ScrollArea className="min-h-0 flex-1">
+                                            <div className="p-2">{details}</div>
+                                        </ScrollArea>
                                     </Panel>
                                 </div>
                             ) : null}

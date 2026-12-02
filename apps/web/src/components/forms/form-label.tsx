@@ -4,20 +4,18 @@ import { FieldLabel, InfoTip } from '../atomic/molecules'
 type FormLabelProps = {
     htmlFor: string
     label: string
-    optional?: boolean
+    required?: boolean
     info?: string
     infoId?: string
     action?: React.ReactNode
 }
 
-export function FormLabel({ htmlFor, label, optional, info, infoId, action }: FormLabelProps) {
+export function FormLabel({ htmlFor, label, required, info, infoId, action }: FormLabelProps) {
     const heading = (
-        <div className="flex items-center gap-1">
-            <FieldLabel htmlFor={htmlFor}>
+        <div className="flex h-5 items-center gap-1">
+            <FieldLabel htmlFor={htmlFor} className="gap-0.5">
                 {label}
-                {optional ? (
-                    <span className="text-muted-foreground font-normal"> (optional)</span>
-                ) : null}
+                {required ? <span aria-hidden>*</span> : null}
             </FieldLabel>
             {info ? (
                 <InfoTip label={`More about ${label}`} descriptionId={infoId}>

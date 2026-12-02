@@ -2,18 +2,19 @@ import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSelector } from '@tanstack/react-form'
 
-import { Badge, FieldGroup, NativeSelectOption, toast, useAppForm } from '@components'
+import { FieldGroup, toast, useAppForm } from '@components'
 
 import {
-    FIELD_HINTS,
+    FIELD_INFO,
     FIELD_LABELS,
+    FIELD_PLACEHOLDERS,
     knowledgeFormSchema,
     newKnowledgeForm,
     toKnowledgeBody,
     toKnowledgeChanges,
     toKnowledgeForm,
-    type Bucket,
     type KnowledgeForm,
+    type Topic,
 } from '../models/knowledge-model'
 import { errorMessage, isStale } from '../models/machine-errors'
 import {
@@ -27,11 +28,20 @@ import {
 } from '../query/knowledge-api'
 import { DialogForm, FormDialog, FormDialogFooter, type FormDialogControls } from './form-dialog'
 
+const ITEM_TYPE_ITEMS = [
+    { value: '', label: 'No type' },
+    ...ITEM_TYPES.map((type) => ({ value: type, label: type })),
+]
+
+const CONFIDENCE_ITEMS = [
+    { value: '', label: 'Not set' },
+    ...CONFIDENCE_LEVELS.map((level) => ({ value: level, label: level })),
+]
+
 type KnowledgeFormDialogProps = {
     instanceId: string
     item?: KnowledgeItemView
-    // Bucket a new item starts from
-    bucket?: Bucket
+    topic?: Topic
     open: boolean
     onOpenChange: (open: boolean) => void
 }
@@ -39,7 +49,7 @@ type KnowledgeFormDialogProps = {
 export function KnowledgeFormDialog({
     instanceId,
     item,
-    bucket,
+    topic,
     open,
     onOpenChange,
 }: KnowledgeFormDialogProps) {
@@ -55,7 +65,7 @@ export function KnowledgeFormDialog({
                 <KnowledgeFormBody
                     instanceId={instanceId}
                     item={item}
-                    bucket={item ? undefined : bucket}
+                    topic={item ? undefined : topic}
                     dialog={dialog}
                 />
             )}
@@ -66,11 +76,11 @@ export function KnowledgeFormDialog({
 type KnowledgeFormBodyProps = {
     instanceId: string
     item?: KnowledgeItemView
-    bucket?: Bucket
+    topic?: Topic
     dialog: FormDialogControls
 }
 
-function KnowledgeFormBody({ instanceId, item, bucket, dialog }: KnowledgeFormBodyProps) {
+function KnowledgeFormBody({ instanceId, item, topic, dialog }: KnowledgeFormBodyProps) {
     const queryClient = useQueryClient()
     const [error, setError] = useState<string | null>(null)
     // Version of the form values: a refetch while editing must not hide a concurrent save
@@ -92,7 +102,7 @@ function KnowledgeFormBody({ instanceId, item, bucket, dialog }: KnowledgeFormBo
     }
 
     const form = useAppForm({
-        defaultValues: item ? toKnowledgeForm(item) : newKnowledgeForm(bucket),
+        defaultValues: item ? toKnowledgeForm(item) : newKnowledgeForm(topic),
         validators: { onSubmit: knowledgeFormSchema },
         onSubmit: async ({ value }) => {
             setError(null)
@@ -123,16 +133,26 @@ function KnowledgeFormBody({ instanceId, item, bucket, dialog }: KnowledgeFormBo
         <form.AppForm>
             <form.Subscribe selector={(state) => state.isSubmitting}>
                 {(isSubmitting) => (
-                    <DialogForm onSubmit={() => void form.handleSubmit()} submitting={isSubmitting}>
-                        <FieldGroup className="grid items-start gap-x-6 gap-y-5 sm:grid-cols-2">
+                    <DialogForm
+                        onSubmit={() => form.handleSubmit()}
+                        submitting={isSubmitting}
+                        footer={
+                            <FormDialogFooter
+                                error={error}
+                                submitLabel={item ? 'Save' : 'Add'}
+                                onCancel={dialog.cancel}
+                            />
+                        }
+                    >
+                        <FieldGroup className="grid items-start gap-x-6 sm:grid-cols-2">
                             <div className="sm:col-span-2">
                                 <form.AppField name="statement">
                                     {(field) => (
                                         <field.TextareaForm
                                             label={FIELD_LABELS.statement}
-                                            labelAction={<Badge variant="outline">Required</Badge>}
+                                            required
                                             placeholder={
-                                                bucket?.example ??
+                                                topic?.example ??
                                                 'e.g. Chamfer the nest so parts slide in without jamming.'
                                             }
                                             rows={3}
@@ -142,23 +162,15 @@ function KnowledgeFormBody({ instanceId, item, bucket, dialog }: KnowledgeFormBo
                             </div>
                             <form.AppField name="name">
                                 {(field) => (
-                                    <field.InputForm
-                                        label={FIELD_LABELS.name}
-                                        description={FIELD_HINTS.name}
-                                        autoComplete="off"
-                                    />
+                                    <field.InputForm label={FIELD_LABELS.name} autoComplete="off" />
                                 )}
                             </form.AppField>
                             <form.AppField name="itemType">
                                 {(field) => (
-                                    <field.NativeSelectForm label={FIELD_LABELS.itemType}>
-                                        <NativeSelectOption value="">No type</NativeSelectOption>
-                                        {ITEM_TYPES.map((type) => (
-                                            <NativeSelectOption key={type} value={type}>
-                                                {type}
-                                            </NativeSelectOption>
-                                        ))}
-                                    </field.NativeSelectForm>
+                                    <field.SelectForm
+                                        label={FIELD_LABELS.itemType}
+                                        items={ITEM_TYPE_ITEMS}
+                                    />
                                 )}
                             </form.AppField>
                             {DETAIL_FIELDS.map((key) => (
@@ -166,7 +178,8 @@ function KnowledgeFormBody({ instanceId, item, bucket, dialog }: KnowledgeFormBo
                                     {(field) => (
                                         <field.TextareaForm
                                             label={FIELD_LABELS[key]}
-                                            description={FIELD_HINTS[key]}
+                                            info={FIELD_INFO[key]}
+                                            placeholder={FIELD_PLACEHOLDERS[key]}
                                             rows={2}
                                         />
                                     )}
@@ -174,34 +187,23 @@ function KnowledgeFormBody({ instanceId, item, bucket, dialog }: KnowledgeFormBo
                             ))}
                             <form.AppField name="confidence">
                                 {(field) => (
-                                    <field.NativeSelectForm
+                                    <field.SelectForm
                                         label={FIELD_LABELS.confidence}
-                                        description={FIELD_HINTS.confidence}
-                                    >
-                                        <NativeSelectOption value="">Not set</NativeSelectOption>
-                                        {CONFIDENCE_LEVELS.map((level) => (
-                                            <NativeSelectOption key={level} value={level}>
-                                                {level}
-                                            </NativeSelectOption>
-                                        ))}
-                                    </field.NativeSelectForm>
+                                        info={FIELD_INFO.confidence}
+                                        items={CONFIDENCE_ITEMS}
+                                    />
                                 )}
                             </form.AppField>
                             <form.AppField name="reference">
                                 {(field) => (
                                     <field.InputForm
                                         label={FIELD_LABELS.reference}
-                                        description={FIELD_HINTS.reference}
+                                        placeholder={FIELD_PLACEHOLDERS.reference}
                                         autoComplete="off"
                                     />
                                 )}
                             </form.AppField>
                         </FieldGroup>
-                        <FormDialogFooter
-                            error={error}
-                            submitLabel={item ? 'Save' : 'Add'}
-                            onCancel={dialog.cancel}
-                        />
                     </DialogForm>
                 )}
             </form.Subscribe>

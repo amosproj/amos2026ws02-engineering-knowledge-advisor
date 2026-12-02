@@ -18,33 +18,35 @@ const optionalText = (label: string, max: number) =>
     z.string().trim().max(max, `The ${label} must be ${max} characters or fewer.`)
 
 export const FIELD_LABELS = {
-    name: 'Name',
+    name: 'Short name',
     statement: 'Statement',
-    reasoning: 'Reasoning',
-    condition: 'Condition',
-    consequence: 'Consequence',
-    recommendation: 'Recommendation',
+    reasoning: 'Why it holds',
+    condition: 'When it applies',
+    consequence: 'If ignored',
+    recommendation: 'What to do',
     confidence: 'Confidence',
     itemType: 'Type',
     reference: 'Reference',
 } as const
 
-export const FIELD_HINTS = {
-    name: 'Short name of the item.',
-    reasoning: 'Why the knowledge holds: the engineering reasoning behind it.',
-    condition: 'When it applies, e.g. a part size or an operating case.',
-    consequence: 'What happens when it is ignored.',
-    recommendation: 'What to do, according to it.',
-    confidence: 'How well established the knowledge is.',
-    reference: 'A standard, norm or other source, e.g. DIN EN ISO 13849.',
-} as const
+type FieldName = keyof typeof FIELD_LABELS
 
-export type Bucket = {
+export const FIELD_INFO: Partial<Record<FieldName, string>> = {
+    reasoning: 'The engineering reasoning behind it.',
+    confidence: 'How well established the knowledge is.',
+}
+
+export const FIELD_PLACEHOLDERS: Partial<Record<FieldName, string>> = {
+    condition: 'e.g. Parts over 2 kg',
+    reference: 'e.g. DIN EN ISO 13849',
+}
+
+export type Topic = {
     name: string
     example: string
 }
 
-export const BUCKETS: readonly Bucket[] = [
+export const TOPICS: readonly Topic[] = [
     { name: 'Size of product produced', example: 'e.g. Parts up to 200 × 150 × 80 mm and 2 kg.' },
     { name: 'Cycle time of system', example: 'e.g. 45 s per part, one part at a time.' },
     {
@@ -74,12 +76,12 @@ export const BUCKETS: readonly Bucket[] = [
     },
 ]
 
-export function unusedBuckets(items: readonly KnowledgeItemView[]): Bucket[] {
+export function unusedTopics(items: readonly KnowledgeItemView[]): Topic[] {
     const used = new Set(items.map((item) => item.record.properties.name?.trim()))
-    return BUCKETS.filter((bucket) => !used.has(bucket.name))
+    return TOPICS.filter((topic) => !used.has(topic.name))
 }
 
-const BUCKET_ITEM_TYPE: ItemType = 'requirement'
+const TOPIC_ITEM_TYPE: ItemType = 'requirement'
 
 export const knowledgeFormSchema = z.object({
     statement: z
@@ -117,9 +119,9 @@ export function toKnowledgeForm(item: KnowledgeItemView | undefined): KnowledgeF
     }
 }
 
-export function newKnowledgeForm(bucket: Bucket | undefined): KnowledgeForm {
+export function newKnowledgeForm(topic: Topic | undefined): KnowledgeForm {
     const empty = toKnowledgeForm(undefined)
-    return bucket ? { ...empty, name: bucket.name, itemType: BUCKET_ITEM_TYPE } : empty
+    return topic ? { ...empty, name: topic.name, itemType: TOPIC_ITEM_TYPE } : empty
 }
 
 export function toKnowledgeBody(form: KnowledgeForm, instanceId: string): KnowledgeItemBody {

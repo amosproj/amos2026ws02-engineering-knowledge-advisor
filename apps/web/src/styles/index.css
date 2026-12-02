@@ -4,6 +4,9 @@
 @layer base {
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
+    scrollbar-color: var(--scrollbar) transparent;
+  }
+  .dark {
+    color-scheme: dark;
   }
 }
