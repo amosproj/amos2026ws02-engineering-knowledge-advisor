@@ -9,6 +9,12 @@ import numpy as np
 
 from services.database import Tx
 
+ERROR_LENGTH_MISMATCH: str = "ids and vectors differ in length: {ids} vs {vectors}"
+
+
+class VectorCountMismatchError(ValueError):
+    """``upsert_vectors`` got a different number of ids than vector rows."""
+
 
 class VectorKind(StrEnum):
     """The vector kinds a ``VectorStore`` holds. Members are plain strings."""

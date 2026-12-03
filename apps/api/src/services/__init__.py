@@ -9,7 +9,7 @@ Import interfaces from here (``from services import RecordStore``). They are def
 | ``services.records``           | ``RecordStore``                                                            |
 | ``services.search``            | ``KnowledgeIndex``, ``SearchMode``                                         |
 | ``services.hypergraph``        | ``GraphStore``, ``Lane``                                                   |
-| ``services.vectors``           | ``VectorStore``                                                            |
+| ``services.vectors``           | ``VectorStore``, ``VectorCountMismatchError``                              |
 | ``services.embedding_service`` | ``EmbeddingService``                                                       |
 | ``services.llm_service``       | ``LLMService``                                                             |
 
@@ -38,5 +38,6 @@ from services.records import StaleVersionError as StaleVersionError
 from services.search import KnowledgeIndex as KnowledgeIndex
 from services.search import Retrieval as Retrieval
 from services.search import SearchMode as SearchMode
+from services.vectors import VectorCountMismatchError as VectorCountMismatchError
 from services.vectors import VectorKind as VectorKind
 from services.vectors import VectorStore as VectorStore

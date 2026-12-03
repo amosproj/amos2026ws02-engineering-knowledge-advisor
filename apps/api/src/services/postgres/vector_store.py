@@ -1,0 +1,133 @@
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import override
+from uuid import UUID
+
+import numpy as np
+from sqlalchemy import (
+    ColumnElement,
+    Row,
+    Select,
+    delete,
+    func,
+    literal,
+    select,
+)
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from db.models import VectorModel
+from db.names import CommonColumn, VectorColumn
+from services import Tx
+from services.postgres.shared import Conditions
+from services.postgres.transaction import BATCH_SIZE, get_transaction
+from services.vectors import (
+    ERROR_LENGTH_MISMATCH,
+    VectorCountMismatchError,
+    VectorKind,
+    VectorStore,
+)
+
+# Rows per upsert statement: 10,000 rows of 768-dim lists peaked near 1 GB RSS, and 4 binds per row
+# would overflow Postgres's 65,535 bind limit if the shared ``BATCH_SIZE`` grew.
+VECTOR_BATCH_SIZE: int = 1_000
+MIN_EF_SEARCH: int = 40
+# pgvector rejects hnsw.ef_search above 1000.
+MAX_EF_SEARCH: int = 1000
+EF_SEARCH_SETTING: str = "hnsw.ef_search"
+SIMILARITY_LABEL: str = "similarity"
+
+
+class PgVectorStore(VectorStore):
+    """Postgres-based ``VectorStore`` on pgvector, one partial HNSW cosine index per kind."""
+
+    def __init__(self, sessions: async_sessionmaker[AsyncSession]):
+        """
+        Args:
+            sessions: opens a session for calls without ``tx``.
+        """
+        self.sessions: async_sessionmaker[AsyncSession] = sessions
+
+    @override
+    async def upsert_vectors(
+        self,
+        kind: VectorKind,
+        model: str,
+        ids: list[UUID],
+        vectors: np.ndarray,
+        tx: Tx | None = None,
+    ) -> None:
+        if len(ids) != len(vectors):
+            raise VectorCountMismatchError(
+                ERROR_LENGTH_MISMATCH.format(ids=len(ids), vectors=len(vectors))
+            )
+        if not ids:
+            return
+        async with get_transaction(self.sessions, tx) as session:
+            for start in range(0, len(ids), VECTOR_BATCH_SIZE):
+                rows: list[dict[str, object]] = [
+                    {
+                        VectorColumn.KIND: kind.value,
+                        CommonColumn.ID: vid,
+                        VectorColumn.MODEL: model,
+                        VectorColumn.EMBEDDING: row.tolist(),
+                    }
+                    for vid, row in zip(
+                        ids[start : start + VECTOR_BATCH_SIZE],
+                        vectors[start : start + VECTOR_BATCH_SIZE],
+                        strict=True,
+                    )
+                ]
+                # Multi-row VALUES: ARRAY(Vector) does not bind, so build_unnest_insert fails.
+                await session.execute(
+                    insert(VectorModel)
+                    .values(rows)
+                    .on_conflict_do_nothing(
+                        index_elements=[VectorColumn.KIND, CommonColumn.ID]
+                    )
+                )
+
+    @staticmethod
+    def build_search(kind: VectorKind, vector: np.ndarray, k: int) -> Select:
+        """The nearest-neighbour statement of ``search_vectors``. Kind is inlined, so the partial index matches."""
+        distance: ColumnElement[float] = VectorModel.embedding.cosine_distance(
+            vector.tolist()
+        )
+        return (
+            select(VectorModel.id, (1 - distance).label(SIMILARITY_LABEL))
+            .where(VectorModel.kind == literal(kind.value, literal_execute=True))
+            .order_by(distance)
+            .limit(k)
+        )
+
+    @override
+    async def search_vectors(
+        self, kind: VectorKind, vector: np.ndarray, k: int
+    ) -> list[tuple[UUID, float]]:
+        """Nearest vectors of ``kind`` by cosine similarity. Results are capped at ``MAX_EF_SEARCH`` (1000)."""
+        if k <= 0:
+            return []
+        stmt: Select = self.build_search(kind, vector, k)
+        async with get_transaction(self.sessions, None) as session:
+            # Transaction-local (is_local=true). HNSW returns at most ef_search rows.
+            ef_search: int = min(MAX_EF_SEARCH, max(MIN_EF_SEARCH, k))
+            await session.execute(
+                select(func.set_config(EF_SEARCH_SETTING, str(ef_search), True))
+            )
+            found: Sequence[Row] = (await session.execute(stmt)).all()
+        return [(row.id, float(row._mapping[SIMILARITY_LABEL])) for row in found]
+
+    @override
+    async def delete_vectors(self, kind: VectorKind, ids: list[UUID]) -> None:
+        if not ids:
+            return
+        async with get_transaction(self.sessions, None) as session:
+            for start in range(0, len(ids), BATCH_SIZE):
+                batch: list[UUID] = ids[start : start + BATCH_SIZE]
+                await session.execute(
+                    delete(VectorModel).where(
+                        VectorModel.kind == literal(kind.value, literal_execute=True),
+                        Conditions.match_any(VectorModel.id, batch),
+                    )
+                )

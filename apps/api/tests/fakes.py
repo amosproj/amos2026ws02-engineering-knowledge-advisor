@@ -5,7 +5,9 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, override
+from uuid import UUID
 
+import numpy as np
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services import Record, RecordLinkedError, RecordStore, Tx, UnstorableValueError
@@ -15,6 +17,12 @@ from services.ograg.ontology import Ontology, to_list
 from services.ograg.service import OgRagService
 from services.records import ERROR_STILL_LINKED
 from services.uploads import UpAxis, Upload, UploadStatus, UploadStore
+from services.vectors import (
+    ERROR_LENGTH_MISMATCH,
+    VectorCountMismatchError,
+    VectorKind,
+    VectorStore,
+)
 
 ONTOLOGY_PATH: Path = Path(__file__).parents[1] / "ontology_v0.jsonld"
 ERROR_ESCAPE_SEQUENCE: str = (
@@ -387,3 +395,45 @@ def make_catalog(ograg: OgRagService | None = None) -> CatalogService:
         MemoryUploadStore(),
         MemoryStorage(),
     )
+
+
+class MemoryVectorStore(VectorStore):
+    """Brute-force in-memory ``VectorStore``. ``tx`` is ignored."""
+
+    def __init__(self) -> None:
+        self.vectors: dict[VectorKind, dict[UUID, np.ndarray]] = {
+            kind: {} for kind in VectorKind
+        }
+
+    @override
+    async def upsert_vectors(
+        self,
+        kind: VectorKind,
+        model: str,
+        ids: list[UUID],
+        vectors: np.ndarray,
+        tx: Tx | None = None,
+    ) -> None:
+        if len(ids) != len(vectors):
+            raise VectorCountMismatchError(
+                ERROR_LENGTH_MISMATCH.format(ids=len(ids), vectors=len(vectors))
+            )
+        for vid, vec in zip(ids, vectors, strict=True):
+            self.vectors[kind].setdefault(vid, vec.copy())
+
+    @override
+    async def delete_vectors(self, kind: VectorKind, ids: list[UUID]) -> None:
+        for vid in ids:
+            self.vectors[kind].pop(vid, None)
+
+    @override
+    async def search_vectors(
+        self, kind: VectorKind, vector: np.ndarray, k: int
+    ) -> list[tuple[UUID, float]]:
+        if k <= 0:
+            return []
+        scored = [
+            (vid, float(np.dot(vec, vector))) for vid, vec in self.vectors[kind].items()
+        ]
+        scored.sort(key=lambda hit: hit[1], reverse=True)
+        return scored[:k]
