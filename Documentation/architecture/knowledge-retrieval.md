@@ -93,7 +93,9 @@
 
 - vectors are content-addressed: one vector per `key` or `value` text and embedding model, so unchanged text is never embedded twice
 - a `key` vector is shared by every hypernode with that key; a `value` vector usually belongs to one hypernode and is shared only when the same text appears under different keys
-- vectors are removed by id with `delete_vectors()`; nothing removes vectors automatically when a record is deleted
+- shared vectors can't cascade with a record; after deleting records, run `prune_nodes()`, then `prune_vectors()`, which removes vectors no hypernode references anymore (not yet wired: nothing calls them yet)
+- `prune_vectors()` must not run concurrently with indexing writes (callers serialise, e.g. with an advisory lock)
+- `delete_vectors()` removes vectors by id, without checking whether a hypernode still uses them
 - one partial HNSW index (cosine) per vector kind in `ograg_vectors`
 - search sets `hnsw.ef_search` to `max(40, k)`, capped at pgvector's maximum of 1000, so a search returns at most 1000 results when the HNSW index is used
 

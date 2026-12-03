@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 import pytest
+from helpers import add_fact, add_record
 from sqlalchemy import CursorResult, delete, func, insert, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
@@ -11,14 +12,12 @@ from test_pg import URL, create_fresh_tables, run_async
 from config.settings import get_schema_settings
 from db import (
     CommonColumn,
-    FactColumn,
     FactModel,
     FactNodeColumn,
     FactNodeModel,
     HypernodeColumn,
     HypernodeModel,
     ModelBase,
-    RecordColumn,
     RecordModel,
     TableName,
     VectorColumn,
@@ -49,37 +48,6 @@ async def open_fresh_tables() -> AsyncGenerator[AsyncEngine]:
         yield engine
     finally:
         await engine.dispose()
-
-
-async def add_record(conn: AsyncConnection, record_id: str) -> None:
-    await conn.execute(
-        insert(RecordModel).values(
-            {
-                CommonColumn.ID: record_id,
-                RecordColumn.CLS: "AssemblyGroup",
-                RecordColumn.GRAPH: {},
-                RecordColumn.INPUT: {},
-                RecordColumn.ONTOLOGY_VERSION: "v0",
-            }
-        )
-    )
-
-
-async def add_fact(conn: AsyncConnection, record_id: str) -> int:
-    inserted: CursorResult = await conn.execute(
-        insert(FactModel)
-        .values(
-            {
-                CommonColumn.RECORD_ID: record_id,
-                CommonColumn.ANCHOR_ID: record_id,
-                CommonColumn.LANE: Lane.FACT,
-                FactColumn.SORT_KEY: "123",
-                FactColumn.TEXT: "asdf",
-            }
-        )
-        .returning(FactModel.id)
-    )
-    return inserted.scalar_one()
 
 
 async def add_hypernode(conn: AsyncConnection, value: str) -> UUID:

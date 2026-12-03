@@ -72,3 +72,14 @@ class VectorStore(Protocol):
             Up to ``k`` (id, cosine similarity) tuples, best first. Approximate search (HNSW) is fine.
         """
         ...
+
+    @abstractmethod
+    async def prune_vectors(self, tx: Tx | None = None) -> int:
+        """Deletes vectors that no hypernode references (``key_vid`` for kind ``key``, ``value_vid`` for kind ``value``) and returns the delete count.
+
+        Run after ``GraphStore.prune_nodes()`` when records were deleted, so their now unused vectors go too.
+        Must not run concurrently with indexing writes: it can delete a vector that a not-yet-committed write just
+        referenced. Callers must serialise, e.g. prune takes ``pg_advisory_xact_lock`` and writers take
+        ``pg_advisory_xact_lock_shared``. ``tx`` exists for callers that serialise themselves.
+        """
+        ...

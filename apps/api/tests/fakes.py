@@ -398,12 +398,16 @@ def make_catalog(ograg: OgRagService | None = None) -> CatalogService:
 
 
 class MemoryVectorStore(VectorStore):
-    """Brute-force in-memory ``VectorStore``. ``tx`` is ignored."""
+    """Brute-force in-memory ``VectorStore``. ``tx`` is ignored.
+
+    ``referenced_ids`` stands in for the hypernode table: tests set it, ``prune_vectors`` deletes the rest.
+    """
 
     def __init__(self) -> None:
         self.vectors: dict[VectorKind, dict[UUID, np.ndarray]] = {
             kind: {} for kind in VectorKind
         }
+        self.referenced_ids: dict[VectorKind, set[UUID]] = {}
 
     @override
     async def upsert_vectors(
@@ -432,8 +436,18 @@ class MemoryVectorStore(VectorStore):
     ) -> list[tuple[UUID, float]]:
         if k <= 0:
             return []
-        scored = [
+        scored: list[tuple[UUID, float]] = [
             (vid, float(np.dot(vec, vector))) for vid, vec in self.vectors[kind].items()
         ]
         scored.sort(key=lambda hit: hit[1], reverse=True)
         return scored[:k]
+
+    @override
+    async def prune_vectors(self, tx: Tx | None = None) -> int:
+        count: int = 0
+        for kind, stored in self.vectors.items():
+            keep: set[UUID] = self.referenced_ids.get(kind, set())
+            for vid in [vid for vid in stored if vid not in keep]:
+                del stored[vid]
+                count += 1
+        return count

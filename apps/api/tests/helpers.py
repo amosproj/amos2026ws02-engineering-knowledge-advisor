@@ -1,7 +1,17 @@
+from sqlalchemy import CursorResult, insert
 from sqlalchemy import text as sql
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from db import ModelBase, TableName
+from db import (
+    CommonColumn,
+    FactColumn,
+    FactModel,
+    ModelBase,
+    RecordColumn,
+    RecordModel,
+    TableName,
+)
+from services import Lane
 
 EXTENSIONS: tuple[str, ...] = ("vector", "pg_trgm")
 S3_ENV: dict[str, str] = {
@@ -29,3 +39,34 @@ async def recreate_tables(conn: AsyncConnection) -> None:
     for extension in EXTENSIONS:
         await conn.execute(sql(f"CREATE EXTENSION IF NOT EXISTS {extension}"))
     await conn.run_sync(ModelBase.metadata.create_all)
+
+
+async def add_record(conn: AsyncConnection, record_id: str) -> None:
+    await conn.execute(
+        insert(RecordModel).values(
+            {
+                CommonColumn.ID: record_id,
+                RecordColumn.CLS: "AssemblyGroup",
+                RecordColumn.GRAPH: {},
+                RecordColumn.INPUT: {},
+                RecordColumn.ONTOLOGY_VERSION: "v0",
+            }
+        )
+    )
+
+
+async def add_fact(conn: AsyncConnection, record_id: str) -> int:
+    inserted: CursorResult = await conn.execute(
+        insert(FactModel)
+        .values(
+            {
+                CommonColumn.RECORD_ID: record_id,
+                CommonColumn.ANCHOR_ID: record_id,
+                CommonColumn.LANE: Lane.FACT,
+                FactColumn.SORT_KEY: "123",
+                FactColumn.TEXT: "asdf",
+            }
+        )
+        .returning(FactModel.id)
+    )
+    return inserted.scalar_one()

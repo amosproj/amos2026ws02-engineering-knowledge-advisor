@@ -1,23 +1,26 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import override
+from typing import cast, override
 from uuid import UUID
 
 import numpy as np
 from sqlalchemy import (
     ColumnElement,
+    CursorResult,
     Row,
     Select,
     delete,
+    exists,
     func,
     literal,
     select,
 )
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import InstrumentedAttribute
 
-from db.models import VectorModel
+from db.models import HypernodeModel, VectorModel
 from db.names import CommonColumn, VectorColumn
 from services import Tx
 from services.postgres.shared import Conditions
@@ -37,6 +40,16 @@ MIN_EF_SEARCH: int = 40
 MAX_EF_SEARCH: int = 1000
 EF_SEARCH_SETTING: str = "hnsw.ef_search"
 SIMILARITY_LABEL: str = "similarity"
+# Hypernode column that references each kind of vector. A new ``VectorKind`` raises ``KeyError`` in prune.
+HYPERNODE_VECTOR_COLUMNS: dict[VectorKind, InstrumentedAttribute[UUID | None]] = {
+    VectorKind.KEY: HypernodeModel.key_vid,
+    VectorKind.VALUE: HypernodeModel.value_vid,
+}
+
+
+def _kind_is(kind: VectorKind) -> ColumnElement[bool]:
+    """Kind as an inline SQL literal, so the per-kind partial HNSW index matches. A bind parameter would not."""
+    return VectorModel.kind == literal(kind.value, literal_execute=True)
 
 
 class PgVectorStore(VectorStore):
@@ -96,7 +109,7 @@ class PgVectorStore(VectorStore):
         )
         return (
             select(VectorModel.id, (1 - distance).label(SIMILARITY_LABEL))
-            .where(VectorModel.kind == literal(kind.value, literal_execute=True))
+            .where(_kind_is(kind))
             .order_by(distance)
             .limit(k)
         )
@@ -127,7 +140,31 @@ class PgVectorStore(VectorStore):
                 batch: list[UUID] = ids[start : start + BATCH_SIZE]
                 await session.execute(
                     delete(VectorModel).where(
-                        VectorModel.kind == literal(kind.value, literal_execute=True),
+                        _kind_is(kind),
                         Conditions.match_any(VectorModel.id, batch),
                     )
                 )
+
+    @override
+    async def prune_vectors(self, tx: Tx | None = None) -> int:
+        """Deletes vectors no hypernode references and returns the delete count.
+
+        Must not run concurrently with indexing writes, see ``VectorStore.prune_vectors``.
+        """
+        removed: int = 0
+        async with get_transaction(self.sessions, tx) as session:
+            for kind in VectorKind:
+                column: InstrumentedAttribute[UUID | None] = HYPERNODE_VECTOR_COLUMNS[
+                    kind
+                ]
+                result: CursorResult = cast(
+                    CursorResult,
+                    await session.execute(
+                        delete(VectorModel).where(
+                            _kind_is(kind),
+                            ~exists().where(column == VectorModel.id),
+                        )
+                    ),
+                )
+                removed += result.rowcount
+        return removed
