@@ -8,7 +8,6 @@ import numpy as np
 from sqlalchemy import (
     ColumnElement,
     CursorResult,
-    Row,
     Select,
     delete,
     exists,
@@ -102,7 +101,9 @@ class PgVectorStore(VectorStore):
                 )
 
     @staticmethod
-    def build_search(kind: VectorKind, vector: np.ndarray, k: int) -> Select:
+    def build_search(
+        kind: VectorKind, vector: np.ndarray, k: int
+    ) -> Select[UUID, float]:
         """The nearest-neighbour statement of ``search_vectors``. Kind is inlined, so the partial index matches."""
         distance: ColumnElement[float] = VectorModel.embedding.cosine_distance(
             vector.tolist()
@@ -121,15 +122,17 @@ class PgVectorStore(VectorStore):
         """Nearest vectors of ``kind`` by cosine similarity. Results are capped at ``MAX_EF_SEARCH`` (1000)."""
         if k <= 0:
             return []
-        stmt: Select = self.build_search(kind, vector, k)
+        stmt: Select[UUID, float] = self.build_search(kind, vector, k)
         async with get_transaction(self.sessions, None) as session:
             # Transaction-local (is_local=true). HNSW returns at most ef_search rows.
             ef_search: int = min(MAX_EF_SEARCH, max(MIN_EF_SEARCH, k))
             await session.execute(
                 select(func.set_config(EF_SEARCH_SETTING, str(ef_search), True))
             )
-            found: Sequence[Row] = (await session.execute(stmt)).all()
-        return [(row.id, float(row._mapping[SIMILARITY_LABEL])) for row in found]
+            found: Sequence[tuple[UUID, float]] = (
+                (await session.execute(stmt)).tuples().all()
+            )
+        return [(vector_id, float(similarity)) for vector_id, similarity in found]
 
     @override
     async def delete_vectors(self, kind: VectorKind, ids: list[UUID]) -> None:

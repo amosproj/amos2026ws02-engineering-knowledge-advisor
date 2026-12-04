@@ -1,10 +1,9 @@
-from collections.abc import AsyncGenerator, Sequence
-from contextlib import asynccontextmanager
-from uuid import NAMESPACE_URL, UUID, uuid5
+from collections.abc import Sequence
+from uuid import UUID
 
 import numpy as np
 import pytest
-from helpers import add_fact, add_record
+from helpers import add_fact, add_hypernode, add_membership, add_record, to_id
 from sqlalchemy import (
     ColumnElement,
     Compiled,
@@ -13,19 +12,15 @@ from sqlalchemy import (
     Select,
     delete,
     func,
-    insert,
     select,
     text,
 )
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
-from test_pg import URL, create_fresh_tables, run_async
+from sqlalchemy.ext.asyncio import AsyncEngine
+from test_pg import URL, open_fresh_tables, run_async
 
 from config.settings import get_schema_settings
 from db import (
-    CommonColumn,
-    FactNodeColumn,
     FactNodeModel,
-    HypernodeColumn,
     HypernodeModel,
     RecordModel,
     TableName,
@@ -33,7 +28,7 @@ from db import (
     VectorModel,
 )
 from db.session import create_sessionmaker
-from services import Lane, UnstorableValueError, VectorCountMismatchError, VectorKind
+from services import UnstorableValueError, VectorCountMismatchError, VectorKind
 from services.postgres.vector_store import PgVectorStore
 
 pytestmark = pytest.mark.skipif(
@@ -50,10 +45,6 @@ INLINE_VALUE_KIND: str = f"= '{VectorKind.VALUE}'"
 KIND_BIND_PREFIX: str = f"{VectorColumn.KIND}_"
 
 
-def to_id(text: str) -> UUID:
-    return uuid5(NAMESPACE_URL, text)
-
-
 def unit(i: int) -> np.ndarray:
     vector: np.ndarray = np.zeros(DIMS, dtype=np.float32)
     vector[i] = 1.0
@@ -62,16 +53,6 @@ def unit(i: int) -> np.ndarray:
 
 def normalize(vector: np.ndarray) -> np.ndarray:
     return (vector / np.linalg.norm(vector)).astype(np.float32)
-
-
-@asynccontextmanager
-async def open_fresh_tables() -> AsyncGenerator[AsyncEngine]:
-    engine: AsyncEngine = create_async_engine(URL)
-    try:
-        await create_fresh_tables(engine)
-        yield engine
-    finally:
-        await engine.dispose()
 
 
 async def count_rows(engine: AsyncEngine) -> int:
@@ -291,7 +272,9 @@ def test_search_uses_partial_hnsw_index() -> None:
                 vectors: np.ndarray = rng.normal(size=(200, DIMS)).astype(np.float32)
                 await store.upsert_vectors(kind, MODEL, ids, vectors)
             query: np.ndarray = normalize(rng.normal(size=DIMS).astype(np.float32))
-            stmt: Select = PgVectorStore.build_search(VectorKind.VALUE, query, 5)
+            stmt: Select[UUID, float] = PgVectorStore.build_search(
+                VectorKind.VALUE, query, 5
+            )
             compiled: Compiled = stmt.compile(
                 dialect=engine.dialect, compile_kwargs={"literal_binds": True}
             )
@@ -320,40 +303,6 @@ def test_search_uses_partial_hnsw_index() -> None:
     run_async(check)
 
 
-async def add_hypernode(
-    conn: AsyncConnection, name: str, key_vid: UUID, value_vid: UUID
-) -> UUID:
-    node_id: UUID = to_id(f"hypernode {name}")
-    await conn.execute(
-        insert(HypernodeModel).values(
-            {
-                CommonColumn.ID: node_id,
-                HypernodeColumn.KEY: "key",
-                CommonColumn.VALUE: name,
-                HypernodeColumn.KEY_VID: key_vid,
-                HypernodeColumn.VALUE_VID: value_vid,
-                HypernodeColumn.LEXICAL: False,
-            }
-        )
-    )
-    return node_id
-
-
-async def add_membership(
-    conn: AsyncConnection, fact_id: int, node_id: UUID, position: int
-) -> None:
-    await conn.execute(
-        insert(FactNodeModel).values(
-            {
-                CommonColumn.LANE: Lane.FACT,
-                CommonColumn.NODE_ID: node_id,
-                FactNodeColumn.FACT_ID: fact_id,
-                CommonColumn.POSITION: position,
-            }
-        )
-    )
-
-
 def test_record_delete_then_prune_keeps_shared_vectors() -> None:
     async def check() -> None:
         async with open_fresh_tables() as engine:
@@ -376,8 +325,8 @@ def test_record_delete_then_prune_keeps_shared_vectors() -> None:
                 fact2: int = await add_fact(conn, OTHER_RECORD_ID)
                 node_a: UUID = await add_hypernode(conn, "A", k, v_shared)
                 node_b: UUID = await add_hypernode(conn, "B", k, v_own)
-                await add_membership(conn, fact1, node_a, 0)
-                await add_membership(conn, fact2, node_a, 0)
+                await add_membership(conn, fact1, node_a)
+                await add_membership(conn, fact2, node_a)
                 await add_membership(conn, fact1, node_b, 1)
             async with engine.begin() as conn:
                 await conn.execute(

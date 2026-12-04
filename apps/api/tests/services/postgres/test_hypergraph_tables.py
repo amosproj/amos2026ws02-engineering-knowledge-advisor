@@ -1,21 +1,17 @@
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import UUID
 
 import pytest
-from helpers import add_fact, add_record
+from helpers import add_fact, add_hypernode, add_membership, add_record, to_id
 from sqlalchemy import CursorResult, delete, func, insert, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
-from test_pg import URL, create_fresh_tables, run_async
+from sqlalchemy.ext.asyncio import AsyncConnection
+from test_pg import URL, open_fresh_tables, run_async
 
 from config.settings import get_schema_settings
 from db import (
     CommonColumn,
     FactModel,
-    FactNodeColumn,
     FactNodeModel,
-    HypernodeColumn,
     HypernodeModel,
     ModelBase,
     RecordModel,
@@ -23,7 +19,7 @@ from db import (
     VectorColumn,
     VectorModel,
 )
-from services import Lane, VectorKind
+from services import VectorKind
 
 pytestmark = pytest.mark.skipif(
     not URL,
@@ -32,52 +28,7 @@ pytestmark = pytest.mark.skipif(
 
 RECORD_ID: str = "AG-1"
 OTHER_RECORD_ID: str = "AG-2"
-NAME_KEY: str = "AssemblyGroup name"
 MODEL: str = "fastembed:intfloat/multilingual-e5-base"
-
-
-def to_id(text: str) -> UUID:
-    return uuid5(NAMESPACE_URL, text)
-
-
-@asynccontextmanager
-async def open_fresh_tables() -> AsyncGenerator[AsyncEngine]:
-    engine: AsyncEngine = create_async_engine(URL)
-    try:
-        await create_fresh_tables(engine)
-        yield engine
-    finally:
-        await engine.dispose()
-
-
-async def add_hypernode(conn: AsyncConnection, value: str) -> UUID:
-    """Adds a ``NAME_KEY`` hypernode, its id is ``uuid5`` of key and ``value``."""
-    node_id: UUID = to_id(f"{NAME_KEY}\x00{value}")
-    await conn.execute(
-        insert(HypernodeModel).values(
-            {
-                CommonColumn.ID: node_id,
-                HypernodeColumn.KEY: NAME_KEY,
-                CommonColumn.VALUE: value,
-                HypernodeColumn.KEY_VID: to_id(NAME_KEY),
-                HypernodeColumn.LEXICAL: False,
-            }
-        )
-    )
-    return node_id
-
-
-async def add_membership(conn: AsyncConnection, fact_id: int, node_id: UUID) -> None:
-    await conn.execute(
-        insert(FactNodeModel).values(
-            {
-                CommonColumn.LANE: Lane.FACT,
-                CommonColumn.NODE_ID: node_id,
-                FactNodeColumn.FACT_ID: fact_id,
-                CommonColumn.POSITION: 0,
-            }
-        )
-    )
 
 
 async def add_vector(conn: AsyncConnection, dimensions: int) -> None:
