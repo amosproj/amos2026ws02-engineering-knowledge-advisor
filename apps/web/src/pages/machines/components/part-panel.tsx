@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft01Icon, BookOpen01Icon, InformationCircleIcon } from '@hugeicons/core-free-icons'
+import { ArrowLeft01Icon, InformationCircleIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { cn } from 'cn'
 

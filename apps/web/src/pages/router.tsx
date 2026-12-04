@@ -6,10 +6,7 @@ import { HomePage } from './home/home-page'
 import { MachineBreadcrumb } from './machines/components/machine-breadcrumb'
 import { MachineDetailPage } from './machines/machine-detail-page'
 import { MachinesPage } from './machines/machines-page'
-import {
-    machineSearchSchema,
-    machinesSearchSchema,
-} from './machines/models/machines-search-model'
+import { machineSearchSchema, machinesSearchSchema } from './machines/models/machines-search-model'
 import { settingsSearchSchema } from './settings/models/settings-model'
 import { ImprintPage } from './imprint/imprint-page'
 import { ThirdPartyNoticesPage } from './third-party-notices/third-party-notices-page.tsx'
