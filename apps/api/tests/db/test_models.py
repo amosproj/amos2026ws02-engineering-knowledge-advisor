@@ -76,7 +76,7 @@ def test_every_table_has_a_model():
 
 def test_uploads_have_no_processing_order_index():
     assert "ix_uploads_processing" not in {
-        index.name for index in UploadModel.__table__.indexes
+        index.name for index in UploadModel.get_table().indexes
     }
 
 
