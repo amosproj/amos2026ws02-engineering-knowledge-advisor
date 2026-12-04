@@ -48,19 +48,6 @@ export function KnowledgeMenu({ instanceId, instanceName }: KnowledgeMenuProps) 
     return (
         <>
             <ScrollArea className="max-h-fit min-h-0 flex-1 basis-0 border-b">
-                <div className="px-3 pt-3">
-                    <KnowledgeForm
-                        key={formKey}
-                        instanceId={instanceId}
-                        item={editing}
-                        topics={items.isSuccess ? unusedTopics(items.data) : []}
-                        onSaved={() => resetForm()}
-                        onCancel={() => resetForm()}
-                        onUnsavedChange={setUnsaved}
-                    />
-                </div>
-            </ScrollArea>
-            <ScrollArea className="max-h-fit min-h-0 flex-1 basis-0">
                 <section
                     aria-label={`Knowledge about ${instanceName}`}
                     className="grid grid-cols-[minmax(0,1fr)] gap-2 p-3"
@@ -108,6 +95,19 @@ export function KnowledgeMenu({ instanceId, instanceName }: KnowledgeMenuProps) 
                         </ul>
                     )}
                 </section>
+            </ScrollArea>
+            <ScrollArea className="max-h-fit min-h-0 flex-1 basis-0">
+                <div className="px-3 pt-3">
+                    <KnowledgeForm
+                        key={formKey}
+                        instanceId={instanceId}
+                        item={editing}
+                        topics={items.isSuccess ? unusedTopics(items.data) : []}
+                        onSaved={() => resetForm()}
+                        onCancel={() => resetForm()}
+                        onUnsavedChange={setUnsaved}
+                    />
+                </div>
             </ScrollArea>
             <ConfirmationPopup
                 open={pendingEdit !== undefined}
