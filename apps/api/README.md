@@ -162,6 +162,32 @@ curl http://localhost:8080/api/v1/llm/chat \
 
 See [LLM integration](../../Documentation/architecture/llm-integration.md) for chat API, supported providers, environment settings, streaming format, error codes, and extension instructions.
 
+## Seed knowledge
+
+`scripts/import_seed_data.py` imports knowledge items onto a machine that was already uploaded through the app. The file is JSON Lines: one item per line. A seed file in `eka-seed-knowledge/v1` JSON becomes one with `jq -c '.items[]' seed.json > seed.jsonl`.
+
+From repository root, with the app running in Docker Compose:
+
+```sh
+uv run python scripts/import_seed_data.py path/to/seed.jsonl --machine <identifier or name> --dry-run
+uv run python scripts/import_seed_data.py path/to/seed.jsonl --machine <identifier or name>
+```
+
+`--machine` is the identifier or name of the uploaded machine. `--dry-run` prints what would be imported and posts nothing. `--api-url` sets the API (default `http://localhost:8080/api`, the Docker Compose setup; use `http://localhost:8000` for `uvicorn` run directly).
+
+How an item maps onto a record (`POST /records`, one `KnowledgeItem` per line):
+
+| Item field                | Record                                                                                     |
+|---------------------------|--------------------------------------------------------------------------------------------|
+| —                         | `@type: KnowledgeItem`.                                                                     |
+| `itemType`, `properties`  | Kept as they are. The API validates the values (e.g. `confidence`: `established practice`, `rule of thumb`, `unverified`) and reports dropped ones as warnings, which the script prints. |
+| `appliesTo: [names]`      | `appliesTo: [group ids]`. Each name is an assembly group's CAD definition name (`identifier`). |
+| `appliesToMachine: true`  | `appliesToMachine: [machine id]`.                                                           |
+| (from the two above)      | Also `appliesToInstance`: every instance placing those groups (`…:1`, `…:2`), plus the machine's root instance if `appliesToMachine` is true. The machine page lists knowledge by instance, so this is what makes the items show there. |
+| any other field (`author`, `source`, `id`, …) | Not stored: records have no field for them yet. `id` is only used in the script's output. |
+
+Database IDs are never taken from the file; they are read from the API by name. Without `--machine`, or if no machine or several machines match, the script lists the uploaded machines and stops before importing. An item whose statement is already on the machine is skipped, so it can run again safely. An item that cannot be imported is printed and the next one is tried. Exit code 0 means no item failed, 1 means some failed, 2 means nothing was imported.
+
 ## Sample data for API tests
 
 `POST /records` is for generated IDs and takes the same bodies.
