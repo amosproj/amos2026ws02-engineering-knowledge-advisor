@@ -78,7 +78,7 @@ export function PartPanel({
                     <PopoverTrigger
                         render={
                             <Button
-                                variant="ghost"
+                                variant="secondary"
                                 size="icon-sm"
                                 aria-label="Properties"
                                 title="Properties"
@@ -97,13 +97,12 @@ export function PartPanel({
                 </Popover>
                 <Button
                     ref={knowledgeToggleRef}
-                    variant={knowledgeOpen ? 'secondary' : 'ghost'}
+                    variant="secondary"
                     size="sm"
                     aria-expanded={knowledgeOpen}
                     aria-controls={knowledgeId}
                     onClick={() => (knowledgeOpen ? closeKnowledge() : setKnowledgeOpen(true))}
                 >
-                    <HugeiconsIcon icon={BookOpen01Icon} strokeWidth={2} data-icon="inline-start" />
                     Knowledge
                     {knowledge.isSuccess ? (
                         <span className="text-muted-foreground tabular-nums">
@@ -145,7 +144,7 @@ export function PartPanel({
                     aria-label="Knowledge"
                     inert={!knowledgeOpen}
                     className={cn(
-                        'bg-card dark:bg-sidebar absolute inset-y-0 right-0 left-5 flex flex-col border-l shadow-xl transition-[translate] duration-200 ease-out motion-reduce:transition-none',
+                        'bg-card dark:bg-sidebar absolute inset-y-0 right-0 left-8 flex flex-col border-l shadow-xl transition-[translate] duration-200 ease-out motion-reduce:transition-none',
                         !knowledgeOpen && 'translate-x-[calc(100%+2rem)]',
                     )}
                 >
