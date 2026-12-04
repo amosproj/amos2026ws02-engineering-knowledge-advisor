@@ -62,7 +62,7 @@ export function KnowledgeItemCard({
         <li
             aria-current={editing || undefined}
             className={cn(
-                'bg-background dark:bg-card grid min-w-0 gap-1 rounded-xl border p-3 pt-2 transition-shadow',
+                'bg-background dark:bg-card grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1 rounded-xl border p-3 pt-2 transition-shadow',
                 editing && 'border-primary ring-primary/30 ring-3',
                 expanded && 'shadow-sm',
             )}

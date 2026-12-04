@@ -36,6 +36,12 @@ import {
     type KnowledgeForm as KnowledgeFormValues,
     type Topic,
 } from '../models/knowledge-model'
+import {
+    clearKnowledgeDraft,
+    isDraftChanged,
+    readKnowledgeDraft,
+    saveKnowledgeDraft,
+} from '../models/knowledge-draft-model'
 import { errorMessage, isStale } from '../models/machine-errors'
 import {
     CONFIDENCE_LEVELS,
@@ -57,29 +63,31 @@ const CONFIDENCE_ITEMS = [
     ...CONFIDENCE_LEVELS.map((level) => ({ value: level, label: level })),
 ]
 
+const HIDDEN_FIELDS = [...DETAIL_FIELDS, 'confidence', 'reference'] as const
+
 type KnowledgeFormProps = {
     instanceId: string
+    machineId: string
     item?: KnowledgeItemView
     topics: Topic[]
-    onSaved: () => void
-    onCancel: () => void
-    onUnsavedChange: (unsaved: boolean) => void
+    onDone: () => void
 }
 
-export function KnowledgeForm({
-    instanceId,
-    item,
-    topics,
-    onSaved,
-    onCancel,
-    onUnsavedChange,
-}: KnowledgeFormProps) {
+export function KnowledgeForm({ instanceId, machineId, item, topics, onDone }: KnowledgeFormProps) {
     const queryClient = useQueryClient()
+    const itemId = item?.record['@id']
+    const [draft] = useState(() => {
+        const stored = readKnowledgeDraft(instanceId)
+        return stored?.itemId === itemId ? stored : undefined
+    })
+    const [base] = useState(() => toKnowledgeForm(item))
     const [error, setError] = useState<string | null>(null)
     const [topic, setTopic] = useState<Topic>()
-    const [detailsOpen, setDetailsOpen] = useState(item !== undefined)
+    const [detailsOpen, setDetailsOpen] = useState(
+        item !== undefined || HIDDEN_FIELDS.some((key) => draft?.values[key]),
+    )
     // Version of the form values: a refetch while editing must not hide a concurrent save
-    const [version] = useState(item?.version)
+    const [version] = useState(draft ? draft.version : item?.version)
 
     const refresh = () =>
         void queryClient.invalidateQueries({ queryKey: knowledgeItemsQueryKey(instanceId) })
@@ -97,7 +105,7 @@ export function KnowledgeForm({
     }
 
     const form = useAppForm({
-        defaultValues: toKnowledgeForm(item),
+        defaultValues: draft?.values ?? base,
         validators: { onSubmit: knowledgeFormSchema },
         onSubmit: async ({ value }) => {
             setError(null)
@@ -105,7 +113,11 @@ export function KnowledgeForm({
                 await save(knowledgeFormSchema.parse(value))
                 refresh()
                 toast.add({ type: 'success', title: item ? 'Knowledge saved' : 'Knowledge added' })
-                onSaved()
+                const stored = readKnowledgeDraft(instanceId)
+                if (stored && !isDraftChanged(stored.values, value)) {
+                    clearKnowledgeDraft(instanceId)
+                }
+                onDone()
             } catch (saveError) {
                 if (isStale(saveError)) {
                     refresh()
@@ -117,15 +129,13 @@ export function KnowledgeForm({
         },
     })
 
-    const unsaved = useSelector(form.store, (state) => !state.isDefaultValue)
-    useEffect(() => onUnsavedChange(unsaved), [unsaved, onUnsavedChange])
+    const values = useSelector(form.store, (state) => state.values)
+    const changed = isDraftChanged(values, base)
 
     useEffect(() => {
-        if (!unsaved) return
-        const warn = (event: BeforeUnloadEvent) => event.preventDefault()
-        window.addEventListener('beforeunload', warn)
-        return () => window.removeEventListener('beforeunload', warn)
-    }, [unsaved])
+        if (changed) saveKnowledgeDraft(instanceId, { machineId, itemId, version, values })
+        else clearKnowledgeDraft(instanceId)
+    }, [changed, instanceId, machineId, itemId, version, values])
 
     const applyTopic = (next: Topic) => {
         const preset = newKnowledgeForm(next)
@@ -244,12 +254,15 @@ export function KnowledgeForm({
                                 </Alert>
                             ) : null}
                             <div className="bg-card dark:bg-sidebar sticky bottom-0 z-10 -mx-3 flex justify-end gap-2 border-t px-3 py-2.5">
-                                {item || unsaved ? (
+                                {item || changed ? (
                                     <Button
                                         type="button"
                                         variant="outline"
                                         size="sm"
-                                        onClick={onCancel}
+                                        onClick={() => {
+                                            clearKnowledgeDraft(instanceId)
+                                            onDone()
+                                        }}
                                     >
                                         Cancel
                                     </Button>

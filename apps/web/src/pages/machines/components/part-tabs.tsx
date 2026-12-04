@@ -23,7 +23,13 @@ const EDGE_FADE = cn(
     'after:opacity-0 after:transition-opacity data-overflow-x-end:after:opacity-100',
 )
 
-export type PartTabView = { id: string; preview: boolean; name: string; path: string }
+export type PartTabView = {
+    id: string
+    preview: boolean
+    dirty: boolean
+    name: string
+    path: string
+}
 
 type PartTabsProps = {
     tabs: PartTabView[]
@@ -61,7 +67,8 @@ export function PartTabs({
     }, [activeId])
 
     const close = (id: string) => {
-        if (id === activeId) focusPending.current = true
+        const dirty = tabs.some((tab) => tab.id === id && tab.dirty)
+        if (id === activeId && !dirty) focusPending.current = true
         onClose(id)
     }
 
@@ -126,7 +133,8 @@ export function PartTabs({
                                 onActivate={() => onActivate(tab.id)}
                                 onPin={() => onPin(tab.id)}
                                 onClose={() => close(tab.id)}
-                                label={tab.name}
+                                dirty={tab.dirty}
+                                label={tab.dirty ? `${tab.name}, unsaved changes` : tab.name}
                                 closeLabel={`Close ${tab.name}`}
                             >
                                 <span className={cn('truncate', tab.preview && 'pr-0.5 italic')}>
@@ -169,7 +177,7 @@ type OpenTabsMenuProps = {
 
 function OpenTabsMenu({ tabs, activeId, onActivate, onClose }: OpenTabsMenuProps) {
     const entries = [
-        { id: undefined, name: 'Assistant', path: 'Assistant', preview: false },
+        { id: undefined, name: 'Assistant', path: 'Assistant', preview: false, dirty: false },
         ...tabs,
     ]
     return (
@@ -197,6 +205,11 @@ function OpenTabsMenu({ tabs, activeId, onActivate, onClose }: OpenTabsMenuProps
                         <span className={cn('min-w-0 flex-1 truncate', entry.preview && 'italic')}>
                             {entry.name}
                         </span>
+                        {entry.dirty ? (
+                            <span className="bg-foreground size-2 shrink-0 rounded-full">
+                                <span className="sr-only">Unsaved changes</span>
+                            </span>
+                        ) : null}
                         {entry.id !== undefined ? (
                             <Button
                                 variant="ghost"
@@ -224,6 +237,7 @@ type TabProps = {
     panelId: string
     active: boolean
     title: string
+    dirty?: boolean
     label?: string
     children: ReactNode
     onActivate: () => void
@@ -237,6 +251,7 @@ function Tab({
     panelId,
     active,
     title,
+    dirty = false,
     label,
     children,
     onActivate,
@@ -287,11 +302,19 @@ function Tab({
                     className={cn(
                         'mr-1',
                         !active &&
+                            !dirty &&
                             'opacity-0 group-hover/tab:opacity-100 pointer-coarse:opacity-100',
                     )}
                     onClick={onClose}
                 >
-                    <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
+                    {dirty ? (
+                        <span className="bg-foreground size-2 rounded-full group-hover/tab:hidden" />
+                    ) : null}
+                    <HugeiconsIcon
+                        icon={Cancel01Icon}
+                        strokeWidth={2}
+                        className={cn(dirty && 'hidden group-hover/tab:block')}
+                    />
                 </Button>
             ) : null}
         </div>

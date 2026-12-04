@@ -23,6 +23,14 @@ describe('initialPartTabs', () => {
     it('starts on the assistant without a part', () => {
         expect(initialPartTabs(undefined)).toEqual(state(undefined))
     })
+
+    it('pins the given parts before the part from the url', () => {
+        expect(initialPartTabs('c', ['a', 'b'])).toEqual(state('c', 'a', 'b', 'c*'))
+    })
+
+    it('pins the part from the url when it is given', () => {
+        expect(initialPartTabs('b', ['a', 'b'])).toEqual(state('b', 'a', 'b'))
+    })
 })
 
 describe('openPartTab', () => {

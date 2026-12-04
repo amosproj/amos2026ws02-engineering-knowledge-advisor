@@ -12,8 +12,10 @@ export type PartTabs = {
     activeId: string | undefined
 }
 
-export function initialPartTabs(partId: string | undefined): PartTabs {
-    return { tabs: partId ? [{ id: partId, preview: true }] : [], activeId: partId }
+export function initialPartTabs(partId: string | undefined, pinnedIds: string[] = []): PartTabs {
+    const tabs = pinnedIds.map((id) => ({ id, preview: false }))
+    if (partId && !pinnedIds.includes(partId)) tabs.push({ id: partId, preview: true })
+    return { tabs, activeId: partId }
 }
 
 export function openPartTab(state: PartTabs, id: string, pinned: boolean): PartTabs {

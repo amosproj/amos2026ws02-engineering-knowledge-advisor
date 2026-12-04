@@ -1,53 +1,84 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 
-import { Button, ConfirmationPopup, ScrollArea, Skeleton } from '@components'
+import { Button, ScrollArea, Skeleton } from '@components'
 
+import { useHasKnowledgeDraft } from '../hooks/use-knowledge-drafts'
+import { clearKnowledgeDraft, readKnowledgeDraft } from '../models/knowledge-draft-model'
 import { unusedTopics } from '../models/knowledge-model'
 import { knowledgeItemsQuery, type KnowledgeItemView } from '../query/knowledge-api'
+import { DiscardAlert } from './discard-alert'
 import { KnowledgeForm } from './knowledge-form'
 import { KnowledgeItemCard } from './knowledge-item-card'
 
 type KnowledgeMenuProps = {
     instanceId: string
     instanceName: string
+    machineId: string
+    closing: boolean
+    onCloseConfirm: () => void
+    onCloseCancel: () => void
 }
 
-export function KnowledgeMenu({ instanceId, instanceName }: KnowledgeMenuProps) {
+export function KnowledgeMenu({
+    instanceId,
+    instanceName,
+    machineId,
+    closing,
+    onCloseConfirm,
+    onCloseCancel,
+}: KnowledgeMenuProps) {
     const items = useQuery(knowledgeItemsQuery(instanceId))
-    const [editing, setEditing] = useState<KnowledgeItemView>()
+    const hasDraft = useHasKnowledgeDraft(instanceId)
+    const [editingId, setEditingId] = useState(() => readKnowledgeDraft(instanceId)?.itemId)
     const [formKey, setFormKey] = useState(0)
-    const [unsaved, setUnsaved] = useState(false)
     const [pendingEdit, setPendingEdit] = useState<KnowledgeItemView>()
     const [expandedId, setExpandedId] = useState<string>()
+    const formAreaRef = useRef<HTMLDivElement>(null)
 
-    const editingId = editing?.record['@id']
-    if (
-        editingId !== undefined &&
-        items.isSuccess &&
-        !items.data.some((item) => item.record['@id'] === editingId)
-    ) {
-        setEditing(undefined)
+    const editing = items.data?.find((item) => item.record['@id'] === editingId)
+    if (editingId !== undefined && items.isSuccess && !items.isFetching && !editing) {
+        setEditingId(undefined)
         setFormKey((key) => key + 1)
     }
 
     const resetForm = (item?: KnowledgeItemView) => {
-        setEditing(item)
-        setUnsaved(false)
+        setEditingId(item?.record['@id'])
         setFormKey((key) => key + 1)
     }
 
     const edit = (item: KnowledgeItemView) => {
-        if (unsaved) {
+        if (hasDraft) {
             setPendingEdit(item)
             return
         }
         resetForm(item)
     }
 
+    const discard = () => {
+        clearKnowledgeDraft(instanceId)
+        setPendingEdit(undefined)
+        if (closing) {
+            onCloseConfirm()
+            return
+        }
+        resetForm(pendingEdit)
+    }
+
+    const keep = () => {
+        flushSync(() => {
+            setPendingEdit(undefined)
+            if (closing) onCloseCancel()
+        })
+        formAreaRef.current?.querySelector('textarea')?.focus()
+    }
+
+    const alertOpen = closing || pendingEdit !== undefined
+
     return (
         <>
-            <ScrollArea className="max-h-fit min-h-0 flex-1 basis-0 border-b">
+            <ScrollArea inert={alertOpen} className="max-h-fit min-h-0 flex-1 basis-0 border-b">
                 <section
                     aria-label={`Knowledge about ${instanceName}`}
                     className="grid grid-cols-[minmax(0,1fr)] gap-2 p-3"
@@ -96,33 +127,23 @@ export function KnowledgeMenu({ instanceId, instanceName }: KnowledgeMenuProps) 
                     )}
                 </section>
             </ScrollArea>
-            <ScrollArea className="max-h-fit min-h-0 flex-1 basis-0">
-                <div className="px-3 pt-3">
-                    <KnowledgeForm
-                        key={formKey}
-                        instanceId={instanceId}
-                        item={editing}
-                        topics={items.isSuccess ? unusedTopics(items.data) : []}
-                        onSaved={() => resetForm()}
-                        onCancel={() => resetForm()}
-                        onUnsavedChange={setUnsaved}
-                    />
+            <ScrollArea inert={alertOpen} className="max-h-fit min-h-0 flex-1 basis-0">
+                <div ref={formAreaRef} className="px-3 pt-3">
+                    {editingId !== undefined && !editing ? (
+                        <Skeleton className="mb-3 h-40" />
+                    ) : (
+                        <KnowledgeForm
+                            key={formKey}
+                            instanceId={instanceId}
+                            machineId={machineId}
+                            item={editing}
+                            topics={items.isSuccess ? unusedTopics(items.data) : []}
+                            onDone={() => resetForm()}
+                        />
+                    )}
                 </div>
             </ScrollArea>
-            <ConfirmationPopup
-                open={pendingEdit !== undefined}
-                onOpenChange={(open) => {
-                    if (!open) setPendingEdit(undefined)
-                }}
-                title="Discard your changes?"
-                description="What you entered is not saved yet."
-                confirmLabel="Discard changes"
-                cancelLabel="Keep editing"
-                onConfirm={() => {
-                    resetForm(pendingEdit)
-                    setPendingEdit(undefined)
-                }}
-            />
+            {alertOpen ? <DiscardAlert onDiscard={discard} onKeep={keep} /> : null}
         </>
     )
 }

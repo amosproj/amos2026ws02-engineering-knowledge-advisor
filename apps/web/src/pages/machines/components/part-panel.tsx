@@ -14,6 +14,7 @@ import {
     useChat,
 } from '@components'
 
+import { useHasKnowledgeDraft } from '../hooks/use-knowledge-drafts'
 import type { AssemblyNode } from '../models/assembly-tree-model'
 import { knowledgeItemsQuery } from '../query/knowledge-api'
 import { KnowledgeMenu } from './knowledge-menu'
@@ -22,18 +23,35 @@ import { PartProperties } from './part-properties'
 type PartPanelProps = {
     node: AssemblyNode
     path: string
+    machineId: string
     machineName: string
     showName: boolean
+    closing: boolean
+    onCloseConfirm: () => void
+    onCloseCancel: () => void
 }
 
-export function PartPanel({ node, path, machineName, showName }: PartPanelProps) {
+export function PartPanel({
+    node,
+    path,
+    machineId,
+    machineName,
+    showName,
+    closing,
+    onCloseConfirm,
+    onCloseCancel,
+}: PartPanelProps) {
     const [knowledgeOpen, setKnowledgeOpen] = useState(false)
     const chat = useChat()
     const knowledgeToggleRef = useRef<HTMLButtonElement>(null)
     const knowledge = useQuery(knowledgeItemsQuery(node.id))
     const knowledgeId = useId()
+    const hasDraft = useHasKnowledgeDraft(node.id)
+
+    if (closing && !knowledgeOpen) setKnowledgeOpen(true)
 
     const closeKnowledge = () => {
+        if (closing) onCloseCancel()
         setKnowledgeOpen(false)
         knowledgeToggleRef.current?.focus()
     }
@@ -92,6 +110,11 @@ export function PartPanel({ node, path, machineName, showName }: PartPanelProps)
                             {knowledge.data.length}
                         </span>
                     ) : null}
+                    {hasDraft && !knowledgeOpen ? (
+                        <span className="bg-foreground size-2 rounded-full">
+                            <span className="sr-only">, unsaved changes</span>
+                        </span>
+                    ) : null}
                     <HugeiconsIcon
                         icon={ArrowLeft01Icon}
                         strokeWidth={2}
@@ -122,11 +145,18 @@ export function PartPanel({ node, path, machineName, showName }: PartPanelProps)
                     aria-label="Knowledge"
                     inert={!knowledgeOpen}
                     className={cn(
-                        'bg-card dark:bg-sidebar absolute inset-y-0 right-0 left-10 flex flex-col border-l shadow-xl transition-[translate] duration-200 ease-out motion-reduce:transition-none',
+                        'bg-card dark:bg-sidebar absolute inset-y-0 right-0 left-5 flex flex-col border-l shadow-xl transition-[translate] duration-200 ease-out motion-reduce:transition-none',
                         !knowledgeOpen && 'translate-x-[calc(100%+2rem)]',
                     )}
                 >
-                    <KnowledgeMenu instanceId={node.id} instanceName={node.name} />
+                    <KnowledgeMenu
+                        instanceId={node.id}
+                        instanceName={node.name}
+                        machineId={machineId}
+                        closing={closing}
+                        onCloseConfirm={onCloseConfirm}
+                        onCloseCancel={onCloseCancel}
+                    />
                 </section>
             </div>
         </div>

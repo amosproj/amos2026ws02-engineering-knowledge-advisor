@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 
@@ -25,6 +26,7 @@ import type { FrameRequest, ViewState } from './components/machine-viewer'
 import { MachineViewerArea } from './components/machine-viewer-area'
 import { PartPanel } from './components/part-panel'
 import { PartTabs } from './components/part-tabs'
+import { useKnowledgeDraftPartIds } from './hooks/use-knowledge-drafts'
 import { NO_INSET, useMachineDesktopLayout } from './hooks/use-machine-desktop-layout'
 import {
     ancestorIds,
@@ -35,6 +37,7 @@ import {
     toAssemblyNode,
     type AssemblyNode,
 } from './models/assembly-tree-model'
+import { knowledgeDraftPartIds } from './models/knowledge-draft-model'
 import {
     activatePartTab,
     closePartTab,
@@ -67,7 +70,11 @@ function MachineView({ machineId }: { machineId: string }) {
     })
     const { part } = useSearch({ from: '/machines/$machineId' })
     const navigate = useNavigate({ from: '/machines/$machineId' })
-    const [partTabs, setPartTabs] = useState(() => initialPartTabs(part))
+    const [partTabs, setPartTabs] = useState(() =>
+        initialPartTabs(part, knowledgeDraftPartIds(machineId)),
+    )
+    const draftIds = useKnowledgeDraftPartIds(machineId)
+    const [closingId, setClosingId] = useState<string>()
     const [selectedId, setSelectedId] = useState(part)
     const [frameRequest, setFrameRequest] = useState<FrameRequest>()
     const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
@@ -100,6 +107,11 @@ function MachineView({ machineId }: { machineId: string }) {
     }, [part, urlPart, navigate])
 
     if (!isMobile && drawer !== null) setDrawer(null)
+
+    if (partTabs.tabs.some((tab) => tab.preview && draftIds.has(tab.id))) {
+        setPartTabs((current) => [...draftIds].reduce(pinPartTab, current))
+    }
+    if (closingId !== undefined && closingId !== partTabs.activeId) setClosingId(undefined)
 
     const index = tree.data ?? undefined
     const selected = selectedId ? index?.byId.get(selectedId) : undefined
@@ -220,6 +232,14 @@ function MachineView({ machineId }: { machineId: string }) {
         if (id !== undefined) showPart(id)
     }
     const closeTab = (id: string) => {
+        if (draftIds.has(id)) {
+            activateTab(id)
+            setClosingId(id)
+            return
+        }
+        removeTab(id)
+    }
+    const removeTab = (id: string) => {
         const next = closePartTab(partTabs, id)
         setPartTabs(next)
         if (next.activeId !== undefined && next.activeId !== partTabs.activeId) {
@@ -293,14 +313,26 @@ function MachineView({ machineId }: { machineId: string }) {
             key={node.id}
             node={node}
             path={pathOf(node.id)}
+            machineId={machineId}
             machineName={machine.data.record.name}
             showName={showName}
+            closing={closingId === node.id}
+            onCloseConfirm={() => {
+                flushSync(() => {
+                    setClosingId(undefined)
+                    removeTab(node.id)
+                })
+                document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus()
+            }}
+            onCloseCancel={() => setClosingId(undefined)}
         />
     )
     const activePart = partTabs.activeId ? index?.byId.get(partTabs.activeId) : undefined
     const tabViews = partTabs.tabs.flatMap((tab) => {
         const node = index?.byId.get(tab.id)
-        return node ? [{ ...tab, name: node.name, path: pathOf(tab.id) }] : []
+        return node
+            ? [{ ...tab, dirty: draftIds.has(tab.id), name: node.name, path: pathOf(tab.id) }]
+            : []
     })
 
     return (
