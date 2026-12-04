@@ -1,7 +1,32 @@
+import { useCallback } from 'react'
 import { ScrollArea as ScrollAreaPrimitive } from '@base-ui/react/scroll-area'
 import { cn } from 'cn'
 
-function ScrollArea({ className, children, ...props }: ScrollAreaPrimitive.Root.Props) {
+type ScrollAreaProps = ScrollAreaPrimitive.Root.Props & {
+    orientation?: 'vertical' | 'horizontal'
+}
+
+const LINE_HEIGHT = 16
+
+function ScrollArea({ className, children, orientation = 'vertical', ...props }: ScrollAreaProps) {
+    const horizontal = orientation === 'horizontal'
+
+    const viewportRef = useCallback(
+        (viewport: HTMLDivElement | null) => {
+            if (!viewport || !horizontal) return
+            const onWheel = (event: WheelEvent) => {
+                if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return
+                if (viewport.scrollWidth <= viewport.clientWidth) return
+                event.preventDefault()
+                const lines = event.deltaMode === WheelEvent.DOM_DELTA_LINE
+                viewport.scrollLeft += lines ? event.deltaY * LINE_HEIGHT : event.deltaY
+            }
+            viewport.addEventListener('wheel', onWheel, { passive: false })
+            return () => viewport.removeEventListener('wheel', onWheel)
+        },
+        [horizontal],
+    )
+
     return (
         <ScrollAreaPrimitive.Root
             data-slot="scroll-area"
@@ -9,12 +34,20 @@ function ScrollArea({ className, children, ...props }: ScrollAreaPrimitive.Root.
             {...props}
         >
             <ScrollAreaPrimitive.Viewport
+                ref={viewportRef}
                 data-slot="scroll-area-viewport"
                 className="focus-visible:ring-ring/50 size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:outline-1"
             >
                 {children}
             </ScrollAreaPrimitive.Viewport>
-            <ScrollBar />
+            <ScrollBar
+                orientation={orientation}
+                className={
+                    horizontal
+                        ? 'opacity-0 transition-opacity data-horizontal:h-1.5 data-hovering:opacity-100 data-scrolling:opacity-100'
+                        : undefined
+                }
+            />
             <ScrollAreaPrimitive.Corner />
         </ScrollAreaPrimitive.Root>
     )

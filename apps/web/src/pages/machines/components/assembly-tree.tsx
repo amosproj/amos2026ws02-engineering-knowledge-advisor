@@ -45,6 +45,7 @@ type AssemblyTreeProps = {
     hidden: ReadonlySet<string>
     isolatedId: string | undefined
     onSelect: (node: AssemblyNode) => void
+    onOpen: (node: AssemblyNode) => void
     onAction: (node: AssemblyNode, action: TreeAction) => void
 }
 
@@ -56,6 +57,7 @@ export function AssemblyTree({
     hidden,
     isolatedId,
     onSelect,
+    onOpen,
     onAction,
 }: AssemblyTreeProps) {
     const { root, parentIds, inModel } = tree
@@ -161,6 +163,8 @@ export function AssemblyTree({
                 else focusRow(rows.find((row) => row.node.id === parentId))
                 break
             case 'Enter':
+                onOpen(node)
+                break
             case ' ':
                 onSelect(node)
                 break
@@ -227,7 +231,15 @@ export function AssemblyTree({
                             if (!event.currentTarget.contains(target)) return
                             if (target.closest('[data-row-menu]')) return
                             setFocusedId(node.id)
+                            if (event.detail > 1) return
                             onSelect(node)
+                        }}
+                        onDoubleClick={(event) => {
+                            const target = event.target as Element
+                            if (!event.currentTarget.contains(target)) return
+                            const control = target.closest('button, [data-row-menu], [aria-hidden]')
+                            if (control && event.currentTarget.contains(control)) return
+                            onOpen(node)
                         }}
                     >
                         {hasChildren ? (

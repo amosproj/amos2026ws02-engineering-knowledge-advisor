@@ -9,6 +9,7 @@ import {
     EmptyDescription,
     EmptyHeader,
     EmptyTitle,
+    ScrollArea,
     Skeleton,
     useIsMobile,
     useSettings,
@@ -19,12 +20,15 @@ import { AssemblyDetails } from './components/assembly-details'
 import type { AssemblyTreeHandle, TreeAction } from './components/assembly-tree'
 import { AssemblyTreeArea } from './components/assembly-tree-area'
 import { useCadFileImport } from './components/cad-file-import-context'
+import { MachineAssistant } from './components/machine-assistant'
 import { MachineDesktopPanels } from './components/machine-desktop-panels'
 import { MachineMobileDrawer, type MachineDrawer } from './components/machine-mobile-drawer'
 import type { FrameRequest, ViewState } from './components/machine-viewer'
 import { MachineViewerArea } from './components/machine-viewer-area'
+import { PartTabs } from './components/part-tabs'
 import { NO_INSET, useMachineDesktopLayout } from './hooks/use-machine-desktop-layout'
 import {
+    ancestorIds,
     indexAssembly,
     isWithin,
     occurrencesOf,
@@ -32,6 +36,14 @@ import {
     toAssemblyNode,
     type AssemblyNode,
 } from './models/assembly-tree-model'
+import {
+    activatePartTab,
+    closePartTab,
+    initialPartTabs,
+    keepPartTabs,
+    openPartTab,
+    pinPartTab,
+} from './models/part-tabs-model'
 import { assemblyTreeQuery, machineQuery, type RecordTree } from './query/machine-api'
 
 const toTree = (data: RecordTree | null) => (data ? indexAssembly(toAssemblyNode(data)) : null)
@@ -54,11 +66,10 @@ function MachineView({ machineId }: { machineId: string }) {
         enabled: machine.data?.status === 'ready',
         select: toTree,
     })
-    const { part: selectedId } = useSearch({ from: '/machines/$machineId' })
+    const { part } = useSearch({ from: '/machines/$machineId' })
     const navigate = useNavigate({ from: '/machines/$machineId' })
-    const setSelectedId = (id: string | undefined) => {
-        if (id !== selectedId) void navigate({ search: { part: id }, replace: true })
-    }
+    const [partTabs, setPartTabs] = useState(() => initialPartTabs(part))
+    const [selectedId, setSelectedId] = useState(part)
     const [frameRequest, setFrameRequest] = useState<FrameRequest>()
     const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
     const [isolatedId, setIsolatedId] = useState<string>()
@@ -67,17 +78,27 @@ function MachineView({ machineId }: { machineId: string }) {
     const isMobile = useIsMobile()
     const { items } = useCadFileImport()
     const importItem = items.find((item) => item.machineId === machineId)
-    const {
-        containerRef,
-        inset,
-        showDetails: showDesktopDetails,
-        closeDetails: closeDesktopDetails,
-        revealTree,
-        panels,
-    } = useMachineDesktopLayout(() => setSelectedId(undefined))
+    const { containerRef, inset, expandDetails, revealTree, panels } = useMachineDesktopLayout()
     const [drawer, setDrawer] = useState<MachineDrawer>(
-        isMobile && selectedId !== undefined ? 'details' : null,
+        isMobile && part !== undefined ? 'details' : null,
     )
+
+    const [syncedPart, setSyncedPart] = useState(part)
+    const urlPart = isMobile ? selectedId : partTabs.activeId
+
+    if (part !== syncedPart) {
+        setSyncedPart(part)
+        if (part !== urlPart) {
+            setPartTabs((current) =>
+                part ? openPartTab(current, part, false) : activatePartTab(current, undefined),
+            )
+            setSelectedId(part)
+        }
+    }
+
+    useEffect(() => {
+        if (part !== urlPart) void navigate({ search: { part: urlPart }, replace: true })
+    }, [part, urlPart, navigate])
 
     if (!isMobile && drawer !== null) setDrawer(null)
 
@@ -99,21 +120,20 @@ function MachineView({ machineId }: { machineId: string }) {
 
     const deselect = () => {
         setSelectedId(undefined)
-        closeDesktopDetails()
         if (drawer === 'details') setDrawer(null)
     }
 
     const status = machine.data?.status
     const partsKnown =
         (tree.isSuccess && !tree.isFetching) || status === 'empty' || status === 'failed'
-    const onMissingPart = useEffectEvent(() => {
-        setSelectedId(undefined)
-        closeDesktopDetails()
-    })
-
-    useEffect(() => {
-        if (partsKnown && selectedId !== undefined && !selected) onMissingPart()
-    }, [partsKnown, selectedId, selected])
+    if (partsKnown) {
+        const exists = (id: string) => index?.byId.has(id) ?? false
+        const kept = keepPartTabs(partTabs, exists)
+        const replacement = kept.activeId !== partTabs.activeId ? kept.activeId : undefined
+        if (kept !== partTabs) setPartTabs(kept)
+        if (replacement !== undefined) setSelectedId(replacement)
+        else if (selectedId !== undefined && !exists(selectedId)) setSelectedId(undefined)
+    }
 
     const onEscape = useEffectEvent((event: KeyboardEvent) => {
         if (event.key !== 'Escape' || event.defaultPrevented || isMobile || !selected) return
@@ -164,11 +184,6 @@ function MachineView({ machineId }: { machineId: string }) {
         )
     }
 
-    const showDetails = (node: AssemblyNode) => {
-        setSelectedId(node.id)
-        if (isMobile) setDrawer('details')
-        else showDesktopDetails()
-    }
     const frame = (node: AssemblyNode) =>
         setFrameRequest((request) => ({
             targets: occurrencesOf(node),
@@ -178,11 +193,41 @@ function MachineView({ machineId }: { machineId: string }) {
         if (isolated && index && !isWithin(index.parentIds, node.id, isolated.id)) {
             setIsolatedId(undefined)
         }
-        showDetails(node)
+        setSelectedId(node.id)
+    }
+    const open = (node: AssemblyNode, pinned: boolean) => {
+        select(node)
+        setPartTabs((current) => openPartTab(current, node.id, pinned))
+        if (isMobile) setDrawer('details')
+        else expandDetails()
     }
     const selectInTree = (node: AssemblyNode) => {
-        select(node)
+        open(node, false)
         if (settings.focusOnSelect) frame(node)
+    }
+    const openInTree = (node: AssemblyNode) => {
+        if (settings.focusOnSelect && node.id !== selectedId) frame(node)
+        open(node, true)
+    }
+    const showPart = (id: string) => {
+        const node = index?.byId.get(id)
+        if (!node) return
+        select(node)
+        treeRef.current?.reveal(id)
+        revealTree()
+    }
+    const activateTab = (id: string | undefined) => {
+        setPartTabs((current) => activatePartTab(current, id))
+        if (id !== undefined) showPart(id)
+    }
+    const closeTab = (id: string) => {
+        const next = closePartTab(partTabs, id)
+        setPartTabs(next)
+        if (next.activeId !== undefined && next.activeId !== partTabs.activeId) {
+            showPart(next.activeId)
+        } else if (selectedId === id) {
+            setSelectedId(undefined)
+        }
     }
     const runAction = (node: AssemblyNode, action: TreeAction) => {
         switch (action) {
@@ -217,7 +262,7 @@ function MachineView({ machineId }: { machineId: string }) {
             .map((id) => index?.byOccurrence.get(id))
             .find((found) => found !== undefined)
         if (!node) return
-        select(node)
+        open(node, false)
         treeRef.current?.reveal(node.id)
         if (!isMobile) revealTree()
     }
@@ -233,12 +278,22 @@ function MachineView({ machineId }: { machineId: string }) {
             isolatedId={isolated?.id}
             visible={isMobile ? shownDrawer === 'tree' : !panels.treeCollapsed}
             onSelect={selectInTree}
+            onOpen={openInTree}
             onAction={runAction}
         />
     )
-    const details = selected ? (
-        <AssemblyDetails node={selected} machineName={machine.data.record.name} />
-    ) : null
+    const details = (node: AssemblyNode) => (
+        <AssemblyDetails node={node} machineName={machine.data.record.name} />
+    )
+    const activePart = partTabs.activeId ? index?.byId.get(partTabs.activeId) : undefined
+    const tabViews = partTabs.tabs.flatMap((tab) => {
+        const node = index?.byId.get(tab.id)
+        if (!node || !index) return []
+        const names = ancestorIds(index.parentIds, tab.id)
+            .map((id) => index.byId.get(id)?.name ?? '')
+            .reverse()
+        return [{ ...tab, name: node.name, path: [...names, node.name].join(' / ') }]
+    })
 
     return (
         <div ref={containerRef} className="relative flex-1 overflow-hidden">
@@ -257,17 +312,33 @@ function MachineView({ machineId }: { machineId: string }) {
                     drawer={shownDrawer}
                     selected={selected}
                     tree={treeArea}
-                    details={details}
+                    details={selected ? details(selected) : null}
                     onDrawerChange={setDrawer}
                 />
             ) : (
                 <MachineDesktopPanels
                     panels={panels}
-                    initialDetailsOpen={selectedId !== undefined}
                     tree={treeArea}
-                    details={details}
-                    detailsTitle={selected?.name}
-                    onCloseDetails={deselect}
+                    details={(collapseButton) => (
+                        <PartTabs
+                            tabs={tabViews}
+                            activeId={partTabs.activeId}
+                            action={collapseButton}
+                            onActivate={activateTab}
+                            onPin={(id) => setPartTabs((current) => pinPartTab(current, id))}
+                            onClose={closeTab}
+                        >
+                            {partTabs.activeId === undefined ? (
+                                <MachineAssistant />
+                            ) : activePart ? (
+                                <ScrollArea className="min-h-0 flex-1">
+                                    <div className="p-2">{details(activePart)}</div>
+                                </ScrollArea>
+                            ) : (
+                                <Skeleton className="m-3 h-24" />
+                            )}
+                        </PartTabs>
+                    )}
                 />
             )}
         </div>

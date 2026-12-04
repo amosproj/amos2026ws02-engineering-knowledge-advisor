@@ -17,6 +17,7 @@ type TreeAreaProps = {
     isolatedId: string | undefined
     visible: boolean
     onSelect: (node: AssemblyNode) => void
+    onOpen: (node: AssemblyNode) => void
     onAction: (node: AssemblyNode, action: TreeAction) => void
 }
 

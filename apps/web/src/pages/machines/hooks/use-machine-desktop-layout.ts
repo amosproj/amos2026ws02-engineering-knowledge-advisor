@@ -7,7 +7,7 @@ import type { ViewInset } from '../utils/camera-rig'
 export const NO_INSET: ViewInset = { left: 0, right: 0 }
 export const MIN_VIEWER_WIDTH = 320
 
-export function useMachineDesktopLayout(onDetailsClosed: () => void) {
+export function useMachineDesktopLayout() {
     const containerRef = useRef<HTMLDivElement>(null)
     const [inset, setInset] = useState(NO_INSET)
     const treePanelRef = usePanelRef()
@@ -16,6 +16,7 @@ export function useMachineDesktopLayout(onDetailsClosed: () => void) {
     const [initialLayout] = useState(readPanelLayout)
     const panelLayout = useRef(initialLayout)
     const [treeCollapsed, setTreeCollapsed] = useState(initialLayout.treeCollapsed)
+    const [detailsCollapsed, setDetailsCollapsed] = useState(initialLayout.detailsCollapsed)
 
     // The 3D view spans the whole area; the free space between the floating panels is measured here
     const visibleRef = useCallback((element: HTMLDivElement | null) => {
@@ -35,9 +36,9 @@ export function useMachineDesktopLayout(onDetailsClosed: () => void) {
         (containerRef.current?.clientWidth ?? 0) - treeWidth - detailsWidth >= MIN_VIEWER_WIDTH
 
     const openTree = () => treePanelRef.current?.resize(panelLayout.current.treeWidth)
-    const closeDetails = () => detailsPanelRef.current?.collapse()
+    const collapseDetails = () => detailsPanelRef.current?.collapse()
 
-    const showDetails = () => {
+    const expandDetails = () => {
         if (!detailsPanelRef.current?.isCollapsed()) return
         const { detailsWidth } = panelLayout.current
         const treeWidth = treePanelRef.current?.getSize().inPixels ?? 0
@@ -56,14 +57,12 @@ export function useMachineDesktopLayout(onDetailsClosed: () => void) {
 
     const expandTree = () => {
         const detailsWidth = detailsPanelRef.current?.getSize().inPixels ?? 0
-        if (!leavesViewerRoom(panelLayout.current.treeWidth, detailsWidth)) {
-            onDetailsClosed()
-            closeDetails()
-        }
+        if (!leavesViewerRoom(panelLayout.current.treeWidth, detailsWidth)) collapseDetails()
         openTree()
     }
 
     const onTreeResize = (size: { inPixels: number }) => setTreeCollapsed(size.inPixels === 0)
+    const onDetailsResize = (size: { inPixels: number }) => setDetailsCollapsed(size.inPixels === 0)
 
     const onLayoutChanged = (layout: Layout, meta: LayoutChangedMeta) => {
         const available = [treePanelRef, viewerPanelRef, detailsPanelRef].reduce(
@@ -79,14 +78,12 @@ export function useMachineDesktopLayout(onDetailsClosed: () => void) {
             toPixels('details'),
         )
         savePanelLayout(panelLayout.current)
-        if (layout.details === 0) onDetailsClosed()
     }
 
     return {
         containerRef,
         inset,
-        showDetails,
-        closeDetails,
+        expandDetails,
         revealTree,
         panels: {
             treePanelRef,
@@ -94,10 +91,14 @@ export function useMachineDesktopLayout(onDetailsClosed: () => void) {
             detailsPanelRef,
             initialLayout,
             treeCollapsed,
+            detailsCollapsed,
             visibleRef,
             collapseTree,
             expandTree,
+            collapseDetails,
+            expandDetails,
             onTreeResize,
+            onDetailsResize,
             onLayoutChanged,
         },
     }

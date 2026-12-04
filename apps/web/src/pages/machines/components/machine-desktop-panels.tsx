@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { Cancel01Icon, MinusSignIcon } from '@hugeicons/core-free-icons'
+import { MinusSignIcon, PanelRightOpenIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { cn } from 'cn'
 
@@ -16,55 +16,53 @@ import { MachineTreeButton } from './machine-tree-button'
 
 type MachineDesktopPanelsProps = {
     panels: MachineDesktopLayout['panels']
-    initialDetailsOpen: boolean
     tree: ReactNode
-    details: ReactNode
-    detailsTitle: string | undefined
-    onCloseDetails: () => void
+    details: (collapseButton: ReactNode) => ReactNode
 }
 
-export function MachineDesktopPanels({
-    tree,
-    details,
-    detailsTitle,
-    onCloseDetails,
-    panels,
-    initialDetailsOpen,
-}: MachineDesktopPanelsProps) {
+export function MachineDesktopPanels({ tree, details, panels }: MachineDesktopPanelsProps) {
     const {
         treePanelRef,
         viewerPanelRef,
         detailsPanelRef,
         initialLayout,
         treeCollapsed,
+        detailsCollapsed,
         visibleRef,
         collapseTree: onCollapseTree,
         expandTree: onExpandTree,
+        collapseDetails: onCollapseDetails,
+        expandDetails: onExpandDetails,
         onTreeResize,
+        onDetailsResize,
         onLayoutChanged,
     } = panels
-    const treeButtonRef = useRef<HTMLButtonElement>(null)
-    const collapseButtonRef = useRef<HTMLButtonElement>(null)
-
-    // Set by the buttons that hide themselves; focus moves once the new layout is committed
-    const focusPending = useRef(false)
-
-    useEffect(() => {
-        if (!focusPending.current) return
-        focusPending.current = false
-        const frame = requestAnimationFrame(() =>
-            (treeCollapsed ? treeButtonRef : collapseButtonRef).current?.focus(),
-        )
-        return () => cancelAnimationFrame(frame)
-    }, [treeCollapsed])
+    const {
+        expandRef: treeButtonRef,
+        collapseRef: collapseTreeButtonRef,
+        focusAfterToggle: focusAfterTreeToggle,
+    } = useToggleFocus(treeCollapsed)
+    const {
+        expandRef: detailsButtonRef,
+        collapseRef: collapseDetailsButtonRef,
+        focusAfterToggle: focusAfterDetailsToggle,
+    } = useToggleFocus(detailsCollapsed)
 
     const collapseTree = () => {
-        focusPending.current = true
+        focusAfterTreeToggle()
         onCollapseTree()
     }
     const expandTree = () => {
-        focusPending.current = true
+        focusAfterTreeToggle()
         onExpandTree()
+    }
+    const collapseDetails = () => {
+        focusAfterDetailsToggle()
+        onCollapseDetails()
+    }
+    const expandDetails = () => {
+        focusAfterDetailsToggle()
+        onExpandDetails()
     }
 
     return (
@@ -86,7 +84,7 @@ export function MachineDesktopPanels({
                         title="Assembly tree"
                         action={
                             <Button
-                                ref={collapseButtonRef}
+                                ref={collapseTreeButtonRef}
                                 variant="ghost"
                                 size="icon-sm"
                                 aria-label="Collapse the assembly tree"
@@ -105,42 +103,69 @@ export function MachineDesktopPanels({
                 <ResizablePanel id="viewer" panelRef={viewerPanelRef} minSize={MIN_VIEWER_WIDTH}>
                     <div ref={visibleRef} className="h-full" />
                 </ResizablePanel>
-                <PanelHandle label="Resize details" disabled={detailsTitle === undefined} />
+                <PanelHandle label="Resize details" disabled={detailsCollapsed} />
                 <ResizablePanel
                     id="details"
                     panelRef={detailsPanelRef}
                     collapsible
                     collapsedSize={0}
-                    defaultSize={initialDetailsOpen ? initialLayout.detailsWidth : 0}
+                    defaultSize={initialLayout.detailsCollapsed ? 0 : initialLayout.detailsWidth}
                     minSize={200}
                     maxSize="45%"
                     groupResizeBehavior="preserve-pixel-size"
+                    onResize={onDetailsResize}
                 >
-                    {detailsTitle !== undefined ? (
-                        <Panel
-                            className="h-full border-l shadow-lg"
-                            title={detailsTitle}
-                            action={
-                                <Button
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    aria-label="Close"
-                                    onClick={onCloseDetails}
-                                >
-                                    <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
-                                </Button>
-                            }
-                        >
-                            <ScrollArea className="min-h-0 flex-1">
-                                <div className="p-2">{details}</div>
-                            </ScrollArea>
-                        </Panel>
-                    ) : null}
+                    <div className={cn('h-full', detailsCollapsed && 'invisible')}>
+                        {details(
+                            <Button
+                                ref={collapseDetailsButtonRef}
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label="Collapse the details"
+                                onClick={collapseDetails}
+                            >
+                                <HugeiconsIcon icon={MinusSignIcon} strokeWidth={2} />
+                            </Button>,
+                        )}
+                    </div>
                 </ResizablePanel>
             </ResizablePanelGroup>
             {treeCollapsed ? <MachineTreeButton ref={treeButtonRef} onClick={expandTree} /> : null}
+            {detailsCollapsed ? (
+                <Button
+                    ref={detailsButtonRef}
+                    variant="outline"
+                    size="icon"
+                    aria-label="Show the details"
+                    className="pointer-events-auto absolute top-3 right-3 rounded-full shadow-md"
+                    onClick={expandDetails}
+                >
+                    <HugeiconsIcon icon={PanelRightOpenIcon} strokeWidth={2} />
+                </Button>
+            ) : null}
         </div>
     )
+}
+
+function useToggleFocus(collapsed: boolean) {
+    const expandRef = useRef<HTMLButtonElement>(null)
+    const collapseRef = useRef<HTMLButtonElement>(null)
+    const pending = useRef(false)
+
+    useEffect(() => {
+        if (!pending.current) return
+        pending.current = false
+        const frame = requestAnimationFrame(() =>
+            (collapsed ? expandRef : collapseRef).current?.focus(),
+        )
+        return () => cancelAnimationFrame(frame)
+    }, [collapsed])
+
+    const focusAfterToggle = () => {
+        pending.current = true
+    }
+
+    return { expandRef, collapseRef, focusAfterToggle }
 }
 
 function PanelHandle({ label, disabled }: { label: string; disabled?: boolean }) {
