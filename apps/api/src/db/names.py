@@ -96,7 +96,6 @@ class UpAxis(StrEnum):
     MINUS_Z = "-Z"
 
 
-PROCESSING_INDEX: str = f"ix_{TableName.UPLOADS}_{UploadStatus.PROCESSING}"
 QUEUED_INDEX: str = f"ix_{TableName.UPLOADS}_{UploadStatus.QUEUED}"
 STATUS_CHECK: str = f"ck_{TableName.UPLOADS}_{UploadColumn.STATUS}"
 QUEUE_TIME_CHECK: str = f"ck_{TableName.UPLOADS}_queue_time"

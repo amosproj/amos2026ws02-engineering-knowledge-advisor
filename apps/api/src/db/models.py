@@ -28,7 +28,6 @@ from sqlalchemy.types import TypeEngine
 from config.settings import get_schema_settings
 from db.model_base import ModelBase
 from db.names import (
-    PROCESSING_INDEX,
     QUEUE_TIME_CHECK,
     QUEUED_INDEX,
     STATUS_CHECK,
@@ -227,19 +226,6 @@ class UploadModel(ModelBase):
     queued_at: Mapped[datetime | None] = mapped_column(
         UploadColumn.QUEUED_AT, DateTime(timezone=True)
     )
-
-
-def _define_processing_index() -> None:
-    """Defines a partial index on ``uploads`` in processing."""
-    # the worker takes the oldest file waiting in processing
-    Index(
-        PROCESSING_INDEX,
-        UploadModel.updated_at,
-        postgresql_where=UploadModel.status == UploadStatus.PROCESSING,
-    )
-
-
-_define_processing_index()
 
 
 def _define_queued_index() -> None:

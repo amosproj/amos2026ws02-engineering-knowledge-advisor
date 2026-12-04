@@ -74,6 +74,12 @@ def test_every_table_has_a_model():
     assert set(ModelBase.metadata.tables) == set(TableName)
 
 
+def test_uploads_have_no_processing_order_index():
+    assert "ix_uploads_processing" not in {
+        index.name for index in UploadModel.__table__.indexes
+    }
+
+
 @pytest.mark.parametrize("model", MODELS, ids=lambda model: model.__name__)
 def test_model_columns_are_the_enum_members(model: type[ModelBase]):
     assert {col.name for col in model.get_table().columns} == COLUMN_NAMES[model]
