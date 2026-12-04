@@ -9,14 +9,12 @@ import {
     EmptyDescription,
     EmptyHeader,
     EmptyTitle,
-    ScrollArea,
     Skeleton,
     useIsMobile,
     useSettings,
 } from '@components'
 import { HttpError } from '@queries/query-errors'
 
-import { AssemblyDetails } from './components/assembly-details'
 import type { AssemblyTreeHandle, TreeAction } from './components/assembly-tree'
 import { AssemblyTreeArea } from './components/assembly-tree-area'
 import { useCadFileImport } from './components/cad-file-import-context'
@@ -25,6 +23,7 @@ import { MachineDesktopPanels } from './components/machine-desktop-panels'
 import { MachineMobileDrawer, type MachineDrawer } from './components/machine-mobile-drawer'
 import type { FrameRequest, ViewState } from './components/machine-viewer'
 import { MachineViewerArea } from './components/machine-viewer-area'
+import { PartPanel } from './components/part-panel'
 import { PartTabs } from './components/part-tabs'
 import { NO_INSET, useMachineDesktopLayout } from './hooks/use-machine-desktop-layout'
 import {
@@ -282,17 +281,26 @@ function MachineView({ machineId }: { machineId: string }) {
             onAction={runAction}
         />
     )
-    const details = (node: AssemblyNode) => (
-        <AssemblyDetails node={node} machineName={machine.data.record.name} />
+    const pathOf = (id: string) => {
+        if (!index) return ''
+        return [id, ...ancestorIds(index.parentIds, id)]
+            .map((ancestor) => index.byId.get(ancestor)?.name ?? '')
+            .reverse()
+            .join(' / ')
+    }
+    const details = (node: AssemblyNode, showName: boolean) => (
+        <PartPanel
+            key={node.id}
+            node={node}
+            path={pathOf(node.id)}
+            machineName={machine.data.record.name}
+            showName={showName}
+        />
     )
     const activePart = partTabs.activeId ? index?.byId.get(partTabs.activeId) : undefined
     const tabViews = partTabs.tabs.flatMap((tab) => {
         const node = index?.byId.get(tab.id)
-        if (!node || !index) return []
-        const names = ancestorIds(index.parentIds, tab.id)
-            .map((id) => index.byId.get(id)?.name ?? '')
-            .reverse()
-        return [{ ...tab, name: node.name, path: [...names, node.name].join(' / ') }]
+        return node ? [{ ...tab, name: node.name, path: pathOf(tab.id) }] : []
     })
 
     return (
@@ -312,7 +320,7 @@ function MachineView({ machineId }: { machineId: string }) {
                     drawer={shownDrawer}
                     selected={selected}
                     tree={treeArea}
-                    details={selected ? details(selected) : null}
+                    details={selected ? details(selected, false) : null}
                     onDrawerChange={setDrawer}
                 />
             ) : (
@@ -331,9 +339,7 @@ function MachineView({ machineId }: { machineId: string }) {
                             {partTabs.activeId === undefined ? (
                                 <MachineAssistant />
                             ) : activePart ? (
-                                <ScrollArea className="min-h-0 flex-1">
-                                    <div className="p-2">{details(activePart)}</div>
-                                </ScrollArea>
+                                details(activePart, true)
                             ) : (
                                 <Skeleton className="m-3 h-24" />
                             )}

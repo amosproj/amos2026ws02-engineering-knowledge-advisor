@@ -57,7 +57,10 @@ export function MachineMobileDrawer({
                 showSwipeHandle
                 snapPoints={[0.45, 1]}
             >
-                <DrawerContent keepMounted>
+                <DrawerContent
+                    keepMounted
+                    className="[--visible-offset:var(--drawer-snap-point-offset,0px)]"
+                >
                     <header className="flex h-11 shrink-0 items-center gap-1 border-b px-2">
                         {drawer === 'details' ? (
                             <Button
@@ -85,10 +88,17 @@ export function MachineMobileDrawer({
                             <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
                         </Button>
                     </header>
-                    <div className="min-h-0 flex-1 overflow-y-auto p-2 pb-[calc(var(--drawer-snap-point-offset,0px)+0.5rem)]">
-                        <div hidden={drawer === 'details'}>{tree}</div>
-                        {drawer === 'details' ? details : null}
+                    <div
+                        hidden={drawer === 'details'}
+                        className="min-h-0 flex-1 overflow-y-auto p-2 pb-[calc(var(--visible-offset)+0.5rem)]"
+                    >
+                        {tree}
                     </div>
+                    {drawer === 'details' ? (
+                        <div className="flex min-h-0 flex-1 flex-col pb-(--visible-offset)">
+                            {details}
+                        </div>
+                    ) : null}
                 </DrawerContent>
             </Drawer>
         </>

@@ -1,0 +1,293 @@
+import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useSelector } from '@tanstack/react-form'
+import { Alert02Icon, ArrowDown01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+
+import {
+    Alert,
+    AlertDescription,
+    AlertTitle,
+    Button,
+    Collapsible,
+    CollapsibleContent,
+    CollapsibleTrigger,
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuGroup,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuTrigger,
+    FieldGroup,
+    toast,
+    useAppForm,
+} from '@components'
+import { SubscribeForm } from '@components/forms/subscribe-form'
+
+import {
+    FIELD_INFO,
+    FIELD_LABELS,
+    FIELD_PLACEHOLDERS,
+    knowledgeFormSchema,
+    newKnowledgeForm,
+    toKnowledgeBody,
+    toKnowledgeChanges,
+    toKnowledgeForm,
+    type KnowledgeForm as KnowledgeFormValues,
+    type Topic,
+} from '../models/knowledge-model'
+import { errorMessage, isStale } from '../models/machine-errors'
+import {
+    CONFIDENCE_LEVELS,
+    DETAIL_FIELDS,
+    ITEM_TYPES,
+    createKnowledgeItem,
+    knowledgeItemsQueryKey,
+    updateKnowledgeItem,
+    type KnowledgeItemView,
+} from '../query/knowledge-api'
+
+const ITEM_TYPE_ITEMS = [
+    { value: '', label: 'No type' },
+    ...ITEM_TYPES.map((type) => ({ value: type, label: type })),
+]
+
+const CONFIDENCE_ITEMS = [
+    { value: '', label: 'Not set' },
+    ...CONFIDENCE_LEVELS.map((level) => ({ value: level, label: level })),
+]
+
+type KnowledgeFormProps = {
+    instanceId: string
+    item?: KnowledgeItemView
+    topics: Topic[]
+    onSaved: () => void
+    onCancel: () => void
+    onUnsavedChange: (unsaved: boolean) => void
+}
+
+export function KnowledgeForm({
+    instanceId,
+    item,
+    topics,
+    onSaved,
+    onCancel,
+    onUnsavedChange,
+}: KnowledgeFormProps) {
+    const queryClient = useQueryClient()
+    const [error, setError] = useState<string | null>(null)
+    const [topic, setTopic] = useState<Topic>()
+    const [detailsOpen, setDetailsOpen] = useState(item !== undefined)
+    // Version of the form values: a refetch while editing must not hide a concurrent save
+    const [version] = useState(item?.version)
+
+    const refresh = () =>
+        void queryClient.invalidateQueries({ queryKey: knowledgeItemsQueryKey(instanceId) })
+
+    const save = async (value: KnowledgeFormValues) => {
+        if (item) {
+            await updateKnowledgeItem({
+                params: { id: item.record['@id'] },
+                headers: { 'If-Match': `"${version}"` },
+                body: toKnowledgeChanges(value),
+            })
+        } else {
+            await createKnowledgeItem({ body: toKnowledgeBody(value, instanceId) })
+        }
+    }
+
+    const form = useAppForm({
+        defaultValues: toKnowledgeForm(item),
+        validators: { onSubmit: knowledgeFormSchema },
+        onSubmit: async ({ value }) => {
+            setError(null)
+            try {
+                await save(knowledgeFormSchema.parse(value))
+                refresh()
+                toast.add({ type: 'success', title: item ? 'Knowledge saved' : 'Knowledge added' })
+                onSaved()
+            } catch (saveError) {
+                if (isStale(saveError)) {
+                    refresh()
+                    setError('Someone changed this knowledge meanwhile. Cancel and edit it again.')
+                } else {
+                    setError(errorMessage(saveError))
+                }
+            }
+        },
+    })
+
+    const unsaved = useSelector(form.store, (state) => !state.isDefaultValue)
+    useEffect(() => onUnsavedChange(unsaved), [unsaved, onUnsavedChange])
+
+    useEffect(() => {
+        if (!unsaved) return
+        const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+        window.addEventListener('beforeunload', warn)
+        return () => window.removeEventListener('beforeunload', warn)
+    }, [unsaved])
+
+    const applyTopic = (next: Topic) => {
+        const preset = newKnowledgeForm(next)
+        setTopic(next)
+        form.setFieldValue('name', preset.name)
+        form.setFieldValue('itemType', preset.itemType)
+    }
+
+    return (
+        <form.AppForm>
+            <form.Subscribe selector={(state) => state.isSubmitting}>
+                {(isSubmitting) => (
+                    <form
+                        noValidate
+                        aria-label={item ? 'Edit knowledge' : 'Add knowledge'}
+                        onSubmit={(event) => {
+                            event.preventDefault()
+                            void form.handleSubmit()
+                        }}
+                    >
+                        <fieldset disabled={isSubmitting} className="grid gap-3">
+                            <div className="flex min-h-8 items-center justify-between gap-2">
+                                <h3 className="text-sm font-medium">
+                                    {item ? 'Edit knowledge' : 'Add knowledge'}
+                                </h3>
+                                {!item && topics.length > 0 ? (
+                                    <TopicMenu topics={topics} onSelect={applyTopic} />
+                                ) : null}
+                            </div>
+                            <form.AppField name="statement">
+                                {(field) => (
+                                    <field.TextareaForm
+                                        label={FIELD_LABELS.statement}
+                                        required
+                                        autoFocus={item !== undefined}
+                                        placeholder={
+                                            topic?.example ||
+                                            'e.g. Chamfer the nest so parts slide in without jamming.'
+                                        }
+                                        rows={3}
+                                    />
+                                )}
+                            </form.AppField>
+                            <form.AppField name="name">
+                                {(field) => (
+                                    <field.InputForm label={FIELD_LABELS.name} autoComplete="off" />
+                                )}
+                            </form.AppField>
+                            <form.AppField name="itemType">
+                                {(field) => (
+                                    <field.SelectForm
+                                        label={FIELD_LABELS.itemType}
+                                        items={ITEM_TYPE_ITEMS}
+                                    />
+                                )}
+                            </form.AppField>
+                            <Collapsible open={detailsOpen} onOpenChange={setDetailsOpen}>
+                                <CollapsibleTrigger
+                                    render={
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            className="group -ml-2"
+                                        />
+                                    }
+                                >
+                                    <HugeiconsIcon
+                                        icon={ArrowDown01Icon}
+                                        strokeWidth={2}
+                                        data-icon="inline-start"
+                                        className="-rotate-90 transition-transform group-data-panel-open:rotate-0"
+                                    />
+                                    More details
+                                </CollapsibleTrigger>
+                                <CollapsibleContent>
+                                    <FieldGroup className="gap-3 pt-2">
+                                        {DETAIL_FIELDS.map((key) => (
+                                            <form.AppField key={key} name={key}>
+                                                {(field) => (
+                                                    <field.TextareaForm
+                                                        label={FIELD_LABELS[key]}
+                                                        info={FIELD_INFO[key]}
+                                                        placeholder={FIELD_PLACEHOLDERS[key]}
+                                                        rows={2}
+                                                    />
+                                                )}
+                                            </form.AppField>
+                                        ))}
+                                        <form.AppField name="confidence">
+                                            {(field) => (
+                                                <field.SelectForm
+                                                    label={FIELD_LABELS.confidence}
+                                                    info={FIELD_INFO.confidence}
+                                                    items={CONFIDENCE_ITEMS}
+                                                />
+                                            )}
+                                        </form.AppField>
+                                        <form.AppField name="reference">
+                                            {(field) => (
+                                                <field.InputForm
+                                                    label={FIELD_LABELS.reference}
+                                                    placeholder={FIELD_PLACEHOLDERS.reference}
+                                                    autoComplete="off"
+                                                />
+                                            )}
+                                        </form.AppField>
+                                    </FieldGroup>
+                                </CollapsibleContent>
+                            </Collapsible>
+                            {error ? (
+                                <Alert variant="destructive">
+                                    <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} />
+                                    <AlertTitle>That did not work</AlertTitle>
+                                    <AlertDescription>{error}</AlertDescription>
+                                </Alert>
+                            ) : null}
+                            <div className="bg-card dark:bg-sidebar sticky bottom-0 z-10 -mx-3 flex justify-end gap-2 border-t px-3 py-2.5">
+                                {item || unsaved ? (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={onCancel}
+                                    >
+                                        Cancel
+                                    </Button>
+                                ) : null}
+                                <SubscribeForm size="sm">{item ? 'Save' : 'Add'}</SubscribeForm>
+                            </div>
+                        </fieldset>
+                    </form>
+                )}
+            </form.Subscribe>
+        </form.AppForm>
+    )
+}
+
+function TopicMenu({ topics, onSelect }: { topics: Topic[]; onSelect: (topic: Topic) => void }) {
+    return (
+        <DropdownMenu>
+            <DropdownMenuTrigger
+                render={<Button type="button" variant="outline" size="sm" className="group" />}
+            >
+                Add from topic
+                <HugeiconsIcon
+                    icon={ArrowDown01Icon}
+                    strokeWidth={2}
+                    data-icon="inline-end"
+                    className="transition-transform group-data-popup-open:rotate-180"
+                />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-56">
+                <DropdownMenuGroup>
+                    <DropdownMenuLabel>Suggested topics</DropdownMenuLabel>
+                    {topics.map((topic) => (
+                        <DropdownMenuItem key={topic.name} onClick={() => onSelect(topic)}>
+                            {topic.name}
+                        </DropdownMenuItem>
+                    ))}
+                </DropdownMenuGroup>
+            </DropdownMenuContent>
+        </DropdownMenu>
+    )
+}
