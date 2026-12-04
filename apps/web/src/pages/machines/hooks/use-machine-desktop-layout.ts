@@ -63,8 +63,9 @@ export function useMachineDesktopLayout(onDetailsClosed: () => void) {
         openTree()
     }
 
+    const onTreeResize = (size: { inPixels: number }) => setTreeCollapsed(size.inPixels === 0)
+
     const onLayoutChanged = (layout: Layout, meta: LayoutChangedMeta) => {
-        setTreeCollapsed(layout.tree === 0)
         const available = [treePanelRef, viewerPanelRef, detailsPanelRef].reduce(
             (sum, ref) => sum + (ref.current?.getSize().inPixels ?? 0),
             0,
@@ -93,10 +94,10 @@ export function useMachineDesktopLayout(onDetailsClosed: () => void) {
             detailsPanelRef,
             initialLayout,
             treeCollapsed,
-            setTreeCollapsed,
             visibleRef,
             collapseTree,
             expandTree,
+            onTreeResize,
             onLayoutChanged,
         },
     }

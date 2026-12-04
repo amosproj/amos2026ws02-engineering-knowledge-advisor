@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import {
     ArrowRight01Icon,
     MoreHorizontalIcon,
@@ -29,12 +29,18 @@ import {
 export type TreeAction =
     'hide' | 'show' | 'showAll' | 'isolate' | 'exitIsolation' | 'zoom' | 'selectParent'
 
+export type AssemblyTreeHandle = { reveal: (id: string) => void }
+
+function scrollToRow(tree: HTMLElement | null, id: string) {
+    tree?.querySelector(`[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' })
+}
+
 type HiddenState = 'self' | 'inherited' | undefined
 
 type AssemblyTreeProps = {
+    ref?: React.Ref<AssemblyTreeHandle>
     tree: AssemblyIndex
     selectedId: string | undefined
-    revealRequest: number
     visible: boolean
     hidden: ReadonlySet<string>
     isolatedId: string | undefined
@@ -43,9 +49,9 @@ type AssemblyTreeProps = {
 }
 
 export function AssemblyTree({
+    ref,
     tree,
     selectedId,
-    revealRequest,
     visible,
     hidden,
     isolatedId,
@@ -54,30 +60,26 @@ export function AssemblyTree({
 }: AssemblyTreeProps) {
     const { root, parentIds, inModel } = tree
     const treeRef = useRef<HTMLDivElement>(null)
-    const [expandedIds, setExpandedIds] = useState(() => new Set([root.id]))
-    const [focusedId, setFocusedId] = useState(root.id)
-    const [revealed, setRevealed] = useState(revealRequest)
+    const [expandedIds, setExpandedIds] = useState(
+        () => new Set([root.id, ...(selectedId ? ancestorIds(parentIds, selectedId) : [])]),
+    )
+    const [focusedId, setFocusedId] = useState(selectedId ?? root.id)
     const [menuId, setMenuId] = useState<string>()
 
     // Row focused when the menu closes, the parent after "Select parent"
     const menuFocusId = useRef<string>(undefined)
 
-    // A part picked in the 3D view may sit below collapsed nodes
-    if (revealRequest !== revealed) {
-        setRevealed(revealRequest)
-        if (selectedId) {
-            const hidden = ancestorIds(parentIds, selectedId).filter((id) => !expandedIds.has(id))
-            if (hidden.length > 0) setExpandedIds(new Set([...expandedIds, ...hidden]))
-            setFocusedId(selectedId)
-        }
-    }
+    useImperativeHandle(ref, () => ({
+        reveal(id) {
+            setExpandedIds((previous) => new Set([...previous, ...ancestorIds(parentIds, id)]))
+            setFocusedId(id)
+            requestAnimationFrame(() => scrollToRow(treeRef.current, id))
+        },
+    }))
 
     useEffect(() => {
-        if (!visible || !selectedId) return
-        treeRef.current
-            ?.querySelector(`[data-id="${CSS.escape(selectedId)}"]`)
-            ?.scrollIntoView({ block: 'nearest' })
-    }, [selectedId, revealRequest, visible])
+        if (visible && selectedId) scrollToRow(treeRef.current, selectedId)
+    }, [selectedId, visible])
     const rows = useMemo(() => visibleRows(root, expandedIds), [root, expandedIds])
     const tabStopId = rows.some((row) => row.node.id === focusedId) ? focusedId : root.id
 

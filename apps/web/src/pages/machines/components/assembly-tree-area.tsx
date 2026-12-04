@@ -4,15 +4,15 @@ import { Button, Skeleton, Spinner } from '@components'
 
 import type { AssemblyIndex, AssemblyNode } from '../models/assembly-tree-model'
 import type { MachineView as MachineData } from '../query/machine-api'
-import { AssemblyTree, type TreeAction } from './assembly-tree'
+import { AssemblyTree, type AssemblyTreeHandle, type TreeAction } from './assembly-tree'
 import type { ImportItem } from './cad-file-import-context'
 
 type TreeAreaProps = {
+    ref: React.Ref<AssemblyTreeHandle>
     machine: MachineData
     tree: UseQueryResult<AssemblyIndex | null>
     importItem: ImportItem | undefined
     selectedId: string | undefined
-    revealRequest: number
     hidden: ReadonlySet<string>
     isolatedId: string | undefined
     visible: boolean

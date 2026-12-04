@@ -1,6 +1,6 @@
-import { useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useParams } from '@tanstack/react-router'
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 
 import {
     Button,
@@ -16,7 +16,7 @@ import {
 import { HttpError } from '@queries/query-errors'
 
 import { AssemblyDetails } from './components/assembly-details'
-import type { TreeAction } from './components/assembly-tree'
+import type { AssemblyTreeHandle, TreeAction } from './components/assembly-tree'
 import { AssemblyTreeArea } from './components/assembly-tree-area'
 import { useCadFileImport } from './components/cad-file-import-context'
 import { MachineDesktopPanels } from './components/machine-desktop-panels'
@@ -54,12 +54,15 @@ function MachineView({ machineId }: { machineId: string }) {
         enabled: machine.data?.status === 'ready',
         select: toTree,
     })
-    const [selected, setSelected] = useState<AssemblyNode>()
+    const { part: selectedId } = useSearch({ from: '/machines/$machineId' })
+    const navigate = useNavigate({ from: '/machines/$machineId' })
+    const setSelectedId = (id: string | undefined) => {
+        if (id !== selectedId) void navigate({ search: { part: id }, replace: true })
+    }
     const [frameRequest, setFrameRequest] = useState<FrameRequest>()
-    // Instances hidden on their own; their descendants are hidden with them
     const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
     const [isolatedId, setIsolatedId] = useState<string>()
-    const [revealRequest, setRevealRequest] = useState(0)
+    const treeRef = useRef<AssemblyTreeHandle>(null)
     const { settings } = useSettings()
     const isMobile = useIsMobile()
     const { items } = useCadFileImport()
@@ -70,27 +73,17 @@ function MachineView({ machineId }: { machineId: string }) {
         showDetails: showDesktopDetails,
         closeDetails: closeDesktopDetails,
         revealTree,
-        panels: {
-            treePanelRef,
-            viewerPanelRef,
-            detailsPanelRef,
-            initialLayout,
-            treeCollapsed,
-            setTreeCollapsed,
-            visibleRef,
-            collapseTree,
-            expandTree,
-            onLayoutChanged,
-        },
-    } = useMachineDesktopLayout(() => setSelected(undefined))
-    const [drawer, setDrawer] = useState<MachineDrawer>(null)
+        panels,
+    } = useMachineDesktopLayout(() => setSelectedId(undefined))
+    const [drawer, setDrawer] = useState<MachineDrawer>(
+        isMobile && selectedId !== undefined ? 'details' : null,
+    )
 
     if (!isMobile && drawer !== null) setDrawer(null)
 
     const index = tree.data ?? undefined
-    // A refetched tree may no longer hold the selected or isolated instance
-    if (index && selected && !index.byId.has(selected.id)) setSelected(undefined)
-    if (index && isolatedId && !index.byId.has(isolatedId)) setIsolatedId(undefined)
+    const selected = selectedId ? index?.byId.get(selectedId) : undefined
+    const isolated = isolatedId ? index?.byId.get(isolatedId) : undefined
 
     const view = useMemo<ViewState>(() => {
         const occurrences = (id: string) => {
@@ -98,17 +91,29 @@ function MachineView({ machineId }: { machineId: string }) {
             return node ? occurrencesOf(node) : []
         }
         return {
-            selected: selected ? occurrences(selected.id) : [],
+            selected: selected ? occurrencesOf(selected) : [],
             hidden: [...hidden].flatMap(occurrences),
-            isolated: isolatedId ? occurrences(isolatedId) : undefined,
+            isolated: isolated ? occurrencesOf(isolated) : undefined,
         }
-    }, [index, selected, hidden, isolatedId])
+    }, [index, selected, hidden, isolated])
 
     const deselect = () => {
-        setSelected(undefined)
+        setSelectedId(undefined)
         closeDesktopDetails()
         if (drawer === 'details') setDrawer(null)
     }
+
+    const status = machine.data?.status
+    const partsKnown =
+        (tree.isSuccess && !tree.isFetching) || status === 'empty' || status === 'failed'
+    const onMissingPart = useEffectEvent(() => {
+        setSelectedId(undefined)
+        closeDesktopDetails()
+    })
+
+    useEffect(() => {
+        if (partsKnown && selectedId !== undefined && !selected) onMissingPart()
+    }, [partsKnown, selectedId, selected])
 
     const onEscape = useEffectEvent((event: KeyboardEvent) => {
         if (event.key !== 'Escape' || event.defaultPrevented || isMobile || !selected) return
@@ -160,7 +165,7 @@ function MachineView({ machineId }: { machineId: string }) {
     }
 
     const showDetails = (node: AssemblyNode) => {
-        setSelected(node)
+        setSelectedId(node.id)
         if (isMobile) setDrawer('details')
         else showDesktopDetails()
     }
@@ -170,7 +175,7 @@ function MachineView({ machineId }: { machineId: string }) {
             sequence: (request?.sequence ?? 0) + 1,
         }))
     const select = (node: AssemblyNode) => {
-        if (isolatedId && index && !isWithin(index.parentIds, node.id, isolatedId)) {
+        if (isolated && index && !isWithin(index.parentIds, node.id, isolated.id)) {
             setIsolatedId(undefined)
         }
         showDetails(node)
@@ -213,19 +218,20 @@ function MachineView({ machineId }: { machineId: string }) {
             .find((found) => found !== undefined)
         if (!node) return
         select(node)
-        setRevealRequest((count) => count + 1)
+        treeRef.current?.reveal(node.id)
         if (!isMobile) revealTree()
     }
+    const shownDrawer = drawer === 'details' && !selected ? 'tree' : drawer
     const treeArea = (
         <AssemblyTreeArea
+            ref={treeRef}
             machine={machine.data}
             tree={tree}
             importItem={importItem}
             selectedId={selected?.id}
-            revealRequest={revealRequest}
             hidden={hidden}
-            isolatedId={isolatedId}
-            visible={isMobile ? drawer === 'tree' : !treeCollapsed}
+            isolatedId={isolated?.id}
+            visible={isMobile ? shownDrawer === 'tree' : !panels.treeCollapsed}
             onSelect={selectInTree}
             onAction={runAction}
         />
@@ -243,12 +249,12 @@ function MachineView({ machineId }: { machineId: string }) {
                 frameRequest={frameRequest}
                 onPick={pickInView}
                 onMiss={deselect}
-                isolatedName={isolatedId ? index?.byId.get(isolatedId)?.name : undefined}
+                isolatedName={isolated?.name}
                 onExitIsolation={() => setIsolatedId(undefined)}
             />
             {isMobile ? (
                 <MachineMobileDrawer
-                    drawer={drawer}
+                    drawer={shownDrawer}
                     selected={selected}
                     tree={treeArea}
                     details={details}
@@ -256,16 +262,8 @@ function MachineView({ machineId }: { machineId: string }) {
                 />
             ) : (
                 <MachineDesktopPanels
-                    treePanelRef={treePanelRef}
-                    viewerPanelRef={viewerPanelRef}
-                    detailsPanelRef={detailsPanelRef}
-                    initialLayout={initialLayout}
-                    treeCollapsed={treeCollapsed}
-                    setTreeCollapsed={setTreeCollapsed}
-                    visibleRef={visibleRef}
-                    collapseTree={collapseTree}
-                    expandTree={expandTree}
-                    onLayoutChanged={onLayoutChanged}
+                    panels={panels}
+                    initialDetailsOpen={selectedId !== undefined}
                     tree={treeArea}
                     details={details}
                     detailsTitle={selected?.name}

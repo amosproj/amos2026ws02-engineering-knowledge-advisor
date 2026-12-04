@@ -14,7 +14,9 @@ import {
 import { MIN_VIEWER_WIDTH, type MachineDesktopLayout } from '../hooks/use-machine-desktop-layout'
 import { MachineTreeButton } from './machine-tree-button'
 
-type MachineDesktopPanelsProps = MachineDesktopLayout['panels'] & {
+type MachineDesktopPanelsProps = {
+    panels: MachineDesktopLayout['panels']
+    initialDetailsOpen: boolean
     tree: ReactNode
     details: ReactNode
     detailsTitle: string | undefined
@@ -26,17 +28,21 @@ export function MachineDesktopPanels({
     details,
     detailsTitle,
     onCloseDetails,
-    treePanelRef,
-    viewerPanelRef,
-    detailsPanelRef,
-    initialLayout,
-    treeCollapsed,
-    setTreeCollapsed,
-    visibleRef,
-    collapseTree: onCollapseTree,
-    expandTree: onExpandTree,
-    onLayoutChanged,
+    panels,
+    initialDetailsOpen,
 }: MachineDesktopPanelsProps) {
+    const {
+        treePanelRef,
+        viewerPanelRef,
+        detailsPanelRef,
+        initialLayout,
+        treeCollapsed,
+        visibleRef,
+        collapseTree: onCollapseTree,
+        expandTree: onExpandTree,
+        onTreeResize,
+        onLayoutChanged,
+    } = panels
     const treeButtonRef = useRef<HTMLButtonElement>(null)
     const collapseButtonRef = useRef<HTMLButtonElement>(null)
 
@@ -73,7 +79,7 @@ export function MachineDesktopPanels({
                     minSize={200}
                     maxSize="45%"
                     groupResizeBehavior="preserve-pixel-size"
-                    onResize={(size) => setTreeCollapsed(size.inPixels === 0)}
+                    onResize={onTreeResize}
                 >
                     <Panel
                         className={cn('h-full border-r shadow-lg', treeCollapsed && 'invisible')}
@@ -105,7 +111,7 @@ export function MachineDesktopPanels({
                     panelRef={detailsPanelRef}
                     collapsible
                     collapsedSize={0}
-                    defaultSize={0}
+                    defaultSize={initialDetailsOpen ? initialLayout.detailsWidth : 0}
                     minSize={200}
                     maxSize="45%"
                     groupResizeBehavior="preserve-pixel-size"

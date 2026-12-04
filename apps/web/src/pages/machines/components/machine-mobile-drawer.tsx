@@ -35,7 +35,7 @@ export function MachineMobileDrawer({
             focusPending.current = false
             treeButtonRef.current?.focus()
         }
-    }, [drawer, selected])
+    }, [drawer, selected?.id])
 
     const closeDrawer = () => {
         focusPending.current = true
