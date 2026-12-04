@@ -164,20 +164,20 @@ See [LLM integration](../../Documentation/architecture/llm-integration.md) for c
 
 ## Seed knowledge
 
-Loads a seed knowledge set (`eka-seed-knowledge/v1`) onto a machine that was already uploaded through the app.
+`scripts/import_seed_data.py` imports knowledge items onto a machine that was already uploaded through the app. The file is JSON Lines: one item per line. A seed file in `eka-seed-knowledge/v1` JSON becomes one with `jq -c '.items[]' seed.json > seed.jsonl`.
 
 From repository root, with the app running in Docker Compose:
 
 ```sh
-uv run --project apps/api python -m seed_loader path/to/seed.json --dry-run
-uv run --project apps/api python -m seed_loader path/to/seed.json
+uv run python scripts/import_seed_data.py path/to/seed.jsonl --machine <identifier or name> --dry-run
+uv run python scripts/import_seed_data.py path/to/seed.jsonl --machine <identifier or name>
 ```
 
-Options: `--machine` sets the identifier or name of the machine (by default the `machine.identifier` from the seed file), and `--api-url` sets the API (default `http://localhost:8080/api`, the Docker Compose setup; use `http://localhost:8000` for `uvicorn` run directly).
+`--machine` is the identifier or name of the uploaded machine. `--dry-run` prints what would be imported and posts nothing. `--api-url` sets the API (default `http://localhost:8080/api`, the Docker Compose setup; use `http://localhost:8000` for `uvicorn` run directly).
 
-How the seed file maps onto records (`POST /records`, one `KnowledgeItem` per item):
+How an item maps onto a record (`POST /records`, one `KnowledgeItem` per line):
 
-| Seed field                | Record                                                                                     |
+| Item field                | Record                                                                                     |
 |---------------------------|--------------------------------------------------------------------------------------------|
 | `itemType`, `properties`  | Kept as they are; the values already fit the ontology.                                     |
 | `properties.confidence`  | Stored as it is: one of `established practice`, `rule of thumb`, `unverified`.              |
@@ -186,7 +186,7 @@ How the seed file maps onto records (`POST /records`, one `KnowledgeItem` per it
 | (both of the above)       | Also `appliesToInstance`: every instance placing those groups (`…:1`, `…:2`), or the machine's root instance. The machine page lists knowledge by instance, so this is what makes the items show there. |
 | `author`, `source`, `id`  | Not stored: records have no field for them yet. `id` is only used in the script's output.  |
 
-Database IDs are never taken from the seed file; they are read from the API by name. The script stops before posting if no machine or several machines match. An item whose statement the machine, one of its groups or instances already has is not posted again; it only gets the instance links it is missing (`PATCH`), so it can run again safely. An item without a statement, or whose group is not on the machine, is reported and skipped. Exit code 0 means every item was posted, linked or skipped, 1 means some items failed, 2 means nothing was posted.
+Database IDs are never taken from the file; they are read from the API by name. The script stops before importing if no machine or several machines match. An item whose statement is already on the machine is skipped, so it can run again safely. An item that cannot be imported is printed and the next one is tried. Exit code 0 means no item failed, 1 means some failed, 2 means nothing was imported.
 
 ## Sample data for API tests
 
