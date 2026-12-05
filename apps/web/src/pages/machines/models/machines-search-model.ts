@@ -9,3 +9,7 @@ export const machinesSearchSchema = z.object({
 })
 
 export type MachinesSearch = z.output<typeof machinesSearchSchema>
+
+export const machineSearchSchema = z.object({
+    part: z.string().min(1).optional().catch(undefined),
+})

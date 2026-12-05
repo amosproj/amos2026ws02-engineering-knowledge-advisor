@@ -152,6 +152,7 @@ export default function MachineViewer({
                 />
             </Canvas>
             <ViewerToolbar
+                rightInset={inset.right}
                 modelSettings={
                     <UpAxisSettings
                         value={upAxis}

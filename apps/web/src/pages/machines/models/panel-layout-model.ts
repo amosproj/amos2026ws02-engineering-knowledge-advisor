@@ -6,6 +6,7 @@ const panelLayoutSchema = z.object({
     treeWidth: z.number().positive().catch(320),
     treeCollapsed: z.boolean().catch(false),
     detailsWidth: z.number().positive().catch(360),
+    detailsCollapsed: z.boolean().catch(false),
 })
 
 export type PanelLayout = z.output<typeof panelLayoutSchema>
@@ -31,6 +32,7 @@ export function updatePanelLayout(
         treeWidth: treeWidth > 0 ? treeWidth : layout.treeWidth,
         treeCollapsed: treeWidth === 0,
         detailsWidth: detailsWidth > 0 ? detailsWidth : layout.detailsWidth,
+        detailsCollapsed: detailsWidth === 0,
     }
 }
 
