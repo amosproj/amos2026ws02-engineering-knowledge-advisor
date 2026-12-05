@@ -236,6 +236,7 @@ class MemoryUploadStore(UploadStore):
     ) -> Upload | None:
         current: Upload | None = self.uploads.get(file_id)
         if current is not None and current.status in (
+            UploadStatus.QUEUED,
             UploadStatus.PROCESSING,
             UploadStatus.READY,
         ):
@@ -266,8 +267,9 @@ class MemoryUploadStore(UploadStore):
         if current is None or current.status != UploadStatus.UPLOADING:
             return None
         status: UploadStatus = (
-            UploadStatus.PROCESSING if error_code is None else UploadStatus.FAILED
+            UploadStatus.QUEUED if error_code is None else UploadStatus.FAILED
         )
+        now: datetime = datetime.now(UTC)
         self.uploads[file_id] = Upload(
             file_id,
             status,
@@ -275,12 +277,46 @@ class MemoryUploadStore(UploadStore):
             current.source_key,
             current.size_bytes,
             current.created_at,
-            datetime.now(UTC),
+            now,
+            queued_at=now if error_code is None else None,
         )
         return self.uploads[file_id]
 
     @override
     async def lock_next_to_process(self, tx: Tx) -> Upload | None:
+        raise NotImplementedError
+
+    @override
+    async def claim_next_to_process(
+        self, max_concurrent_jobs: int, tx: Tx
+    ) -> Upload | None:
+        raise NotImplementedError
+
+    @override
+    async def get_queue_positions(
+        self, file_ids: Sequence[str], tx: Tx
+    ) -> dict[str, int]:
+        requested: set[str] = set(file_ids)
+        queued: list[Upload] = sorted(
+            (
+                upload
+                for upload in self.uploads.values()
+                if upload.status == UploadStatus.QUEUED
+            ),
+            key=lambda upload: (upload.queued_at or upload.updated_at, upload.file_id),
+        )
+        return {
+            upload.file_id: position
+            for position, upload in enumerate(queued, start=1)
+            if upload.file_id in requested
+        }
+
+    @override
+    async def lock_processing(self, file_id: str, tx: Tx) -> Upload | None:
+        raise NotImplementedError
+
+    @override
+    async def release_job_lock(self, file_id: str, tx: Tx) -> None:
         raise NotImplementedError
 
     @override

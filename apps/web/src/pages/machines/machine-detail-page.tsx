@@ -83,7 +83,7 @@ function MachineView({ machineId }: { machineId: string }) {
         ...machineQuery(machineId),
         refetchInterval: (query) => {
             const status = query.state.data?.status
-            return status === 'uploading' || status === 'processing' ? 3_000 : false
+            return ['uploading', 'queued', 'processing'].includes(status ?? '') ? 3_000 : false
         },
     })
     const tree = useQuery({
@@ -656,6 +656,14 @@ function TreeArea({ machine, tree, importItem, ...treeProps }: TreeAreaProps) {
             )
         case 'processing':
             return <Message title="Importing the assembly tree" busy />
+        case 'queued':
+            return (
+                <Message title="Queued for CAD processing">
+                    {machine.queuePosition
+                        ? `Waiting in the CAD queue (position ${machine.queuePosition}).`
+                        : 'Waiting in the CAD queue.'}
+                </Message>
+            )
         case 'failed':
             return (
                 <Message title="Import failed">

@@ -26,13 +26,14 @@ export type ImportResult =
 type ImportOptions = {
     onProgress: (percent: number) => void
     onUploaded: () => void // Called once the upload is over, cancelling is no longer possible after it.
+    onSubmitted: () => void
     signal: AbortSignal
 }
 
 export async function importCadFile(
     cadFileId: string,
     file: File,
-    { onProgress, onUploaded, signal }: ImportOptions,
+    { onProgress, onUploaded, onSubmitted, signal }: ImportOptions,
 ): Promise<ImportResult> {
     try {
         const form = await requestUploadForm({
@@ -53,6 +54,7 @@ export async function importCadFile(
     let status: string
     try {
         status = (await completeWithRetry(cadFileId, signal)).status
+        onSubmitted()
     } catch (error) {
         return signal.aborted ? stopped : failed(error)
     }

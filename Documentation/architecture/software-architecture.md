@@ -228,6 +228,11 @@ folders.
   never block the API. It parses each file with Open CASCADE in a child process,
   so a crash or hang of the C++ library does not kill the worker, imports the
   assembly tree as records and stores a 3D model (GLB) for the viewer.
+  The positive-integer setting `API_CAD_QUEUE__MAX_CONCURRENT_JOBS` limits
+  parallel imports across workers; its default of `1` is suitable for
+  resource-constrained hardware. PostgreSQL coordinates claims and recovery,
+  while the API reports `queued` separately from `processing` and includes a
+  1-based position for waiting uploads.
   STEP (ISO 10303) is the vendor-neutral format all major CAD tools
   export, with open-source parsers. Other formats can be added as further
   parsers.

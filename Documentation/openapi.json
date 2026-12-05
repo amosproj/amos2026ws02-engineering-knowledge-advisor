@@ -1696,6 +1696,18 @@
             "$ref": "#/components/schemas/UploadStatus",
             "description": "Where the file is in its life cycle."
           },
+          "queuePosition": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queueposition",
+            "description": "1-based position among queued CAD uploads; omitted while not queued."
+          },
           "errorCode": {
             "anyOf": [
               {
@@ -2098,7 +2110,19 @@
               }
             ],
             "title": "Status",
-            "description": "Most urgent upload status of the record's files: uploading, processing, failed, ready."
+            "description": "Most urgent upload status of the record's files: uploading, queued, processing, failed, ready."
+          },
+          "queuePosition": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queueposition",
+            "description": "1-based position of the queued CAD upload represented by this status."
           },
           "upload": {
             "anyOf": [
@@ -2243,7 +2267,19 @@
               }
             ],
             "title": "Status",
-            "description": "Most urgent upload status of the record's files: uploading, processing, failed, ready."
+            "description": "Most urgent upload status of the record's files: uploading, queued, processing, failed, ready."
+          },
+          "queuePosition": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queueposition",
+            "description": "1-based position of the queued CAD upload represented by this status."
           },
           "upload": {
             "anyOf": [
@@ -2299,7 +2335,19 @@
               }
             ],
             "title": "Status",
-            "description": "Most urgent upload status of the record's files: uploading, processing, failed, ready."
+            "description": "Most urgent upload status of the record's files: uploading, queued, processing, failed, ready."
+          },
+          "queuePosition": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queueposition",
+            "description": "1-based position of the queued CAD upload represented by this status."
           },
           "upload": {
             "anyOf": [
@@ -2517,6 +2565,7 @@
         "type": "string",
         "enum": [
           "uploading",
+          "queued",
           "processing",
           "ready",
           "failed"
