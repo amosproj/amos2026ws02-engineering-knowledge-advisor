@@ -22,6 +22,7 @@ from db.session import (
 )
 from handler import exception_handler, service_exception_handler
 from logger import logger
+from services.postgres.vector_store import PgVectorStore
 
 LOG_PROFILE: str = "Loaded API profile: {profile}"
 
@@ -34,7 +35,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
     engine: AsyncEngine = create_engine(settings)
     app.state.sessions = create_sessionmaker(engine)
-    app.state.ograg = create_ograg_service(settings, app.state.sessions)
+    app.state.ograg = create_ograg_service(
+        settings, app.state.sessions, PgVectorStore(app.state.sessions)
+    )
     app.state.llm = create_llm_service(settings)
     app.state.catalog = create_catalog_service(settings, app.state.ograg)
     try:

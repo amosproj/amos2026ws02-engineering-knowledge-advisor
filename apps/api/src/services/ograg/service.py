@@ -8,6 +8,7 @@ from services import (
     ConflictError,
     JsonObject,
     JsonValue,
+    KnowledgeIndex,
     Link,
     Record,
     RecordStore,
@@ -98,13 +99,15 @@ class OgRagService:
         self,
         ontology: Ontology,
         store: RecordStore,
+        index: KnowledgeIndex | None = None,
     ):
         """
         Args:
             ontology: ontology to validate records with. Record classes may be stored.
             store: where records are stored.
+            index: derived knowledge index, or ``None`` for record-only use.
         """
-        self.ontology, self.store = ontology, store
+        self.ontology, self.store, self.index = ontology, store, index
 
     async def upsert_record(
         self,
@@ -234,6 +237,17 @@ class OgRagService:
             for rec in await self.store.get_all_records(tx)
         ]
 
+    async def rebuild_index(self, tx: Tx | None = None) -> None:
+        """Rebuilds the derived knowledge graph from all stored records.
+
+        Use after deploying the index or changing the ontology/embedding model.
+        The record table remains the source of truth.
+        """
+        if self.index is None:
+            return
+        records: list[Record] = await self.store.get_all_records(tx)
+        await self.index.write_records(records, [], tx)
+
     async def _run_with_retries[T](
         self, write: Callable[[Tx], Awaitable[T]], tx: Tx | None
     ) -> T:
@@ -319,6 +333,8 @@ class OgRagService:
         await self._check_max_per_parent(record, tx)
         await self._check_no_parent_loop(record, tx)
         await self.store.save_records([record], tx)
+        if self.index is not None:
+            await self.index.write_records([record], [], tx)
 
     async def _write_records(self, records: list[Record], tx: Tx) -> None:
         """Locks, checks and saves ``records`` like ``_write_record``, reading the store once per check.
@@ -345,6 +361,8 @@ class OgRagService:
         await self._check_max_per_parent_of_batch(batch, tx)
         await self._check_no_parent_loop_of_batch(batch, tx)
         await self.store.save_records(records, tx)
+        if self.index is not None:
+            await self.index.write_records(records, [], tx)
 
     async def _check_link_targets_of_batch(
         self, batch: Mapping[str, Record], tx: Tx
@@ -607,6 +625,10 @@ class OgRagService:
             await self.store.delete_record(id_to_delete, tx)
             run.result.deleted_ids.append(id_to_delete)
             run.unlinked.pop(id_to_delete, None)
+        if self.index is not None:
+            await self.index.write_records(
+                list(run.unlinked.values()), run.result.deleted_ids, tx
+            )
         return run.result
 
     async def _unlink_from_linking_records(
