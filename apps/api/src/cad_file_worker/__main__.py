@@ -8,6 +8,8 @@ import logging
 import signal
 import threading
 import time
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -34,6 +36,7 @@ CLEANUP_INTERVAL_SECONDS: int = 60 * 60
 
 HEARTBEAT_FILE: Path = Path("/tmp/cad-file-worker-heartbeat")
 HEARTBEAT_INTERVAL_SECONDS: int = 10
+HEARTBEAT_STALE_SECONDS: int = 45
 
 TRANSIENT_ERRORS: tuple[type[Exception], ...] = (
     ObjectStorageError,
@@ -47,15 +50,19 @@ stopping = threading.Event()
 
 
 class Heartbeat:
-    """Touch a file regularly so the container healthcheck can tell the loop is alive."""
+    """Touch a file regularly so the container healthcheck can tell every loop is alive."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, loops: int) -> None:
         self._path = path
         self._last = 0.0
+        self._last_seen: list[float] = [time.monotonic()] * loops
 
-    def beat(self) -> None:
+    def beat(self, loop: int) -> None:
         now: float = time.monotonic()
-        if now - self._last >= HEARTBEAT_INTERVAL_SECONDS:
+        self._last_seen[loop] = now
+        if now - self._last >= HEARTBEAT_INTERVAL_SECONDS and all(
+            now - seen < HEARTBEAT_STALE_SECONDS for seen in self._last_seen
+        ):
             self._path.touch()
             self._last = now
 
@@ -67,11 +74,14 @@ async def run() -> None:
     catalog: CatalogService = create_catalog_service(
         settings, create_ograg_service(settings, sessions)
     )
-    heartbeat: Heartbeat = Heartbeat(HEARTBEAT_FILE)
+    jobs: int = settings.cad_queue.max_concurrent_jobs
+    heartbeat: Heartbeat = Heartbeat(HEARTBEAT_FILE, jobs + 1)
     try:
         async with asyncio.TaskGroup() as tasks:
-            tasks.create_task(_run_cleanup_loop(sessions, catalog, heartbeat))
-            for _ in range(settings.cad_queue.max_concurrent_jobs):
+            tasks.create_task(
+                _run_cleanup_loop(sessions, catalog, partial(heartbeat.beat, jobs))
+            )
+            for job in range(jobs):
                 tasks.create_task(
                     _run_jobs(
                         engine,
@@ -79,7 +89,7 @@ async def run() -> None:
                         catalog,
                         settings,
                         stopping,
-                        heartbeat,
+                        partial(heartbeat.beat, job),
                     )
                 )
     finally:
@@ -93,17 +103,17 @@ async def _run_jobs(
     catalog: CatalogService,
     settings: Settings,
     stopping: threading.Event,
-    heartbeat: Heartbeat,
+    beat: Callable[[], None],
 ) -> None:
     while not stopping.is_set():
-        heartbeat.beat()
+        beat()
         try:
             processed: bool = await process_next_cad_upload(
                 engine,
                 sessions,
                 catalog,
                 stopping,
-                heartbeat.beat,
+                beat,
                 settings.cad_queue.max_concurrent_jobs,
             )
         except StopRequested:
@@ -119,13 +129,13 @@ async def _run_jobs(
 async def _run_cleanup_loop(
     sessions: async_sessionmaker[AsyncSession],
     catalog: CatalogService,
-    heartbeat: Heartbeat,
+    beat: Callable[[], None],
 ) -> None:
     next_cleanup: float = 0.0
     while not stopping.is_set():
-        heartbeat.beat()
+        beat()
         if time.monotonic() >= next_cleanup:
-            await _run_cleanup(sessions, catalog, heartbeat)
+            await _run_cleanup(sessions, catalog, beat)
             next_cleanup = time.monotonic() + CLEANUP_INTERVAL_SECONDS
         await _pause(min(PROCESSING_POLL_SECONDS, next_cleanup - time.monotonic()))
 
@@ -133,11 +143,11 @@ async def _run_cleanup_loop(
 async def _run_cleanup(
     sessions: async_sessionmaker[AsyncSession],
     catalog: CatalogService,
-    heartbeat: Heartbeat,
+    beat: Callable[[], None],
 ) -> None:
     try:
-        await expire_abandoned_uploads(sessions, catalog, stopping, heartbeat.beat)
-        await delete_orphan_objects(sessions, catalog, stopping, heartbeat.beat)
+        await expire_abandoned_uploads(sessions, catalog, stopping, beat)
+        await delete_orphan_objects(sessions, catalog, stopping, beat)
     except TRANSIENT_ERRORS:
         logger.exception("Cleanup failed, retrying at the next interval")
 
