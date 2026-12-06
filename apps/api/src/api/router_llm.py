@@ -62,10 +62,11 @@ async def chat(body: ChatRequest, llm: LLM) -> ChatResponse:
 )
 async def chat_stream(body: ChatRequest, llm: LLM) -> ServerSentEventResponse:
     """Streams a chat completion from an LLM provider as server-sent events."""
+    stream = llm.stream(body)
 
     async def events() -> AsyncGenerator[str]:
         try:
-            async for chunk in llm.stream(body):
+            async for chunk in stream:
                 yield f"data: {chunk.model_dump_json()}\n\n"
             yield f"data: {STREAM_DONE}\n\n"
         except LLMError as exc:

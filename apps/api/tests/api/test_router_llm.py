@@ -1,13 +1,14 @@
 from collections.abc import AsyncIterator
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
 from api.router_llm import llm_router
 from handler import exception_handler, service_exception_handler
-from services.llm.errors import ProviderRateLimitError
+from services.llm.errors import ProviderRateLimitError, UnsupportedModelError
 from services.llm.models import (
     ChatRequest,
     ChatResponse,
@@ -20,6 +21,8 @@ class FakeLLMService:
     async def complete(self, request: ChatRequest) -> ChatResponse:
         if request.model == "rate-limited":
             raise ProviderRateLimitError()
+        if request.model == "unsupported-model":
+            raise UnsupportedModelError()
         return ChatResponse(
             provider=request.provider or "openai",
             model=request.model or "test-model",
@@ -32,7 +35,8 @@ class FakeLLMService:
         yield ChatStreamChunk(provider="openai", model="test-model", content="Hello")
 
     def stream(self, request: ChatRequest) -> AsyncIterator[ChatStreamChunk]:
-        del request
+        if request.model == "unsupported-model":
+            raise UnsupportedModelError()
         return self._stream()
 
     async def list_providers(self) -> list[ProviderInfo]:
@@ -83,6 +87,24 @@ def test_chat_endpoint_returns_normalized_response() -> None:
         "usage": None,
         "request_id": "request-1",
     }
+
+
+@pytest.mark.parametrize("endpoint", ["/api/v1/llm/chat", "/api/v1/llm/chat/stream"])
+def test_unsupported_model_uses_problem_response_for_both_chat_endpoints(
+    endpoint: str,
+) -> None:
+    with build_client() as client:
+        response: Response = client.post(
+            endpoint,
+            json={
+                "provider": "openai",
+                "model": "unsupported-model",
+                "messages": [{"role": "user", "content": "Hi"}],
+            },
+        )
+    assert response.status_code == 400
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["errorCode"] == "unsupported_model"
 
 
 def test_providers_endpoint_lists_models_and_default_provider() -> None:
