@@ -1,3 +1,3 @@
-# Company-private files (seed knowledge, STEP files): kept local, never committed
+# private files (seed knowledge, STEP files): kept local, never committed
 *
 !.gitignore
