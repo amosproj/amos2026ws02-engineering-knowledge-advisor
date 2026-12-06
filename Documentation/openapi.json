@@ -1420,7 +1420,7 @@
           "llm"
         ],
         "summary": "Providers",
-        "description": "Lists configured LLM providers and their default models.",
+        "description": "Lists enabled providers, their default models, and the global default provider.",
         "operationId": "providers_api_v1_llm_providers_get",
         "responses": {
           "200": {
@@ -1446,38 +1446,18 @@
           "llm"
         ],
         "summary": "Models",
-        "description": "Lists models available from a provider, or from all providers when omitted.",
+        "description": "Lists models configured as enabled for each provider.",
         "operationId": "models_api_v1_llm_models_get",
-        "parameters": [
-          {
-            "name": "provider",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 40
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Provider"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/ModelInfo"
                   },
+                  "type": "array",
                   "title": "Response Models Api V1 Llm Models Get"
                 }
               }
@@ -1806,15 +1786,18 @@
             "type": "string",
             "title": "Provider"
           },
-          "model": {
-            "type": "string",
-            "title": "Model"
+          "enabled_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Enabled Models"
           }
         },
         "type": "object",
         "required": [
           "provider",
-          "model"
+          "enabled_models"
         ],
         "title": "ModelInfo"
       },
@@ -2076,12 +2059,17 @@
               }
             ],
             "title": "Default Model"
+          },
+          "is_default": {
+            "type": "boolean",
+            "title": "Is Default"
           }
         },
         "type": "object",
         "required": [
           "name",
-          "default_model"
+          "default_model",
+          "is_default"
         ],
         "title": "ProviderInfo"
       },

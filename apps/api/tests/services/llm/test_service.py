@@ -75,6 +75,7 @@ async def test_default_provider_and_model_are_resolved() -> None:
                 enabled=True,
                 api_key=SecretStr("test-key"),
                 default_model="configured-model",
+                models=["additional-model"],
             ),
         ),
         client,
@@ -86,17 +87,25 @@ async def test_default_provider_and_model_are_resolved() -> None:
         assert response.content == "Hello"
         assert response.request_id == "request-123"
         assert service.list_providers()[0].default_model == "configured-model"
+        assert service.list_providers()[0].is_default
+        models: list[ModelInfo] = await service.list_models()
+        assert [model for model in models if model.provider == "openai"] == [
+            ModelInfo(
+                provider="openai",
+                enabled_models=["configured-model", "additional-model"],
+            )
+        ]
     finally:
         await client.aclose()
 
 
 @pytest.mark.anyio
-async def test_provider_selection_and_models_are_exposed_without_credentials() -> None:
+async def test_models_use_only_configured_models_without_provider_requests() -> None:
+    requests: list[httpx2.Request] = []
+
     def respond(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            200,
-            json={"data": [{"id": "model-a"}, {"id": "model-b"}]},
-        )
+        requests.append(request)
+        return httpx2.Response(200)
 
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(respond))
     service = ConfiguredLLMService(
@@ -105,13 +114,22 @@ async def test_provider_selection_and_models_are_exposed_without_credentials() -
                 enabled=True,
                 api_key=SecretStr("must-not-be-returned"),
                 default_model="model-a",
+                models=["model-b"],
             )
         ),
         client,
     )
     try:
-        models: list[ModelInfo] = await service.list_models("openai")
-        assert [model.model for model in models] == ["model-a", "model-b"]
+        models: list[ModelInfo] = await service.list_models()
+        assert [model for model in models if model.provider == "openai"] == [
+            ModelInfo(
+                provider="openai",
+                enabled_models=["model-a", "model-b"],
+            )
+        ]
+        assert requests == []
+        providers = service.list_providers()
+        assert providers[0].is_default is False
         assert "must-not-be-returned" not in repr(service.list_providers())
     finally:
         await client.aclose()

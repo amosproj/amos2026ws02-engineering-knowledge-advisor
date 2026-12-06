@@ -62,24 +62,35 @@ class ConfiguredLLMService(LLMServiceProtocol):
     def list_providers(self) -> list[ProviderInfo]:
         configs: dict[str, LLMProviderSettings] = self._settings.llm_provider_settings()
         return [
-            ProviderInfo(name=name, default_model=configs[name].default_model)
+            ProviderInfo(
+                name=name,
+                default_model=configs[name].default_model,
+                is_default=name == self._settings.llm_default_provider,
+            )
             for name in self._providers
         ]
 
-    async def list_models(self, provider: str | None = None) -> list[ModelInfo]:
-        if provider is not None:
-            configured: LLMProvider = self._get_provider(provider)
-            return [
-                ModelInfo(provider=provider, model=model)
-                for model in await configured.list_models()
-            ]
-
+    async def list_models(self) -> list[ModelInfo]:
         configs: dict[str, LLMProviderSettings] = self._settings.llm_provider_settings()
-        return [
-            ModelInfo(provider=name, model=config.default_model)
-            for name, config in configs.items()
-            if name in self._providers and config.default_model is not None
-        ]
+        providers: list[ModelInfo] = []
+        for name, config in configs.items():
+            if name not in self._providers:
+                continue
+            enabled_models = list(
+                dict.fromkeys(
+                    model
+                    for model in [config.default_model, *config.models]
+                    if model is not None
+                )
+            )
+            if enabled_models:
+                providers.append(
+                    ModelInfo(
+                        provider=name,
+                        enabled_models=enabled_models,
+                    )
+                )
+        return providers
 
     async def complete(self, request: ChatRequest) -> ChatResponse:
         provider_name: str = self._resolve_provider_name(request.provider)

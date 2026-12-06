@@ -37,10 +37,15 @@ class FakeLLMService:
         return self._stream()
 
     def list_providers(self) -> list[ProviderInfo]:
-        return [ProviderInfo(name="openai", default_model="test-model")]
+        return [
+            ProviderInfo(name="openai", default_model="test-model", is_default=True)
+        ]
 
-    async def list_models(self, provider: str | None = None) -> list[ModelInfo]:
-        return [ModelInfo(provider=provider or "openai", model="test-model")]
+    async def list_models(self) -> list[ModelInfo]:
+        return [
+            ModelInfo(provider="openai", enabled_models=["test-model"]),
+            ModelInfo(provider="google", enabled_models=["gemini-test"]),
+        ]
 
 
 def build_app() -> FastAPI:
@@ -76,12 +81,21 @@ def test_chat_endpoint_returns_normalized_response() -> None:
     }
 
 
-def test_provider_and_model_endpoints_do_not_expose_secrets() -> None:
+def test_model_endpoint_always_lists_all_configured_providers() -> None:
     with build_client() as client:
         providers: Response = client.get("/api/v1/llm/providers")
-        models: Response = client.get("/api/v1/llm/models?provider=openai")
-    assert providers.json() == [{"name": "openai", "default_model": "test-model"}]
-    assert models.json() == [{"provider": "openai", "model": "test-model"}]
+        models: Response = client.get("/api/v1/llm/models")
+    assert providers.json() == [
+        {"name": "openai", "default_model": "test-model", "is_default": True}
+    ]
+    expected_models = [
+        {"provider": "openai", "enabled_models": ["test-model"]},
+        {"provider": "google", "enabled_models": ["gemini-test"]},
+    ]
+    assert models.json() == expected_models
+    assert (
+        "parameters" not in build_app().openapi()["paths"]["/api/v1/llm/models"]["get"]
+    )
 
 
 def test_stream_endpoint_uses_sse_and_normalized_chunks() -> None:

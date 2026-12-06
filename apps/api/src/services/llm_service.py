@@ -38,6 +38,6 @@ class LLMService(Protocol):
         ...
 
     @abstractmethod
-    async def list_models(self, provider: str | None = None) -> list[ModelInfo]:
-        """Returns the provider's models, or the default model of each enabled provider when ``provider`` is None."""
+    async def list_models(self) -> list[ModelInfo]:
+        """Returns configured models for each enabled provider."""
         ...

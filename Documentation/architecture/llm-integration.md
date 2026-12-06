@@ -32,13 +32,13 @@ are nested with `__`:
 
 | Provider          | Environment variables                                                                                                                                                                                               |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| OpenAI            | `API_LLM_OPENAI__ENABLED`, `API_LLM_OPENAI__API_KEY`, `API_LLM_OPENAI__BASE_URL`, `API_LLM_OPENAI__DEFAULT_MODEL`, `API_LLM_OPENAI__TIMEOUT_SECONDS`, `API_LLM_OPENAI__OPTIONS`                                     |
-| Anthropic         | `API_LLM_ANTHROPIC__ENABLED`, `API_LLM_ANTHROPIC__API_KEY`, `API_LLM_ANTHROPIC__BASE_URL`, `API_LLM_ANTHROPIC__DEFAULT_MODEL`, `API_LLM_ANTHROPIC__TIMEOUT_SECONDS`, `API_LLM_ANTHROPIC__OPTIONS`                   |
-| Google Gemini     | `API_LLM_GOOGLE__ENABLED`, `API_LLM_GOOGLE__API_KEY`, `API_LLM_GOOGLE__BASE_URL`, `API_LLM_GOOGLE__DEFAULT_MODEL`, `API_LLM_GOOGLE__TIMEOUT_SECONDS`, `API_LLM_GOOGLE__OPTIONS`                                     |
-| Mistral           | `API_LLM_MISTRAL__ENABLED`, `API_LLM_MISTRAL__API_KEY`, `API_LLM_MISTRAL__BASE_URL`, `API_LLM_MISTRAL__DEFAULT_MODEL`, `API_LLM_MISTRAL__TIMEOUT_SECONDS`, `API_LLM_MISTRAL__OPTIONS`                               |
-| Ollama            | `API_LLM_OLLAMA__ENABLED`, `API_LLM_OLLAMA__BASE_URL`, `API_LLM_OLLAMA__DEFAULT_MODEL`, `API_LLM_OLLAMA__TIMEOUT_SECONDS`, `API_LLM_OLLAMA__OPTIONS`                                                                |
-| Azure OpenAI      | `API_LLM_AZURE_OPENAI__ENABLED`, `API_LLM_AZURE_OPENAI__API_KEY`, `API_LLM_AZURE_OPENAI__BASE_URL`, `API_LLM_AZURE_OPENAI__DEFAULT_MODEL`, `API_LLM_AZURE_OPENAI__TIMEOUT_SECONDS`, `API_LLM_AZURE_OPENAI__OPTIONS` |
-| Hetzner Inference | `API_LLM_HETZNER__ENABLED`, `API_LLM_HETZNER__API_KEY`, `API_LLM_HETZNER__BASE_URL`, `API_LLM_HETZNER__DEFAULT_MODEL`, `API_LLM_HETZNER__TIMEOUT_SECONDS`, `API_LLM_HETZNER__OPTIONS`                               |
+| OpenAI            | `API_LLM_OPENAI__ENABLED`, `API_LLM_OPENAI__API_KEY`, `API_LLM_OPENAI__BASE_URL`, `API_LLM_OPENAI__DEFAULT_MODEL`, `API_LLM_OPENAI__MODELS`, `API_LLM_OPENAI__TIMEOUT_SECONDS`, `API_LLM_OPENAI__OPTIONS`                                     |
+| Anthropic         | `API_LLM_ANTHROPIC__ENABLED`, `API_LLM_ANTHROPIC__API_KEY`, `API_LLM_ANTHROPIC__BASE_URL`, `API_LLM_ANTHROPIC__DEFAULT_MODEL`, `API_LLM_ANTHROPIC__MODELS`, `API_LLM_ANTHROPIC__TIMEOUT_SECONDS`, `API_LLM_ANTHROPIC__OPTIONS`                   |
+| Google Gemini     | `API_LLM_GOOGLE__ENABLED`, `API_LLM_GOOGLE__API_KEY`, `API_LLM_GOOGLE__BASE_URL`, `API_LLM_GOOGLE__DEFAULT_MODEL`, `API_LLM_GOOGLE__MODELS`, `API_LLM_GOOGLE__TIMEOUT_SECONDS`, `API_LLM_GOOGLE__OPTIONS`                                     |
+| Mistral           | `API_LLM_MISTRAL__ENABLED`, `API_LLM_MISTRAL__API_KEY`, `API_LLM_MISTRAL__BASE_URL`, `API_LLM_MISTRAL__DEFAULT_MODEL`, `API_LLM_MISTRAL__MODELS`, `API_LLM_MISTRAL__TIMEOUT_SECONDS`, `API_LLM_MISTRAL__OPTIONS`                               |
+| Ollama            | `API_LLM_OLLAMA__ENABLED`, `API_LLM_OLLAMA__BASE_URL`, `API_LLM_OLLAMA__DEFAULT_MODEL`, `API_LLM_OLLAMA__MODELS`, `API_LLM_OLLAMA__TIMEOUT_SECONDS`, `API_LLM_OLLAMA__OPTIONS`                                                                |
+| Azure OpenAI      | `API_LLM_AZURE_OPENAI__ENABLED`, `API_LLM_AZURE_OPENAI__API_KEY`, `API_LLM_AZURE_OPENAI__BASE_URL`, `API_LLM_AZURE_OPENAI__DEFAULT_MODEL`, `API_LLM_AZURE_OPENAI__MODELS`, `API_LLM_AZURE_OPENAI__TIMEOUT_SECONDS`, `API_LLM_AZURE_OPENAI__OPTIONS` |
+| Hetzner Inference | `API_LLM_HETZNER__ENABLED`, `API_LLM_HETZNER__API_KEY`, `API_LLM_HETZNER__BASE_URL`, `API_LLM_HETZNER__DEFAULT_MODEL`, `API_LLM_HETZNER__MODELS`, `API_LLM_HETZNER__TIMEOUT_SECONDS`, `API_LLM_HETZNER__OPTIONS`                               |
 
 Set `API_LLM_DEFAULT_PROVIDER` to a supported, enabled provider to use it when the
 request omits `provider`. The provider `DEFAULT_MODEL` is the fallback when the
@@ -46,6 +46,15 @@ request omits `model`. Standard provider base URLs are used if `BASE_URL` is
 omitted, except Azure OpenAI, which requires its resource URL. Ollama does not
 require an API key. `OPTIONS` accepts a JSON object of provider-specific options;
 Azure's `api_version` option defaults to `2024-10-21`.
+`MODELS` accepts a JSON array of additional model identifiers. The endpoint
+includes these alongside the default model and, for provider-specific queries,
+models reported by the provider. For example:
+
+```dotenv
+API_LLM_HETZNER__DEFAULT_MODEL=Qwen/Qwen3.6-35B-A3B-FP8
+API_LLM_HETZNER__MODELS=["Qwen3.8-27B"]
+```
+
 Hetzner defaults to `https://inference.hetzner.com/api/v1` and uses a bearer
 token. Its model list is queried from the provider's `/models` endpoint.
 
@@ -101,9 +110,11 @@ All routes are under `/api/v1`:
 | --------------------------------- | -------------------------------------------------------------- |
 | `POST /llm/chat`                  | Generate a normalized chat completion                          |
 | `POST /llm/chat/stream`           | Stream normalized chunks as SSE                                |
-| `GET /llm/providers`              | Return enabled providers and their configured default model    |
-| `GET /llm/models?provider=openai` | Fetch provider models where available                          |
-| `GET /llm/models`                 | Return configured default models without making upstream calls |
+| `GET /llm/providers`              | Return enabled providers, default model, and `is_default` flag |
+| `GET /llm/models`                 | Return configured models per enabled provider              |
+
+This endpoint only returns models configured through `DEFAULT_MODEL` and
+`MODELS`; it does not query provider catalogs.
 
 Chat requests accept `system`, `user`, and `assistant` messages; optional
 `provider`, `model`, `temperature` (`0`–`2`), `max_tokens`, `top_p` (`0`–`1`),
