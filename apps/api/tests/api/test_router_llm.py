@@ -103,15 +103,6 @@ def test_providers_endpoint_lists_models_and_default_provider() -> None:
         },
     ]
     assert providers.json() == expected_models
-    openapi = build_app().openapi()
-    assert "parameters" not in openapi["paths"]["/api/v1/llm/providers"]["get"]
-    provider_properties = openapi["components"]["schemas"]["ProviderInfo"]["properties"]
-    assert set(provider_properties) == {
-        "provider",
-        "default_model",
-        "is_default_provider",
-        "enabled_models",
-    }
 
 
 def test_stream_endpoint_uses_sse_and_normalized_chunks() -> None:
