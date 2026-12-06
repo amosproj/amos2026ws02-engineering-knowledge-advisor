@@ -7,9 +7,7 @@
   "paths": {
     "/api/health/live": {
       "get": {
-        "tags": [
-          "health"
-        ],
+        "tags": ["health"],
         "summary": "Health",
         "description": "Confirm that the API process is running.",
         "operationId": "health_api_health_live_get",
@@ -33,9 +31,7 @@
     },
     "/api/v1/records": {
       "post": {
-        "tags": [
-          "records"
-        ],
+        "tags": ["records"],
         "summary": "Post Record",
         "description": "Creates a record with a generated id. Links hold target ids.\n\n``@type`` defaults to anchor class. A sent ``@id`` is ignored.",
         "operationId": "post_record_api_v1_records_post",
@@ -83,9 +79,7 @@
         }
       },
       "get": {
-        "tags": [
-          "records"
-        ],
+        "tags": ["records"],
         "summary": "Get Records",
         "description": "All validated records by id. WARNING: reads EVERY record.",
         "operationId": "get_records_api_v1_records_get",
@@ -183,9 +177,7 @@
     },
     "/api/v1/records/{recordId}": {
       "put": {
-        "tags": [
-          "records"
-        ],
+        "tags": ["records"],
         "summary": "Put Record",
         "description": "PUTs a record. Links hold target ids.\n\n``@type`` defaults to anchor class.\n``@id`` is ``record_id``.\nLink targets must already exist.",
         "operationId": "put_record_api_v1_records__recordId__put",
@@ -274,9 +266,7 @@
         }
       },
       "patch": {
-        "tags": [
-          "records"
-        ],
+        "tags": ["records"],
         "summary": "Patch Record",
         "description": "Executes JSON Merge Patch (https://www.rfc-editor.org/info/rfc7396/).\nWhole record is validated again as with PUT.",
         "operationId": "patch_record_api_v1_records__recordId__patch",
@@ -375,9 +365,7 @@
         }
       },
       "get": {
-        "tags": [
-          "records"
-        ],
+        "tags": ["records"],
         "summary": "Get Record",
         "description": "Returns validated record. Links hold target ids.",
         "operationId": "get_record_api_v1_records__recordId__get",
@@ -455,9 +443,7 @@
         }
       },
       "delete": {
-        "tags": [
-          "records"
-        ],
+        "tags": ["records"],
         "summary": "Delete Record",
         "description": "Deletes a record and unlinks it everywhere.\n\nRecords left without a parent link are also deleted if ``delete_orphans`` is ``True``, otherwise marked for review.\nRecords whose parent link is marked ``og:deleteWithParent`` are deleted with it.",
         "operationId": "delete_record_api_v1_records__recordId__delete",
@@ -558,9 +544,7 @@
     },
     "/api/v1/records/query": {
       "get": {
-        "tags": [
-          "records"
-        ],
+        "tags": ["records"],
         "summary": "Query Records",
         "description": "Query records by a search term.",
         "operationId": "query_records_api_v1_records_query_get",
@@ -672,9 +656,7 @@
     },
     "/api/v1/records/review": {
       "get": {
-        "tags": [
-          "records"
-        ],
+        "tags": ["records"],
         "summary": "Get Records To Review",
         "description": "Returns knowledge items whose assembly group was deleted.",
         "operationId": "get_records_to_review_api_v1_records_review_get",
@@ -698,9 +680,7 @@
     },
     "/api/v1/records/{recordId}/tree": {
       "get": {
-        "tags": [
-          "files"
-        ],
+        "tags": ["files"],
         "summary": "Get Record Tree",
         "description": "Returns record with every record linking to it through a parent link.",
         "operationId": "get_record_tree_api_v1_records__recordId__tree_get",
@@ -772,9 +752,7 @@
     },
     "/api/v1/records/{recordId}/ancestors": {
       "get": {
-        "tags": [
-          "files"
-        ],
+        "tags": ["files"],
         "summary": "Get Record Ancestors",
         "description": "Returns record with its parents, their parents and so on.",
         "operationId": "get_record_ancestors_api_v1_records__recordId__ancestors_get",
@@ -846,9 +824,7 @@
     },
     "/api/v1/records/{recordId}/upload-form": {
       "post": {
-        "tags": [
-          "files"
-        ],
+        "tags": ["files"],
         "summary": "Post Upload Form",
         "description": "Returns form to upload the file record's file with (object storage).\n\nRe-upload to replace running or failed upload. Call ``POST /records/{id}/complete`` after completed upload.",
         "operationId": "post_upload_form_api_v1_records__recordId__upload_form_post",
@@ -921,9 +897,7 @@
     },
     "/api/v1/records/{recordId}/complete": {
       "post": {
-        "tags": [
-          "files"
-        ],
+        "tags": ["files"],
         "summary": "Complete Upload",
         "description": "Confirms file upload and queues it for processing.",
         "operationId": "complete_upload_api_v1_records__recordId__complete_post",
@@ -996,9 +970,7 @@
     },
     "/api/v1/records/{recordId}/upload": {
       "patch": {
-        "tags": [
-          "files"
-        ],
+        "tags": ["files"],
         "summary": "Patch Upload",
         "description": "Sets the up axis of a ready file, for every user. The 3D model itself is not changed.",
         "operationId": "patch_upload_api_v1_records__recordId__upload_patch",
@@ -1071,9 +1043,7 @@
     },
     "/api/v1/records/{recordId}/model": {
       "get": {
-        "tags": [
-          "files"
-        ],
+        "tags": ["files"],
         "summary": "Get Model",
         "description": "Redirects to the 3D model (GLB) of the file record, for the 3D view.\n\nEach node of the model carries ``occurrenceId`` in ``extras``, matching\n``properties.occurrenceId`` of the assembly instances.",
         "operationId": "get_model_api_v1_records__recordId__model_get",
@@ -1139,9 +1109,7 @@
     },
     "/api/v1/records/{recordId}/preview": {
       "get": {
-        "tags": [
-          "files"
-        ],
+        "tags": ["files"],
         "summary": "Get Preview",
         "description": "Returns the preview image (PNG) of the file record, rendered from its 3D model.",
         "operationId": "get_preview_api_v1_records__recordId__preview_get",
@@ -1210,9 +1178,7 @@
     },
     "/api/v1/ontology": {
       "get": {
-        "tags": [
-          "ontology"
-        ],
+        "tags": ["ontology"],
         "summary": "Get Ontology",
         "description": "Returns loaded ontology with every class and property.",
         "operationId": "get_ontology_api_v1_ontology_get",
@@ -1232,9 +1198,7 @@
     },
     "/api/v1/llm/chat": {
       "post": {
-        "tags": [
-          "llm"
-        ],
+        "tags": ["llm"],
         "summary": "Chat",
         "description": "Sends a chat request to an LLM provider and returns the completed response.",
         "operationId": "chat_api_v1_llm_chat_post",
@@ -1324,9 +1288,7 @@
     },
     "/api/v1/llm/chat/stream": {
       "post": {
-        "tags": [
-          "llm"
-        ],
+        "tags": ["llm"],
         "summary": "Chat Stream",
         "description": "Streams a chat completion from an LLM provider as server-sent events.",
         "operationId": "chat_stream_api_v1_llm_chat_stream_post",
@@ -1416,9 +1378,7 @@
     },
     "/api/v1/llm/providers": {
       "get": {
-        "tags": [
-          "llm"
-        ],
+        "tags": ["llm"],
         "summary": "Providers",
         "description": "Lists enabled providers, their default models, and the global default provider.",
         "operationId": "providers_api_v1_llm_providers_get",
@@ -1442,11 +1402,9 @@
     },
     "/api/v1/llm/models": {
       "get": {
-        "tags": [
-          "llm"
-        ],
+        "tags": ["llm"],
         "summary": "Models",
-        "description": "Lists models configured as enabled for each provider.",
+        "description": "Lists enabled models for each provider and their default model and the global default provider flag.",
         "operationId": "models_api_v1_llm_models_get",
         "responses": {
           "200": {
@@ -1483,11 +1441,7 @@
         "properties": {
           "role": {
             "type": "string",
-            "enum": [
-              "system",
-              "user",
-              "assistant"
-            ],
+            "enum": ["system", "user", "assistant"],
             "title": "Role"
           },
           "content": {
@@ -1498,10 +1452,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "role",
-          "content"
-        ],
+        "required": ["role", "content"],
         "title": "ChatMessage"
       },
       "ChatRequest": {
@@ -1576,18 +1527,13 @@
           },
           "response_format": {
             "type": "string",
-            "enum": [
-              "text",
-              "json_object"
-            ],
+            "enum": ["text", "json_object"],
             "title": "Response Format",
             "default": "text"
           }
         },
         "type": "object",
-        "required": [
-          "messages"
-        ],
+        "required": ["messages"],
         "title": "ChatRequest"
       },
       "ChatResponse": {
@@ -1631,20 +1577,12 @@
           }
         },
         "type": "object",
-        "required": [
-          "provider",
-          "model",
-          "content",
-          "request_id"
-        ],
+        "required": ["provider", "model", "content", "request_id"],
         "title": "ChatResponse"
       },
       "EdgeType": {
         "type": "string",
-        "enum": [
-          "parent",
-          "simple"
-        ],
+        "enum": ["parent", "simple"],
         "title": "EdgeType",
         "description": "Kind of link (``og:edgeType``)."
       },
@@ -1659,9 +1597,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "size"
-        ],
+        "required": ["size"],
         "title": "FileToUpload",
         "description": "Body of ``POST /records/{id}/upload-form``."
       },
@@ -1786,6 +1722,21 @@
             "type": "string",
             "title": "Provider"
           },
+          "default_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Model"
+          },
+          "is_default_provider": {
+            "type": "boolean",
+            "title": "Is Default Provider"
+          },
           "enabled_models": {
             "items": {
               "type": "string"
@@ -1797,6 +1748,8 @@
         "type": "object",
         "required": [
           "provider",
+          "default_model",
+          "is_default_provider",
           "enabled_models"
         ],
         "title": "ModelInfo"
@@ -1878,10 +1831,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "version",
-          "classes"
-        ],
+        "required": ["version", "classes"],
         "title": "OntologyDescription",
         "description": "Response of ``GET /ontology``."
       },
@@ -2066,11 +2016,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "name",
-          "default_model",
-          "is_default"
-        ],
+        "required": ["name", "default_model", "is_default"],
         "title": "ProviderInfo"
       },
       "RecordAncestors": {
@@ -2133,11 +2079,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "record",
-          "version",
-          "parents"
-        ],
+        "required": ["record", "version", "parents"],
         "title": "RecordAncestors",
         "description": "Response of ``GET /records/{id}/ancestors``. Record with its parents up to the top."
       },
@@ -2191,10 +2133,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "record",
-          "similarityScore"
-        ],
+        "required": ["record", "similarityScore"],
         "title": "RecordNodeWithScore",
         "description": "A record node with a lexical search similarity score."
       },
@@ -2221,12 +2160,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "id",
-          "review",
-          "record",
-          "version"
-        ],
+        "required": ["id", "review", "record", "version"],
         "title": "RecordToReview",
         "description": "A marked record."
       },
@@ -2290,11 +2224,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "record",
-          "version",
-          "children"
-        ],
+        "required": ["record", "version", "children"],
         "title": "RecordTree",
         "description": "Response of ``GET /records/{id}/tree``. Record with every record below it."
       },
@@ -2377,10 +2307,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "record",
-          "version"
-        ],
+        "required": ["record", "version"],
         "title": "RecordView",
         "description": "A record with the extras asked for by ``include``."
       },
@@ -2406,11 +2333,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "id",
-          "warnings",
-          "version"
-        ],
+        "required": ["id", "warnings", "version"],
         "title": "RecordWritten",
         "description": "Response of ``POST /records``, ``PUT /records/{id}`` and ``PATCH /records/{id}``.\n\nAttributes:\n    warnings: validation drops\n    version: record version after the write"
       },
@@ -2442,20 +2365,13 @@
           }
         },
         "type": "object",
-        "required": [
-          "deletedIds",
-          "markedIds"
-        ],
+        "required": ["deletedIds", "markedIds"],
         "title": "RecordsDeleted",
         "description": "Response of ``DELETE /records/{id}``.\n\nAttributes:\n    deleted_ids: id of deleted record + ids of deleted orphans\n    marked_ids: ids of records that lost their last parent link and were marked for review"
       },
       "SearchMode": {
         "type": "string",
-        "enum": [
-          "semantic",
-          "lexical",
-          "filter"
-        ],
+        "enum": ["semantic", "lexical", "filter"],
         "title": "SearchMode",
         "description": "How a property's values are searched (``og:search``). Members are plain strings."
       },
@@ -2500,14 +2416,7 @@
       },
       "UpAxis": {
         "type": "string",
-        "enum": [
-          "X",
-          "Y",
-          "Z",
-          "-X",
-          "-Y",
-          "-Z"
-        ],
+        "enum": ["X", "Y", "Z", "-X", "-Y", "-Z"],
         "title": "UpAxis",
         "description": "Axis of the CAD file that points up."
       },
@@ -2519,9 +2428,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "upAxis"
-        ],
+        "required": ["upAxis"],
         "title": "UploadChanges",
         "description": "Body of ``PATCH /records/{id}/upload``."
       },
@@ -2542,22 +2449,13 @@
           }
         },
         "type": "object",
-        "required": [
-          "url",
-          "fields"
-        ],
+        "required": ["url", "fields"],
         "title": "UploadForm",
         "description": "Presigned POST form: send ``fields`` and then the file as ``file`` to ``url``."
       },
       "UploadStatus": {
         "type": "string",
-        "enum": [
-          "uploading",
-          "queued",
-          "processing",
-          "ready",
-          "failed"
-        ],
+        "enum": ["uploading", "queued", "processing", "ready", "failed"],
         "title": "UploadStatus",
         "description": "Where an uploaded file is in its life cycle."
       }

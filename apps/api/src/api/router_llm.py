@@ -95,5 +95,5 @@ async def providers(llm: LLM) -> list[ProviderInfo]:
     responses={422: {"model": Problem, "description": RESPONSE_DETAIL_422}},
 )
 async def models(llm: LLM) -> list[ModelInfo]:
-    """Lists models configured as enabled for each provider."""
+    """Lists enabled models for each provider and their default model and the global default provider flag."""
     return await llm.list_models()
