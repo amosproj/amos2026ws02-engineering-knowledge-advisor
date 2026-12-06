@@ -45,7 +45,7 @@ class FakeLLMService:
             ),
             ProviderInfo(
                 provider="google",
-                default_model=None,
+                default_model="gemini-test",
                 is_default_provider=False,
                 enabled_models=["gemini-test"],
             ),
@@ -97,7 +97,7 @@ def test_providers_endpoint_lists_models_and_default_provider() -> None:
         },
         {
             "provider": "google",
-            "default_model": None,
+            "default_model": "gemini-test",
             "is_default_provider": False,
             "enabled_models": ["gemini-test"],
         },

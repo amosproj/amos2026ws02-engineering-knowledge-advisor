@@ -1380,7 +1380,7 @@
       "get": {
         "tags": ["llm"],
         "summary": "Providers",
-        "description": "Lists enabled providers with their default model, enabled models, and default-provider status.",
+        "description": "Lists enabled providers with a default model, enabled models, and default-provider status.",
         "operationId": "providers_api_v1_llm_providers_get",
         "responses": {
           "200": {
@@ -1938,14 +1938,7 @@
             "title": "Provider"
           },
           "default_model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
             "title": "Default Model"
           },
           "is_default_provider": {

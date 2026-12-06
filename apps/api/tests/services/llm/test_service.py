@@ -141,27 +141,22 @@ async def test_providers_use_only_configured_models_without_provider_requests() 
 
 
 @pytest.mark.anyio
-async def test_enabled_provider_is_listed_without_configured_models() -> None:
+@pytest.mark.parametrize("models", [[], ["additional-model"]])
+async def test_provider_without_default_model_is_not_listed(
+    models: list[str],
+) -> None:
     service = ConfiguredLLMService(
         build_settings(
             openai=LLMProviderSettings(
                 enabled=True,
                 api_key=SecretStr("test-key"),
+                models=models,
             )
         )
     )
     try:
         providers: list[ProviderInfo] = await service.list_providers()
-        assert [
-            provider for provider in providers if provider.provider == "openai"
-        ] == [
-            ProviderInfo(
-                provider="openai",
-                default_model=None,
-                is_default_provider=False,
-                enabled_models=[],
-            )
-        ]
+        assert all(provider.provider != "openai" for provider in providers)
     finally:
         await service.close()
 

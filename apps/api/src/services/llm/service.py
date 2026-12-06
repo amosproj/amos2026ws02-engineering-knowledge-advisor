@@ -65,17 +65,18 @@ class ConfiguredLLMService(LLMServiceProtocol):
         for name, config in configs.items():
             if name not in self._providers:
                 continue
+            default_model: str | None = config.default_model
+            if default_model is None:
+                continue
             enabled_models: list[str] = list(
-                dict.fromkeys(
-                    model
-                    for model in [config.default_model, *config.models]
-                    if model is not None
-                )
+                dict.fromkeys([default_model, *config.models])
             )
+            if not enabled_models:
+                continue
             providers.append(
                 ProviderInfo(
                     provider=name,
-                    default_model=config.default_model,
+                    default_model=default_model,
                     is_default_provider=(name == self._settings.llm_default_provider),
                     enabled_models=enabled_models,
                 )

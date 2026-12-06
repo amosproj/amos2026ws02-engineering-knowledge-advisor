@@ -88,5 +88,5 @@ async def chat_stream(body: ChatRequest, llm: LLM) -> ServerSentEventResponse:
     responses={422: {"model": Problem, "description": RESPONSE_DETAIL_422}},
 )
 async def providers(llm: LLM) -> list[ProviderInfo]:
-    """Lists enabled providers with their default model, enabled models, and default-provider status."""
+    """Lists enabled providers with a default model, enabled models, and default-provider status."""
     return await llm.list_providers()
