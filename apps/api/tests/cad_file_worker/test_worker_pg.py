@@ -127,7 +127,10 @@ class ContentStorage(ObjectStorage):
 class Worker:
     """The catalog the worker runs with, and what the API does before."""
 
-    def __init__(self, sessions: Sessions, catalog: CatalogService) -> None:
+    def __init__(
+        self, engine: AsyncEngine, sessions: Sessions, catalog: CatalogService
+    ) -> None:
+        self.engine: AsyncEngine = engine
         self.sessions: Sessions = sessions
         self.catalog: CatalogService = catalog
         storage: ObjectStorage = catalog.storage
@@ -167,7 +170,12 @@ class Worker:
 
     async def process(self) -> bool:
         return await process_next_cad_upload(
-            self.sessions, self.catalog, threading.Event(), lambda: None
+            self.engine,
+            self.sessions,
+            self.catalog,
+            threading.Event(),
+            lambda: None,
+            max_concurrent_jobs=1,
         )
 
     async def get_upload(self, file_id: str) -> Upload | None:
@@ -223,6 +231,7 @@ async def open_worker() -> AsyncGenerator[Worker]:
             ),
         )
         worker = Worker(
+            engine,
             sessions,
             CatalogService(ograg, PgUploadStore(), ContentStorage()),
         )
@@ -480,7 +489,7 @@ def test_abandoned_uploads_are_dropped_and_their_records_kept(
             assert kept.id == abandoned_id
             assert await worker.get_status(abandoned_id) is None
             queued: Upload | None = await worker.get_upload(queued_id)
-            assert queued is not None and queued.status == UploadStatus.PROCESSING
+            assert queued is not None and queued.status == UploadStatus.QUEUED
             assert len(worker.storage.contents) == 1
             # the kept record can get a new upload
             async with worker.sessions() as session, session.begin():

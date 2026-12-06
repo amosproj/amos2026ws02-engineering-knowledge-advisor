@@ -6,7 +6,6 @@ from db.models import LinkModel as LinkModel
 from db.models import RecordModel as RecordModel
 from db.models import UploadModel as UploadModel
 from db.models import VectorModel as VectorModel
-from db.names import PROCESSING_INDEX as PROCESSING_INDEX
 from db.names import STATUS_CHECK as STATUS_CHECK
 from db.names import UP_AXIS_CHECK as UP_AXIS_CHECK
 from db.names import CommonColumn as CommonColumn

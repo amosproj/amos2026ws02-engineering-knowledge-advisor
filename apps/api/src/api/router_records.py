@@ -390,7 +390,7 @@ async def _to_views(
     states: UploadStates = (
         await catalog.get_upload_states(session, found)
         if Include.STATUS in include or Include.UPLOAD in include
-        else UploadStates(uploads={}, statuses={})
+        else UploadStates(uploads={}, statuses={}, queue_positions={})
     )
     children: dict[str, list[Record]] = (
         await catalog.get_children_by_parent_id(session, found)
@@ -422,11 +422,16 @@ def _to_view(
     if Include.STATUS in include and catalog.has_status(record):
         file_status: UploadStatus | None = states.statuses.get(record.id)
         view.status = NO_FILE if file_status is None else file_status
+        view.queue_position = states.queue_positions.get(record.id)
     if Include.CHILDREN in include:
         view.children = [to_node(child) for child in children.get(record.id, [])]
     if Include.UPLOAD in include and catalog.is_file_record(record):
         upload: Upload | None = states.uploads.get(record.id)
-        view.upload = None if upload is None else to_file_upload(upload)
+        view.upload = (
+            None
+            if upload is None
+            else to_file_upload(upload, states.queue_positions.get(record.id))
+        )
     if similarity_score is not None:
         view.similarity_score = similarity_score
     return view
@@ -448,7 +453,7 @@ def _to_written(
     return RecordWritten(id=record.id, warnings=warnings, version=record.version)
 
 
-def to_file_upload(upload: Upload) -> FileUpload:
+def to_file_upload(upload: Upload, queue_position: int | None = None) -> FileUpload:
     return FileUpload(
         id=upload.file_id,
         status=upload.status,
@@ -458,4 +463,5 @@ def to_file_upload(upload: Upload) -> FileUpload:
         updated_at=upload.updated_at,
         has_model=upload.model_key is not None,
         up_axis=upload.up_axis,
+        queue_position=queue_position,
     )

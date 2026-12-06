@@ -28,7 +28,8 @@ from sqlalchemy.types import TypeEngine
 from config.settings import get_schema_settings
 from db.model_base import ModelBase
 from db.names import (
-    PROCESSING_INDEX,
+    QUEUE_TIME_CHECK,
+    QUEUED_INDEX,
     STATUS_CHECK,
     UP_AXIS_CHECK,
     CommonColumn,
@@ -185,6 +186,11 @@ class UploadModel(ModelBase):
         CheckConstraint(
             f"{UploadColumn.UP_AXIS} IN ({ALLOWED_AXES})", name=UP_AXIS_CHECK
         ),
+        CheckConstraint(
+            f"{UploadColumn.STATUS} NOT IN ('queued', 'processing') "
+            f"OR {UploadColumn.QUEUED_AT} IS NOT NULL",
+            name=QUEUE_TIME_CHECK,
+        ),
     )
 
     file_id: Mapped[str] = _create_owner_reference(
@@ -217,19 +223,22 @@ class UploadModel(ModelBase):
         server_default=func.now(),
         onupdate=func.now(),
     )
-
-
-def _define_processing_index() -> None:
-    """Defines a partial index on ``uploads`` in processing."""
-    # the worker takes the oldest file waiting in processing
-    Index(
-        PROCESSING_INDEX,
-        UploadModel.updated_at,
-        postgresql_where=UploadModel.status == UploadStatus.PROCESSING,
+    queued_at: Mapped[datetime | None] = mapped_column(
+        UploadColumn.QUEUED_AT, DateTime(timezone=True)
     )
 
 
-_define_processing_index()
+def _define_queued_index() -> None:
+    """Defines a partial index on queued uploads in FIFO order."""
+    Index(
+        QUEUED_INDEX,
+        UploadModel.queued_at,
+        UploadModel.file_id,
+        postgresql_where=UploadModel.status == UploadStatus.QUEUED,
+    )
+
+
+_define_queued_index()
 
 
 class VectorModel(ModelBase):

@@ -35,6 +35,14 @@ export function AssemblyTreeArea({ machine, tree, importItem, ...treeProps }: Tr
             )
         case 'processing':
             return <Message title="Importing the assembly tree" busy />
+        case 'queued':
+            return (
+                <Message title="Queued for CAD processing">
+                    {machine.queuePosition
+                        ? `Waiting in the CAD queue (position ${machine.queuePosition}).`
+                        : 'Waiting in the CAD queue.'}
+                </Message>
+            )
         case 'failed':
             return (
                 <Message title="Import failed">

@@ -60,7 +60,7 @@ function MachineView({ machineId }: { machineId: string }) {
         ...machineQuery(machineId),
         refetchInterval: (query) => {
             const status = query.state.data?.status
-            return status === 'uploading' || status === 'processing' ? 3_000 : false
+            return ['uploading', 'queued', 'processing'].includes(status ?? '') ? 3_000 : false
         },
     })
     const tree = useQuery({
