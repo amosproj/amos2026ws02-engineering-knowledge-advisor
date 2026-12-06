@@ -51,10 +51,16 @@ class LLMProviderSettings(BaseModel):
     api_key: SecretStr | None = None
     base_url: str | None = None
     default_model: str | None = None
+    models: list[str] = Field(default_factory=list)
     timeout_seconds: float = Field(
         default=DEFAULT_LLM_TIMEOUT_SECONDS, gt=0, le=MAX_LLM_TIMEOUT_SECONDS
     )
     options: dict[str, str | int | float | bool] = Field(default_factory=dict)
+
+    @field_validator("models")
+    @classmethod
+    def normalize_models(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(model.strip() for model in value if model.strip()))
 
     @field_validator("api_key", "base_url", "default_model", mode="before")
     @classmethod
