@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel
+from pydantic import BaseModel, ConfigDict, Field, RootModel, StringConstraints
 from pydantic.alias_generators import to_camel
 
 from services import JsonObject
@@ -8,6 +8,7 @@ from services.ograg.ontology import JSONLD_ID, JSONLD_TYPE
 from services.uploads import UpAxis
 
 FILE_MAX_SIZE: int = 5 * 1024 * 1024 * 1024  # 5 GiB
+REQUEST_MAX_LENGTH: int = 2000
 
 
 class CamelModel(BaseModel):
@@ -57,3 +58,15 @@ class UploadChanges(CamelModel):
     up_axis: UpAxis = Field(
         description="Axis of the CAD file shown upwards in the 3D view."
     )
+
+
+class AnswerRequest(CamelModel):
+    """Body of ``POST /answers``."""
+
+    request: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=REQUEST_MAX_LENGTH
+        ),
+        Field(description="Request in natural language, German or English."),
+    ]
