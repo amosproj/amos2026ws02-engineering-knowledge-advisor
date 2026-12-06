@@ -1,4 +1,4 @@
-"""Distinguishes queued CAD uploads from running jobs.
+"""Adds CAD upload queue state and removes the obsolete processing index.
 
 Revision ID: 0004
 Revises: 0003
@@ -41,6 +41,7 @@ def upgrade() -> None:
         unique=False,
         postgresql_where=sa.text("status = 'queued'"),
     )
+    op.drop_index("ix_uploads_processing", table_name="uploads")
 
 
 def downgrade() -> None:
@@ -58,3 +59,10 @@ def downgrade() -> None:
         "status IN ('uploading', 'processing', 'ready', 'failed')",
     )
     op.drop_column("uploads", "queued_at")
+    op.create_index(
+        "ix_uploads_processing",
+        "uploads",
+        ["updated_at"],
+        unique=False,
+        postgresql_where=sa.text("status = 'processing'"),
+    )
