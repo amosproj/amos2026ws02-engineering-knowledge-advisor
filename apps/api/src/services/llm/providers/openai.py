@@ -14,6 +14,12 @@ class OpenAIProvider(HTTPProvider):
         del model
         return f"{self._base_url(self.default_base_url)}/chat/completions"
 
+    def _request_payload(self, request: ChatRequest, model: str) -> dict[str, object]:
+        payload: dict[str, object] = super()._request_payload(request, model)
+        if self.name == "openai":
+            payload["max_completion_tokens"] = payload.pop("max_tokens")
+        return payload
+
     def _normalized_response(
         self, data: dict[str, object], request: ChatRequest, model: str
     ) -> ChatResponse:
