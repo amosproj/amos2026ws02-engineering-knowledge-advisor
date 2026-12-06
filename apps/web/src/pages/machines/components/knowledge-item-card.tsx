@@ -14,6 +14,7 @@ import {
     type KnowledgeItemView,
 } from '../query/knowledge-api'
 import { ActionsMenu } from './actions-menu'
+import { LastEditedBy } from './last-edited-by'
 
 type KnowledgeItemCardProps = {
     item: KnowledgeItemView
@@ -118,7 +119,17 @@ export function KnowledgeItemCard({
                 </div>
             </div>
             <div className="text-muted-foreground flex h-6 items-center justify-between gap-2 text-xs">
-                <span>{record.properties.confidence}</span>
+                <div className="flex min-w-0 items-center gap-1.5">
+                    {record.properties.confidence ? (
+                        <span className="shrink-0">{record.properties.confidence}</span>
+                    ) : null}
+                    {record.properties.confidence && record.editorName ? (
+                        <span aria-hidden>·</span>
+                    ) : null}
+                    {record.editorName ? (
+                        <LastEditedBy name={record.editorName} email={record.editorEmail} />
+                    ) : null}
+                </div>
                 {clamped || expanded ? (
                     <Button
                         variant="ghost"

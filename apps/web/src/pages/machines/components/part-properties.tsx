@@ -1,9 +1,6 @@
-import { useState } from 'react'
-import { Copy01Icon, Tick01Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
 import { useQuery } from '@tanstack/react-query'
 
-import { Button, Skeleton } from '@components'
+import { Button, CopyButton, Skeleton } from '@components'
 
 import { formatDimensions, type AssemblyNode } from '../models/assembly-tree-model'
 import { assemblyGroupQuery } from '../query/machine-api'
@@ -26,7 +23,12 @@ export function PartProperties({ node, path, machineName }: PartPropertiesProps)
                         <span className="min-w-0 flex-1 truncate" title={path}>
                             {path}
                         </span>
-                        <CopyPathButton key={path} path={path} />
+                        <CopyButton
+                            key={path}
+                            value={path}
+                            label="Copy path"
+                            copiedLabel="Path copied"
+                        />
                     </div>
                 </Detail>
                 <Detail label="Machine">{machineName}</Detail>
@@ -63,41 +65,6 @@ export function PartProperties({ node, path, machineName }: PartPropertiesProps)
                 </dl>
             )}
         </div>
-    )
-}
-
-function CopyPathButton({ path }: { path: string }) {
-    const [copied, setCopied] = useState(false)
-
-    async function copyPath() {
-        try {
-            await navigator.clipboard.writeText(path)
-            setCopied(true)
-        } catch {
-            setCopied(false)
-        }
-    }
-
-    return (
-        <>
-            <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label="Copy path"
-                title={copied ? 'Path copied' : 'Copy path'}
-                onClick={copyPath}
-            >
-                <HugeiconsIcon
-                    icon={copied ? Tick01Icon : Copy01Icon}
-                    strokeWidth={2}
-                    aria-hidden="true"
-                />
-            </Button>
-            <span className="sr-only" role="status">
-                {copied ? 'Path copied' : ''}
-            </span>
-        </>
     )
 }
 

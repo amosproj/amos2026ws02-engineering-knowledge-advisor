@@ -71,7 +71,9 @@ export function KnowledgeMenu({
             setPendingEdit(undefined)
             if (closing) onCloseCancel()
         })
-        formAreaRef.current?.querySelector('textarea')?.focus()
+        formAreaRef.current
+            ?.querySelector<HTMLElement>('form:not([hidden]) :is(textarea, input)')
+            ?.focus()
     }
 
     const alertOpen = closing || pendingEdit !== undefined

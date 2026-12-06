@@ -71,9 +71,19 @@ export function UserIdentityForm({
                 </p>
                 <div className="flex justify-end gap-2">
                     {onCancel ? (
-                        <Button type="button" variant="outline" size="sm" onClick={onCancel}>
-                            Cancel
-                        </Button>
+                        <form.Subscribe selector={(state) => state.isSubmitting}>
+                            {(isSubmitting) => (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={isSubmitting}
+                                    onClick={onCancel}
+                                >
+                                    Cancel
+                                </Button>
+                            )}
+                        </form.Subscribe>
                     ) : null}
                     <SubscribeForm size="sm" disabled={!changed}>
                         {submitLabel}
