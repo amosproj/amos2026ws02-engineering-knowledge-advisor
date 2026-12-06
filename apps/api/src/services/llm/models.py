@@ -62,12 +62,6 @@ class ChatStreamChunk(BaseModel):
 
 
 class ProviderInfo(BaseModel):
-    name: str
-    default_model: str | None
-    is_default: bool
-
-
-class ModelInfo(BaseModel):
     provider: str
     default_model: str | None
     is_default_provider: bool

@@ -3,7 +3,6 @@ from services.llm.models import (
     ChatRequest,
     ChatResponse,
     ChatStreamChunk,
-    ModelInfo,
     ProviderInfo,
     TokenUsage,
 )
@@ -13,7 +12,6 @@ __all__ = [
     "ChatRequest",
     "ChatResponse",
     "ChatStreamChunk",
-    "ModelInfo",
     "ProviderInfo",
     "TokenUsage",
 ]

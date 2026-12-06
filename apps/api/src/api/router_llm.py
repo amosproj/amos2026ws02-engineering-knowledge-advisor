@@ -11,7 +11,6 @@ from services import LLMService
 from services.llm import (
     ChatRequest,
     ChatResponse,
-    ModelInfo,
     ProviderInfo,
 )
 from services.llm.constants import STREAM_DONE
@@ -84,16 +83,10 @@ async def chat_stream(body: ChatRequest, llm: LLM) -> ServerSentEventResponse:
     )
 
 
-@llm_router.get("/llm/providers")
-async def providers(llm: LLM) -> list[ProviderInfo]:
-    """Lists enabled providers, their default models, and the global default provider."""
-    return llm.list_providers()
-
-
 @llm_router.get(
-    "/llm/models",
+    "/llm/providers",
     responses={422: {"model": Problem, "description": RESPONSE_DETAIL_422}},
 )
-async def models(llm: LLM) -> list[ModelInfo]:
-    """Lists enabled models for each provider and their default model and the global default provider flag."""
-    return await llm.list_models()
+async def providers(llm: LLM) -> list[ProviderInfo]:
+    """Lists enabled providers with their default model, enabled models, and default-provider status."""
+    return await llm.list_providers()

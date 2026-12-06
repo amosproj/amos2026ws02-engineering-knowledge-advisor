@@ -11,7 +11,7 @@ from services.llm.errors import (
     ProviderDisabledError,
     UnsupportedModelError,
 )
-from services.llm.models import ChatMessage, ChatRequest, ChatResponse, ModelInfo
+from services.llm.models import ChatMessage, ChatRequest, ChatResponse, ProviderInfo
 from services.llm.service import ConfiguredLLMService
 
 
@@ -87,11 +87,11 @@ async def test_default_provider_and_model_are_resolved() -> None:
         assert response.model == "configured-model"
         assert response.content == "Hello"
         assert response.request_id == "request-123"
-        assert service.list_providers()[0].default_model == "configured-model"
-        assert service.list_providers()[0].is_default
-        models: list[ModelInfo] = await service.list_models()
-        assert [model for model in models if model.provider == "openai"] == [
-            ModelInfo(
+        providers: list[ProviderInfo] = await service.list_providers()
+        assert [
+            provider for provider in providers if provider.provider == "openai"
+        ] == [
+            ProviderInfo(
                 provider="openai",
                 default_model="configured-model",
                 is_default_provider=True,
@@ -103,7 +103,7 @@ async def test_default_provider_and_model_are_resolved() -> None:
 
 
 @pytest.mark.anyio
-async def test_models_use_only_configured_models_without_provider_requests() -> None:
+async def test_providers_use_only_configured_models_without_provider_requests() -> None:
     requests: list[httpx2.Request] = []
 
     def respond(request: httpx2.Request) -> httpx2.Response:
@@ -123,9 +123,11 @@ async def test_models_use_only_configured_models_without_provider_requests() -> 
         client,
     )
     try:
-        models: list[ModelInfo] = await service.list_models()
-        assert [model for model in models if model.provider == "openai"] == [
-            ModelInfo(
+        providers: list[ProviderInfo] = await service.list_providers()
+        assert [
+            provider for provider in providers if provider.provider == "openai"
+        ] == [
+            ProviderInfo(
                 provider="openai",
                 default_model="model-a",
                 is_default_provider=False,
@@ -133,11 +135,35 @@ async def test_models_use_only_configured_models_without_provider_requests() -> 
             )
         ]
         assert requests == []
-        providers = service.list_providers()
-        assert providers[0].is_default is False
-        assert "must-not-be-returned" not in repr(service.list_providers())
+        assert "must-not-be-returned" not in repr(providers)
     finally:
         await client.aclose()
+
+
+@pytest.mark.anyio
+async def test_enabled_provider_is_listed_without_configured_models() -> None:
+    service = ConfiguredLLMService(
+        build_settings(
+            openai=LLMProviderSettings(
+                enabled=True,
+                api_key=SecretStr("test-key"),
+            )
+        )
+    )
+    try:
+        providers: list[ProviderInfo] = await service.list_providers()
+        assert [
+            provider for provider in providers if provider.provider == "openai"
+        ] == [
+            ProviderInfo(
+                provider="openai",
+                default_model=None,
+                is_default_provider=False,
+                enabled_models=[],
+            )
+        ]
+    finally:
+        await service.close()
 
 
 @pytest.mark.anyio

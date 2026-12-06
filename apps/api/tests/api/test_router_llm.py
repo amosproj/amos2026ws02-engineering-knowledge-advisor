@@ -12,7 +12,6 @@ from services.llm.models import (
     ChatRequest,
     ChatResponse,
     ChatStreamChunk,
-    ModelInfo,
     ProviderInfo,
 )
 
@@ -36,20 +35,15 @@ class FakeLLMService:
         del request
         return self._stream()
 
-    def list_providers(self) -> list[ProviderInfo]:
+    async def list_providers(self) -> list[ProviderInfo]:
         return [
-            ProviderInfo(name="openai", default_model="test-model", is_default=True)
-        ]
-
-    async def list_models(self) -> list[ModelInfo]:
-        return [
-            ModelInfo(
+            ProviderInfo(
                 provider="openai",
                 default_model="test-model",
                 is_default_provider=True,
                 enabled_models=["test-model"],
             ),
-            ModelInfo(
+            ProviderInfo(
                 provider="google",
                 default_model=None,
                 is_default_provider=False,
@@ -91,13 +85,9 @@ def test_chat_endpoint_returns_normalized_response() -> None:
     }
 
 
-def test_model_endpoint_always_lists_all_configured_providers() -> None:
+def test_providers_endpoint_lists_models_and_default_provider() -> None:
     with build_client() as client:
         providers: Response = client.get("/api/v1/llm/providers")
-        models: Response = client.get("/api/v1/llm/models")
-    assert providers.json() == [
-        {"name": "openai", "default_model": "test-model", "is_default": True}
-    ]
     expected_models = [
         {
             "provider": "openai",
@@ -112,10 +102,16 @@ def test_model_endpoint_always_lists_all_configured_providers() -> None:
             "enabled_models": ["gemini-test"],
         },
     ]
-    assert models.json() == expected_models
-    assert (
-        "parameters" not in build_app().openapi()["paths"]["/api/v1/llm/models"]["get"]
-    )
+    assert providers.json() == expected_models
+    openapi = build_app().openapi()
+    assert "parameters" not in openapi["paths"]["/api/v1/llm/providers"]["get"]
+    provider_properties = openapi["components"]["schemas"]["ProviderInfo"]["properties"]
+    assert set(provider_properties) == {
+        "provider",
+        "default_model",
+        "is_default_provider",
+        "enabled_models",
+    }
 
 
 def test_stream_endpoint_uses_sse_and_normalized_chunks() -> None:

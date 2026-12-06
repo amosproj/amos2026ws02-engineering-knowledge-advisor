@@ -1380,7 +1380,7 @@
       "get": {
         "tags": ["llm"],
         "summary": "Providers",
-        "description": "Lists enabled providers, their default models, and the global default provider.",
+        "description": "Lists enabled providers with their default model, enabled models, and default-provider status.",
         "operationId": "providers_api_v1_llm_providers_get",
         "responses": {
           "200": {
@@ -1393,30 +1393,6 @@
                   },
                   "type": "array",
                   "title": "Response Providers Api V1 Llm Providers Get"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/llm/models": {
-      "get": {
-        "tags": ["llm"],
-        "summary": "Models",
-        "description": "Lists enabled models for each provider and their default model and the global default provider flag.",
-        "operationId": "models_api_v1_llm_models_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ModelInfo"
-                  },
-                  "type": "array",
-                  "title": "Response Models Api V1 Llm Models Get"
                 }
               }
             }
@@ -1716,44 +1692,6 @@
         ],
         "description": "Any JSON value."
       },
-      "ModelInfo": {
-        "properties": {
-          "provider": {
-            "type": "string",
-            "title": "Provider"
-          },
-          "default_model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Default Model"
-          },
-          "is_default_provider": {
-            "type": "boolean",
-            "title": "Is Default Provider"
-          },
-          "enabled_models": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Enabled Models"
-          }
-        },
-        "type": "object",
-        "required": [
-          "provider",
-          "default_model",
-          "is_default_provider",
-          "enabled_models"
-        ],
-        "title": "ModelInfo"
-      },
       "OntologyClass": {
         "properties": {
           "displayName": {
@@ -1995,9 +1933,9 @@
       },
       "ProviderInfo": {
         "properties": {
-          "name": {
+          "provider": {
             "type": "string",
-            "title": "Name"
+            "title": "Provider"
           },
           "default_model": {
             "anyOf": [
@@ -2010,13 +1948,25 @@
             ],
             "title": "Default Model"
           },
-          "is_default": {
+          "is_default_provider": {
             "type": "boolean",
-            "title": "Is Default"
+            "title": "Is Default Provider"
+          },
+          "enabled_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Enabled Models"
           }
         },
         "type": "object",
-        "required": ["name", "default_model", "is_default"],
+        "required": [
+          "provider",
+          "default_model",
+          "is_default_provider",
+          "enabled_models"
+        ],
         "title": "ProviderInfo"
       },
       "RecordAncestors": {

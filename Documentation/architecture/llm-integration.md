@@ -109,13 +109,11 @@ All routes are under `/api/v1`:
 | --------------------------------- | -------------------------------------------------------------- |
 | `POST /llm/chat`                  | Generate a normalized chat completion                          |
 | `POST /llm/chat/stream`           | Stream normalized chunks as SSE                                |
-| `GET /llm/providers`              | Return enabled providers, default model, and `is_default` flag |
-| `GET /llm/models`                 | Return enabled models, each provider's default model, and the global default provider |
+| `GET /llm/providers`              | Return enabled providers, their default and enabled models, and default-provider status |
 
-This endpoint only returns models configured through `DEFAULT_MODEL` and
-`MODELS`; it does not query provider catalogs.
-Each provider entry includes `default_model` and `is_default_provider`, so
-clients can get this information without separately requesting `/llm/providers`.
+The endpoint only returns models configured through `DEFAULT_MODEL` and
+`MODELS`; it does not query provider catalogs. Each provider entry includes
+`default_model` and `is_default_provider`.
 
 ```json
 [

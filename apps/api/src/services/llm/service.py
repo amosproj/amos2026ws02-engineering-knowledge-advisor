@@ -14,7 +14,6 @@ from services.llm.models import (
     ChatRequest,
     ChatResponse,
     ChatStreamChunk,
-    ModelInfo,
     ProviderInfo,
 )
 from services.llm.providers import (
@@ -60,20 +59,9 @@ class ConfiguredLLMService(LLMServiceProtocol):
         if self._owns_client:
             await self._client.aclose()
 
-    def list_providers(self) -> list[ProviderInfo]:
+    async def list_providers(self) -> list[ProviderInfo]:
         configs: dict[str, LLMProviderSettings] = self._settings.llm_provider_settings()
-        return [
-            ProviderInfo(
-                name=name,
-                default_model=configs[name].default_model,
-                is_default=name == self._settings.llm_default_provider,
-            )
-            for name in self._providers
-        ]
-
-    async def list_models(self) -> list[ModelInfo]:
-        configs: dict[str, LLMProviderSettings] = self._settings.llm_provider_settings()
-        providers: list[ModelInfo] = []
+        providers: list[ProviderInfo] = []
         for name, config in configs.items():
             if name not in self._providers:
                 continue
@@ -84,17 +72,14 @@ class ConfiguredLLMService(LLMServiceProtocol):
                     if model is not None
                 )
             )
-            if enabled_models:
-                providers.append(
-                    ModelInfo(
-                        provider=name,
-                        default_model=config.default_model,
-                        is_default_provider=(
-                            name == self._settings.llm_default_provider
-                        ),
-                        enabled_models=enabled_models,
-                    )
+            providers.append(
+                ProviderInfo(
+                    provider=name,
+                    default_model=config.default_model,
+                    is_default_provider=(name == self._settings.llm_default_provider),
+                    enabled_models=enabled_models,
                 )
+            )
         return providers
 
     async def complete(self, request: ChatRequest) -> ChatResponse:
