@@ -164,16 +164,20 @@ See [LLM integration](../../Documentation/architecture/llm-integration.md) for c
 
 ## Seed knowledge
 
-`scripts/import_seed_data.py` imports knowledge items onto a machine that was already uploaded through the app. The file is JSON Lines: one item per line. A seed file in `eka-seed-knowledge/v1` JSON becomes one with `jq -c '.items[]' seed.json > seed.jsonl`.
+`scripts/import_seed_data.py` imports knowledge items onto a machine: one that was already uploaded through the app, or a new one it creates from a STEP file. The file is JSON Lines: one item per line. A seed file in `eka-seed-knowledge/v1` JSON becomes one with `jq -c '.items[]' seed.json > seed.jsonl`.
+
+Keep the seed and STEP files in `private/` at the repository root: they are company-private, and git ignores everything in that folder.
 
 From repository root, with the app running in Docker Compose:
 
 ```sh
-uv run --project apps/api python scripts/import_seed_data.py path/to/seed.jsonl --machine <identifier or name> --dry-run
-uv run --project apps/api python scripts/import_seed_data.py path/to/seed.jsonl --machine <identifier or name>
+# new machine: upload the STEP file, wait until it is processed, then import
+uv run --project apps/api python scripts/import_seed_data.py private/seed.jsonl --step-file private/machine.stp
+# existing machine
+uv run --project apps/api python scripts/import_seed_data.py private/seed.jsonl --machine <identifier or name>
 ```
 
-`--machine` is the identifier or name of the uploaded machine. `--dry-run` prints what would be imported and posts nothing. `--api-url` sets the API (default `http://localhost:8080/api`, the Docker Compose setup; use `http://localhost:8000` for `uvicorn` run directly).
+`--step-file` names the machine after the file, or `--machine` if given. If a machine of that name exists, it is used and the file is not uploaded again; otherwise, or with `--force-create`, the script creates the machine, uploads the STEP file and waits until its assembly tree is processed (at most 15 minutes), as the app does. Without `--step-file`, `--machine` is the identifier or name of an uploaded machine. `--dry-run` prints what would be imported and posts no knowledge items. With `--step-file` it still uploads a machine that does not exist yet, so the items are checked against its assembly groups. `--api-url` sets the API (default `http://localhost:8080/api`, the Docker Compose setup; use `http://localhost:8000` for `uvicorn` run directly).
 
 How an item maps onto a record (`POST /records`, one `KnowledgeItem` per line):
 
@@ -186,7 +190,7 @@ How an item maps onto a record (`POST /records`, one `KnowledgeItem` per line):
 | (from the two above)      | Also `appliesToInstance`: every instance placing those groups (`…:1`, `…:2`), plus the machine's root instance if `appliesToMachine` is true. The machine page lists knowledge by instance, so this is what makes the items show there. |
 | any other field (`author`, `source`, `id`, …) | Not stored: records have no field for them yet. `id` is only used in the script's output. |
 
-Database IDs are never taken from the file; they are read from the API by name. Without `--machine`, or if no machine or several machines match, the script lists the uploaded machines and stops before importing. An item whose statement is already on the machine is skipped, so it can run again safely. An item that cannot be imported is printed and the next one is tried. Exit code 0 means no item failed, 1 means some failed, 2 means nothing was imported.
+Database IDs are never taken from the file; they are read from the API by name. Without `--step-file` and `--machine`, or if no machine or several machines match, the script lists the uploaded machines and stops before importing. An item whose statement is already on the machine is skipped, so it can run again safely. An item that cannot be imported is printed and the next one is tried. Exit code 0 means no item failed, 1 means some failed, 2 means nothing was imported (including a failed STEP upload or processing).
 
 ## Sample data for API tests
 

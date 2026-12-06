@@ -1,25 +1,38 @@
-"""Import knowledge items (JSON Lines) onto a machine that was already uploaded through the app.
+"""Import knowledge items (JSON Lines) onto a machine: an uploaded one, or a new one from a STEP file.
 
-Each line is one item: ``appliesTo`` lists assembly groups by CAD definition name,
-``appliesToMachine: true`` links the machine itself. Database ids are read from the API, never
-from the file. An item that cannot be imported is printed and the next one is tried.
+
 See ``apps/api/README.md``, section "Seed knowledge".
 
 Usage:
     uv run --project apps/api python scripts/import_seed_data.py records.jsonl --machine <identifier or name> [--dry-run]
+    uv run --project apps/api python scripts/import_seed_data.py records.jsonl --step-file machine.stp [--machine <name>] [--force-create] [--dry-run]
 """
 
 import argparse
 import json
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 DEFAULT_API_URL: str = "http://localhost:8080/api"  # Docker Compose, via the web proxy
 RECORDS_PATH: str = "/v1/records"
 TIMEOUT_SECONDS: int = 30
+# STEP upload, as the app does it: same format and the same processing time limit
+CAD_FILE_CLASS: str = "CadFile"
+CAD_FILE_FORMAT: str = "STEP"
+PART_OF_LINK: str = "partOf"
+UPLOAD_STATUS_INCLUDE: str = "status,upload"
+UPLOAD_FILE_FIELD: str = "file"
+READY: str = "ready"
+FAILED: str = "failed"
+POLL_SECONDS: int = 2
+MAX_PROCESSING_SECONDS: int = 15 * 60
+COMPLETE_ATTEMPTS: int = 3
 
 ID_KEY: str = "@id"
 TYPE_KEY: str = "@type"
@@ -56,6 +69,10 @@ class SeedError(Exception):
     """An item, or the machine, cannot be used."""
 
 
+class MachineNotFound(SeedError):
+    """No machine has the identifier or name."""
+
+
 class Api:
     def __init__(self, base_url: str) -> None:
         self.base_url: str = base_url.rstrip("/")
@@ -67,11 +84,113 @@ class Api:
             raise SeedError(f"GET {RECORDS_PATH} returned no list")
         return [r for r in found if isinstance(r, dict)]
 
-    def post(self, record: Record) -> Record:
-        written: JsonValue = self._send("POST", RECORDS_PATH, record)
+    def post(self, record: Record, path: str = RECORDS_PATH) -> Record:
+        written: JsonValue = self._send("POST", path, record)
         if not isinstance(written, dict):
             raise SeedError(f"unexpected response {written!r}")
         return written
+
+    def get(self, path: str) -> Record:
+        found: JsonValue = self._send("GET", path)
+        if not isinstance(found, dict):
+            raise SeedError(f"unexpected response {found!r}")
+        return found
+
+    def upload_step(self, step_file: Path, machine_name: str) -> str:
+        """Creates the machine and its CAD file, uploads the STEP file and waits until it is processed.
+
+        Returns:
+            id of the new machine.
+        """
+        machine_id: str = _written_id(
+            self.post({TYPE_KEY: MACHINE_CLASS, NAME_KEY: machine_name})
+        )
+        modified: datetime = datetime.fromtimestamp(step_file.stat().st_mtime, UTC)
+        cad_file: Record = {
+            TYPE_KEY: CAD_FILE_CLASS,
+            NAME_KEY: step_file.name,
+            "format": CAD_FILE_FORMAT,
+            "timestamp": modified.isoformat(),
+            PART_OF_LINK: machine_id,
+        }
+        cad_file_id: str = _written_id(self.post(cad_file))
+        content: bytes = step_file.read_bytes()
+        form: Record = self.post(
+            {"size": len(content)}, f"{RECORDS_PATH}/{cad_file_id}/upload-form"
+        )
+        url: JsonValue = form.get("url")
+        fields: JsonValue = form.get("fields")
+        if not isinstance(url, str) or not isinstance(fields, dict):
+            raise SeedError(f"unexpected upload form {form!r}")
+        print(f"uploading {step_file.name} ({len(content)} bytes)")
+        self._upload_to_storage(
+            urllib.parse.urljoin(self.base_url + "/", url),
+            {key: str(value) for key, value in fields.items()},
+            step_file.name,
+            content,
+        )
+        status: str = self._complete(cad_file_id)
+        print(f"processing {step_file.name}, this can take a few minutes")
+        deadline: float = time.monotonic() + MAX_PROCESSING_SECONDS
+        view: Record = {}
+        while status not in (READY, FAILED):
+            if time.monotonic() > deadline:
+                raise SeedError(
+                    f"{step_file.name} is still processing after {MAX_PROCESSING_SECONDS} s"
+                )
+            time.sleep(POLL_SECONDS)
+            view = self.get(
+                f"{RECORDS_PATH}/{cad_file_id}?include={UPLOAD_STATUS_INCLUDE}"
+            )
+            upload: JsonValue = view.get("upload")
+            status = str(upload.get("status")) if isinstance(upload, dict) else FAILED
+        if status == FAILED:
+            raise SeedError(
+                f"processing {step_file.name} failed: {view.get('upload')!r}"
+            )
+        print(f"created machine {machine_name} from {step_file.name}")
+        return machine_id
+
+    def _complete(self, cad_file_id: str) -> str:
+        """Confirms the upload, retried while the worker holds the file. Returns the upload status."""
+        path: str = f"{RECORDS_PATH}/{cad_file_id}/complete"
+        for attempt in range(1, COMPLETE_ATTEMPTS + 1):
+            try:
+                return str(self.post({}, path).get("status"))
+            except SeedError:
+                if attempt == COMPLETE_ATTEMPTS:
+                    raise
+                time.sleep(attempt)
+        raise AssertionError("unreachable")
+
+    def _upload_to_storage(
+        self, url: str, fields: dict[str, str], file_name: str, content: bytes
+    ) -> None:
+        """Posts the file to the presigned storage form, as multipart/form-data."""
+        boundary: str = uuid.uuid4().hex
+        parts: list[bytes] = [
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode()
+            for key, value in fields.items()
+        ]
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{UPLOAD_FILE_FIELD}"; '
+            f'filename="{file_name}"\r\nContent-Type: application/octet-stream\r\n\r\n'.encode()
+            + content
+            + f"\r\n--{boundary}--\r\n".encode()
+        )
+        request = urllib.request.Request(
+            url,
+            data=b"".join(parts),
+            method="POST",
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS):
+                pass
+        except urllib.error.HTTPError as error:
+            raise SeedError(
+                f"storage refused the upload: {error.code} {error.read().decode()}"
+            ) from error
 
     def _send(self, method: str, path: str, body: Record | None = None) -> JsonValue:
         data: bytes | None = None if body is None else json.dumps(body).encode()
@@ -91,8 +210,8 @@ class Api:
 class Machine:
     """Ids of the machine, its assembly groups (by CAD definition name) and their instances."""
 
-    def __init__(self, api: Api, wanted: str | None) -> None:
-        self.id: str = _find_machine(api, wanted)
+    def __init__(self, api: Api, machine_id: str) -> None:
+        self.id: str = machine_id
         groups: list[Record] = api.records(cls=GROUP_CLASS, parentId=self.id)
         self.group_ids: dict[str, str] = {
             str(g[IDENTIFIER_KEY]): str(g[ID_KEY])
@@ -152,29 +271,51 @@ class Machine:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Import knowledge items onto an uploaded machine."
+        description="Import knowledge items onto an uploaded machine, or a new one from a STEP file."
     )
     parser.add_argument(
         "records", type=Path, help="knowledge items, one JSON object per line"
     )
     parser.add_argument(
         "--machine",
-        help="identifier or name of the uploaded machine; without it, the machines are listed",
+        help="identifier or name of the uploaded machine; without it, the machines are listed. "
+        "With --step-file: name of the new machine (default: the file name)",
+    )
+    parser.add_argument(
+        "--step-file",
+        type=Path,
+        help="STEP file of the machine: uploaded and processed before the import, "
+        "unless a machine of that name exists",
+    )
+    parser.add_argument(
+        "--force-create",
+        action="store_true",
+        help="with --step-file: upload a new machine even if one of that name exists",
     )
     parser.add_argument("--api-url", default=DEFAULT_API_URL, help="API base URL")
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="print what would be imported, post nothing",
+        help="print what would be imported, post no knowledge items (--step-file still uploads the machine)",
     )
     args: argparse.Namespace = parser.parse_args(argv)
 
     api = Api(args.api_url)
+    step_file: Path | None = args.step_file
+    machine_name: str = args.machine or (step_file.name if step_file else "")
     try:
         lines: list[str] = args.records.read_text(encoding="utf-8").splitlines()
-        machine = Machine(api, args.machine)
+        if step_file is not None and not step_file.is_file():
+            raise SeedError(f"no STEP file at {step_file}")
+        # also in a dry run: the items are checked against the new machine's assembly groups
+        machine_id: str = (
+            _machine_for_step(api, step_file, machine_name, args.force_create)
+            if step_file is not None
+            else _find_machine(api, args.machine)
+        )
+        machine = Machine(api, machine_id)
         existing: set[str] = machine.statements(api)
-    except (OSError, urllib.error.URLError, SeedError) as error:
+    except (OSError, SeedError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
 
@@ -192,7 +333,7 @@ def main(argv: list[str] | None = None) -> int:
             statement: str = _statement(item)
             targets: list[str] = _ids(item.get(GROUP_LINK))
             if item.get(MACHINE_LINK) is True:
-                targets.append(f"machine {args.machine}")
+                targets.append(f"machine {machine_name}")
             if statement in existing:
                 print(
                     f"skipped {label} -> {', '.join(targets)}: already on the machine: {statement}"
@@ -207,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{verb} {label} -> {', '.join(targets)}: {statement}")
             existing.add(statement)
             counts[verb] += 1
-        except (json.JSONDecodeError, urllib.error.URLError, SeedError) as error:
+        except (json.JSONDecodeError, OSError, SeedError) as error:
             print(f"failed {label}: {error}", file=sys.stderr)
             counts["failed"] += 1
 
@@ -230,9 +371,31 @@ def _find_machine(api: Api, wanted: str | None) -> str:
             )
         if found:
             return str(found[0][ID_KEY])
-    raise SeedError(
+    raise MachineNotFound(
         f"no machine has the identifier or name {wanted}; upload it first. Machines:\n{names}"
     )
+
+
+def _machine_for_step(api: Api, step_file: Path, name: str, force_create: bool) -> str:
+    """Id of the machine named ``name``; uploaded from ``step_file`` if there is none, or always with ``force_create``."""
+    if not force_create:
+        try:
+            machine_id: str = _find_machine(api, name)
+        except MachineNotFound:
+            pass
+        else:
+            print(
+                f"machine {name} exists, {step_file.name} is not uploaded again (--force-create uploads a new one)"
+            )
+            return machine_id
+    return api.upload_step(step_file, name)
+
+
+def _written_id(written: Record) -> str:
+    written_id: JsonValue = written.get(ITEM_ID_KEY)
+    if not isinstance(written_id, str):
+        raise SeedError(f"unexpected response {written!r}")
+    return written_id
 
 
 def _ids(value: JsonValue) -> list[str]:
