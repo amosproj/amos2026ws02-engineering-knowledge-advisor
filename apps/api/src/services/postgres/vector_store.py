@@ -39,6 +39,9 @@ MIN_EF_SEARCH: int = 40
 MAX_EF_SEARCH: int = 1000
 EF_SEARCH_SETTING: str = "hnsw.ef_search"
 SIMILARITY_LABEL: str = "similarity"
+# Advisory lock key: prune takes it exclusively, indexing writes must take it shared
+# (``pg_advisory_xact_lock_shared``) in their transaction, so prune never deletes a vector a pending write references.
+VECTOR_LOCK_ID: int = 0x6F67_7261_675F_7663  # "ograg_vc"
 # Hypernode column that references each kind of vector. A new ``VectorKind`` raises ``KeyError`` in prune.
 HYPERNODE_VECTOR_COLUMNS: dict[VectorKind, InstrumentedAttribute[UUID | None]] = {
     VectorKind.KEY: HypernodeModel.key_vid,
@@ -76,8 +79,13 @@ class PgVectorStore(VectorStore):
             )
         if not ids:
             return
+        # Insert in id order, so concurrent upserts lock rows in the same order and can't deadlock.
+        # Stable sort: of duplicate ids the first vector is inserted, the rest conflict.
+        order: list[int] = sorted(range(len(ids)), key=ids.__getitem__)
+        sorted_ids: list[UUID] = [ids[i] for i in order]
+        sorted_vectors: np.ndarray = vectors[order]
         async with get_transaction(self.sessions, tx) as session:
-            for start in range(0, len(ids), VECTOR_BATCH_SIZE):
+            for start in range(0, len(sorted_ids), VECTOR_BATCH_SIZE):
                 rows: list[dict[str, object]] = [
                     {
                         VectorColumn.KIND: kind.value,
@@ -86,8 +94,8 @@ class PgVectorStore(VectorStore):
                         VectorColumn.EMBEDDING: row.tolist(),
                     }
                     for vid, row in zip(
-                        ids[start : start + VECTOR_BATCH_SIZE],
-                        vectors[start : start + VECTOR_BATCH_SIZE],
+                        sorted_ids[start : start + VECTOR_BATCH_SIZE],
+                        sorted_vectors[start : start + VECTOR_BATCH_SIZE],
                         strict=True,
                     )
                 ]
@@ -138,9 +146,11 @@ class PgVectorStore(VectorStore):
     async def delete_vectors(self, kind: VectorKind, ids: list[UUID]) -> None:
         if not ids:
             return
+        # Delete in id order, so concurrent deletes lock rows in the same order and can't deadlock.
+        sorted_ids: list[UUID] = sorted(set(ids))
         async with get_transaction(self.sessions, None) as session:
-            for start in range(0, len(ids), BATCH_SIZE):
-                batch: list[UUID] = ids[start : start + BATCH_SIZE]
+            for start in range(0, len(sorted_ids), BATCH_SIZE):
+                batch: list[UUID] = sorted_ids[start : start + BATCH_SIZE]
                 await session.execute(
                     delete(VectorModel).where(
                         _kind_is(kind),
@@ -152,10 +162,12 @@ class PgVectorStore(VectorStore):
     async def prune_vectors(self, tx: Tx | None = None) -> int:
         """Deletes vectors no hypernode references and returns the delete count.
 
-        Must not run concurrently with indexing writes, see ``VectorStore.prune_vectors``.
+        Takes ``VECTOR_LOCK_ID`` exclusively until the transaction ends, so it waits for indexing writes holding it
+        shared, and they wait for it.
         """
         removed: int = 0
         async with get_transaction(self.sessions, tx) as session:
+            await session.execute(select(func.pg_advisory_xact_lock(VECTOR_LOCK_ID)))
             for kind in VectorKind:
                 column: InstrumentedAttribute[UUID | None] = HYPERNODE_VECTOR_COLUMNS[
                     kind
