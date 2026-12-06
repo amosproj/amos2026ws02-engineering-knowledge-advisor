@@ -21,6 +21,7 @@ import {
     FieldGroup,
     toast,
     useAppForm,
+    useSettings,
 } from '@components'
 import { SubscribeForm } from '@components/forms/subscribe-form'
 
@@ -33,6 +34,7 @@ import {
     toKnowledgeBody,
     toKnowledgeChanges,
     toKnowledgeForm,
+    type Editor,
     type KnowledgeForm as KnowledgeFormValues,
     type Topic,
 } from '../models/knowledge-model'
@@ -75,6 +77,7 @@ type KnowledgeFormProps = {
 
 export function KnowledgeForm({ instanceId, machineId, item, topics, onDone }: KnowledgeFormProps) {
     const queryClient = useQueryClient()
+    const { settings } = useSettings()
     const itemId = item?.record['@id']
     const [draft] = useState(() => {
         const stored = readKnowledgeDraft(instanceId)
@@ -92,15 +95,15 @@ export function KnowledgeForm({ instanceId, machineId, item, topics, onDone }: K
     const refresh = () =>
         void queryClient.invalidateQueries({ queryKey: knowledgeItemsQueryKey(instanceId) })
 
-    const save = async (value: KnowledgeFormValues) => {
+    const save = async (value: KnowledgeFormValues, editor: Editor) => {
         if (item) {
             await updateKnowledgeItem({
                 params: { id: item.record['@id'] },
                 headers: { 'If-Match': `"${version}"` },
-                body: toKnowledgeChanges(value),
+                body: toKnowledgeChanges(value, editor),
             })
         } else {
-            await createKnowledgeItem({ body: toKnowledgeBody(value, instanceId) })
+            await createKnowledgeItem({ body: toKnowledgeBody(value, instanceId, editor) })
         }
     }
 
@@ -110,7 +113,10 @@ export function KnowledgeForm({ instanceId, machineId, item, topics, onDone }: K
         onSubmit: async ({ value }) => {
             setError(null)
             try {
-                await save(knowledgeFormSchema.parse(value))
+                await save(knowledgeFormSchema.parse(value), {
+                    name: settings.userName,
+                    email: settings.userEmail,
+                })
                 refresh()
                 toast.add({ type: 'success', title: item ? 'Knowledge saved' : 'Knowledge added' })
                 const stored = readKnowledgeDraft(instanceId)

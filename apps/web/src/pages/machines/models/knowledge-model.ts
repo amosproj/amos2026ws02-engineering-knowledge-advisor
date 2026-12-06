@@ -124,13 +124,24 @@ export function newKnowledgeForm(topic: Topic | undefined): KnowledgeForm {
     return topic ? { ...empty, name: topic.name, itemType: TOPIC_ITEM_TYPE } : empty
 }
 
-export function toKnowledgeBody(form: KnowledgeForm, instanceId: string): KnowledgeItemBody {
+export type Editor = {
+    name: string
+    email: string
+}
+
+export function toKnowledgeBody(
+    form: KnowledgeForm,
+    instanceId: string,
+    editor: Editor,
+): KnowledgeItemBody {
     const set = <K extends string, V>(key: K, value: V | '') =>
         (value ? { [key]: value } : {}) as Partial<Record<K, V>>
     return {
         '@type': 'KnowledgeItem',
         ...set('itemType', form.itemType),
         ...set('reference', form.reference),
+        ...set('editorName', editor.name),
+        ...set('editorEmail', editor.email),
         properties: {
             statement: form.statement,
             ...set('name', form.name),
@@ -141,10 +152,12 @@ export function toKnowledgeBody(form: KnowledgeForm, instanceId: string): Knowle
     }
 }
 
-export function toKnowledgeChanges(form: KnowledgeForm): KnowledgeItemChanges {
+export function toKnowledgeChanges(form: KnowledgeForm, editor: Editor): KnowledgeItemChanges {
     return {
         itemType: form.itemType || null,
         reference: form.reference || null,
+        editorName: editor.name || null,
+        editorEmail: editor.email || null,
         properties: {
             statement: form.statement,
             name: form.name || null,
