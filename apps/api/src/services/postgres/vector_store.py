@@ -39,8 +39,6 @@ MIN_EF_SEARCH: int = 40
 MAX_EF_SEARCH: int = 1000
 EF_SEARCH_SETTING: str = "hnsw.ef_search"
 SIMILARITY_LABEL: str = "similarity"
-# Advisory lock key: prune takes it exclusively, indexing writes must take it shared
-# (``pg_advisory_xact_lock_shared``) in their transaction, so prune never deletes a vector a pending write references.
 VECTOR_LOCK_ID: int = 0x6F67_7261_675F_7663  # "ograg_vc"
 # Hypernode column that references each kind of vector. A new ``VectorKind`` raises ``KeyError`` in prune.
 HYPERNODE_VECTOR_COLUMNS: dict[VectorKind, InstrumentedAttribute[UUID | None]] = {
