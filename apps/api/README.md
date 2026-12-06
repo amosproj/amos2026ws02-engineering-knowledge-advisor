@@ -169,8 +169,8 @@ See [LLM integration](../../Documentation/architecture/llm-integration.md) for c
 From repository root, with the app running in Docker Compose:
 
 ```sh
-uv run python scripts/import_seed_data.py path/to/seed.jsonl --machine <identifier or name> --dry-run
-uv run python scripts/import_seed_data.py path/to/seed.jsonl --machine <identifier or name>
+uv run --project apps/api python scripts/import_seed_data.py path/to/seed.jsonl --machine <identifier or name> --dry-run
+uv run --project apps/api python scripts/import_seed_data.py path/to/seed.jsonl --machine <identifier or name>
 ```
 
 `--machine` is the identifier or name of the uploaded machine. `--dry-run` prints what would be imported and posts nothing. `--api-url` sets the API (default `http://localhost:8080/api`, the Docker Compose setup; use `http://localhost:8000` for `uvicorn` run directly).

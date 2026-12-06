@@ -6,7 +6,7 @@ from the file. An item that cannot be imported is printed and the next one is tr
 See ``apps/api/README.md``, section "Seed knowledge".
 
 Usage:
-    uv run python scripts/import_seed_data.py records.jsonl --machine <identifier or name> [--dry-run]
+    uv run --project apps/api python scripts/import_seed_data.py records.jsonl --machine <identifier or name> [--dry-run]
 """
 
 import argparse
