@@ -9,7 +9,6 @@ if TYPE_CHECKING:
         ChatRequest,
         ChatResponse,
         ChatStreamChunk,
-        ModelInfo,
         ProviderInfo,
     )
 
@@ -33,11 +32,6 @@ class LLMService(Protocol):
         ...
 
     @abstractmethod
-    def list_providers(self) -> list[ProviderInfo]:
-        """Returns the enabled providers with their default models."""
-        ...
-
-    @abstractmethod
-    async def list_models(self, provider: str | None = None) -> list[ModelInfo]:
-        """Returns the provider's models, or the default model of each enabled provider when ``provider`` is None."""
+    async def list_providers(self) -> list[ProviderInfo]:
+        """Returns enabled providers with their configured models and default status."""
         ...

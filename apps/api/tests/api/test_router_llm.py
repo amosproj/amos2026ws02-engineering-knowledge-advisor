@@ -1,18 +1,18 @@
 from collections.abc import AsyncIterator
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
 from api.router_llm import llm_router
 from handler import exception_handler, service_exception_handler
-from services.llm.errors import ProviderRateLimitError
+from services.llm.errors import ProviderRateLimitError, UnsupportedModelError
 from services.llm.models import (
     ChatRequest,
     ChatResponse,
     ChatStreamChunk,
-    ModelInfo,
     ProviderInfo,
 )
 
@@ -21,6 +21,8 @@ class FakeLLMService:
     async def complete(self, request: ChatRequest) -> ChatResponse:
         if request.model == "rate-limited":
             raise ProviderRateLimitError()
+        if request.model == "unsupported-model":
+            raise UnsupportedModelError()
         return ChatResponse(
             provider=request.provider or "openai",
             model=request.model or "test-model",
@@ -33,14 +35,25 @@ class FakeLLMService:
         yield ChatStreamChunk(provider="openai", model="test-model", content="Hello")
 
     def stream(self, request: ChatRequest) -> AsyncIterator[ChatStreamChunk]:
-        del request
+        if request.model == "unsupported-model":
+            raise UnsupportedModelError()
         return self._stream()
 
-    def list_providers(self) -> list[ProviderInfo]:
-        return [ProviderInfo(name="openai", default_model="test-model")]
-
-    async def list_models(self, provider: str | None = None) -> list[ModelInfo]:
-        return [ModelInfo(provider=provider or "openai", model="test-model")]
+    async def list_providers(self) -> list[ProviderInfo]:
+        return [
+            ProviderInfo(
+                provider="openai",
+                default_model="test-model",
+                is_default_provider=True,
+                enabled_models=["test-model"],
+            ),
+            ProviderInfo(
+                provider="google",
+                default_model="gemini-test",
+                is_default_provider=False,
+                enabled_models=["gemini-test"],
+            ),
+        ]
 
 
 def build_app() -> FastAPI:
@@ -76,12 +89,42 @@ def test_chat_endpoint_returns_normalized_response() -> None:
     }
 
 
-def test_provider_and_model_endpoints_do_not_expose_secrets() -> None:
+@pytest.mark.parametrize("endpoint", ["/api/v1/llm/chat", "/api/v1/llm/chat/stream"])
+def test_unsupported_model_uses_problem_response_for_both_chat_endpoints(
+    endpoint: str,
+) -> None:
+    with build_client() as client:
+        response: Response = client.post(
+            endpoint,
+            json={
+                "provider": "openai",
+                "model": "unsupported-model",
+                "messages": [{"role": "user", "content": "Hi"}],
+            },
+        )
+    assert response.status_code == 400
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["errorCode"] == "unsupported_model"
+
+
+def test_providers_endpoint_lists_models_and_default_provider() -> None:
     with build_client() as client:
         providers: Response = client.get("/api/v1/llm/providers")
-        models: Response = client.get("/api/v1/llm/models?provider=openai")
-    assert providers.json() == [{"name": "openai", "default_model": "test-model"}]
-    assert models.json() == [{"provider": "openai", "model": "test-model"}]
+    expected_models = [
+        {
+            "provider": "openai",
+            "default_model": "test-model",
+            "is_default_provider": True,
+            "enabled_models": ["test-model"],
+        },
+        {
+            "provider": "google",
+            "default_model": "gemini-test",
+            "is_default_provider": False,
+            "enabled_models": ["gemini-test"],
+        },
+    ]
+    assert providers.json() == expected_models
 
 
 def test_stream_endpoint_uses_sse_and_normalized_chunks() -> None:
