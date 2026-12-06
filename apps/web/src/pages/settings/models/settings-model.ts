@@ -21,6 +21,8 @@ const settingsSchema = z.object({
     showViewCube: z.boolean().catch(true),
     focusOnSelect: z.boolean().catch(true),
     selectionStyle: z.enum(SELECTION_STYLES).catch('sketch'),
+    userName: z.string().catch(''),
+    userEmail: z.string().catch(''),
 })
 
 export type Settings = z.output<typeof settingsSchema>
@@ -39,9 +41,28 @@ export function parseStoredSettings(raw: string | null): Settings {
 
 export const SETTINGS_SECTIONS = [
     { id: 'general', label: 'General' },
+    { id: 'user', label: 'User' },
     { id: 'viewer', label: '3D Viewer' },
 ] as const
 
 export const settingsSearchSchema = z.object({
-    section: z.enum(['general', 'viewer']).optional().catch(undefined),
+    section: z.enum(['general', 'user', 'viewer']).optional().catch(undefined),
 })
+
+export const userIdentitySchema = z.object({
+    name: z
+        .string()
+        .trim()
+        .min(1, 'Enter your name.')
+        .max(100, 'The name must be 100 characters or fewer.'),
+    email: z
+        .string()
+        .trim()
+        .max(254, 'The email must be 254 characters or fewer.')
+        .refine(
+            (email) => email === '' || z.email().safeParse(email).success,
+            'Enter a valid email address.',
+        ),
+})
+
+export type UserIdentity = z.output<typeof userIdentitySchema>
