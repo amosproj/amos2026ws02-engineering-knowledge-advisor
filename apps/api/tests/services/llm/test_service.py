@@ -9,6 +9,7 @@ from services.llm.errors import (
     InvalidLLMRequestError,
     InvalidProviderError,
     ProviderDisabledError,
+    UnsupportedModelError,
 )
 from services.llm.models import ChatMessage, ChatRequest, ChatResponse, ModelInfo
 from services.llm.service import ConfiguredLLMService
@@ -156,13 +157,55 @@ async def test_unknown_provider_is_rejected() -> None:
 
 
 @pytest.mark.anyio
-async def test_disabled_provider_is_rejected() -> None:
+@pytest.mark.parametrize("operation", ["complete", "stream"])
+async def test_disabled_provider_is_rejected_for_chat_operations(
+    operation: str,
+) -> None:
     service = ConfiguredLLMService(build_settings())
     try:
         with pytest.raises(ProviderDisabledError):
-            service.stream(chat_request(provider="openai"))
+            request: ChatRequest = chat_request(provider="openai")
+            if operation == "complete":
+                await service.complete(request)
+            else:
+                service.stream(request)
     finally:
         await service.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("operation", ["complete", "stream"])
+async def test_model_not_enabled_for_provider_is_rejected(
+    operation: str,
+) -> None:
+    requests: list[httpx2.Request] = []
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(200)
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(respond))
+    service = ConfiguredLLMService(
+        build_settings(
+            openai=LLMProviderSettings(
+                enabled=True,
+                api_key=SecretStr("test-key"),
+                default_model="default-model",
+                models=["enabled-model"],
+            )
+        ),
+        client,
+    )
+    try:
+        with pytest.raises(UnsupportedModelError):
+            request: ChatRequest = chat_request(provider="openai", model="not-enabled")
+            if operation == "complete":
+                await service.complete(request)
+            else:
+                service.stream(request)
+        assert requests == []
+    finally:
+        await client.aclose()
 
 
 @pytest.mark.anyio
@@ -186,6 +229,7 @@ async def test_hetzner_provider_is_resolved_and_model_can_be_selected() -> None:
                 enabled=True,
                 api_key=SecretStr("test-token"),
                 default_model="Qwen/Qwen3.6-35B-A3B-FP8",
+                models=["Qwen/Qwen3.8-27B"],
             ),
         ),
         client,

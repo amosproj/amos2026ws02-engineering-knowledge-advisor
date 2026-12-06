@@ -8,6 +8,7 @@ from services.llm.errors import (
     InvalidLLMRequestError,
     InvalidProviderError,
     ProviderDisabledError,
+    UnsupportedModelError,
 )
 from services.llm.models import (
     ChatRequest,
@@ -123,13 +124,17 @@ class ConfiguredLLMService(LLMServiceProtocol):
         return provider
 
     def _resolve_model(self, requested: str | None, provider: str) -> str:
-        if requested is not None:
-            return requested
-        model: str | None = self._settings.llm_provider_settings()[
-            provider
-        ].default_model
+        config: LLMProviderSettings = self._settings.llm_provider_settings()[provider]
+        model: str | None = requested or config.default_model
         if model is None:
             raise InvalidLLMRequestError(
                 "A model must be selected or configured as the provider default."
             )
+        enabled_models: list[str] = [
+            configured_model
+            for configured_model in [config.default_model, *config.models]
+            if configured_model is not None
+        ]
+        if model not in enabled_models:
+            raise UnsupportedModelError()
         return model

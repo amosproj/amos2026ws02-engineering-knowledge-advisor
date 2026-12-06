@@ -46,9 +46,8 @@ request omits `model`. Standard provider base URLs are used if `BASE_URL` is
 omitted, except Azure OpenAI, which requires its resource URL. Ollama does not
 require an API key. `OPTIONS` accepts a JSON object of provider-specific options;
 Azure's `api_version` option defaults to `2024-10-21`.
-`MODELS` accepts a JSON array of additional model identifiers. The endpoint
-includes these alongside the default model and, for provider-specific queries,
-models reported by the provider. For example:
+`MODELS` accepts a JSON array of additional model identifiers. Chat requests may
+use only the provider's `DEFAULT_MODEL` or a model listed in `MODELS`. For example:
 
 ```dotenv
 API_LLM_HETZNER__DEFAULT_MODEL=Qwen/Qwen3.6-35B-A3B-FP8
@@ -121,7 +120,8 @@ Chat requests accept `system`, `user`, and `assistant` messages; optional
 and `response_format` (`text` or `json_object`). System messages must precede
 conversation history. The service limits requests to 100 messages, 32,000
 characters per message, 128,000 combined prompt characters, and 32,768 requested
-output tokens.
+output tokens. Only enabled providers and their configured enabled models are
+accepted. If omitted, `provider` and `model` use the configured defaults.
 
 ```sh
 curl http://localhost:8000/api/v1/llm/chat \
