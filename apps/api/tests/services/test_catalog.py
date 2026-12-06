@@ -243,6 +243,7 @@ def test_the_files_status_is_the_most_urgent_upload_status():
     assert get_files_status([UploadStatus.PROCESSING, UploadStatus.UPLOADING]) == (
         "uploading"
     )
+    assert get_files_status([UploadStatus.QUEUED, UploadStatus.FAILED]) == "queued"
 
 
 async def test_a_status_counts_only_the_file_records_pointing_straight_at_the_record():

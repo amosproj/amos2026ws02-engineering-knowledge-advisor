@@ -8,8 +8,9 @@ import { env } from '@utils/env'
 const idParams = z.object({ id: z.string() })
 const includeSearch = z.object({ include: z.string() })
 
-const uploadStatus = z.enum(['uploading', 'processing', 'ready', 'failed'])
+const uploadStatus = z.enum(['uploading', 'queued', 'processing', 'ready', 'failed'])
 const fileStatus = z.enum(['empty', ...uploadStatus.options])
+const queuePosition = z.number().int().positive().nullable().optional()
 
 export const upAxis = z.enum(['X', 'Y', 'Z', '-X', '-Y', '-Z'])
 
@@ -31,6 +32,7 @@ const machineViewSchema = z.object({
     record: machineSchema,
     version: z.string(),
     status: fileStatus,
+    queuePosition,
     children: z.array(childSchema),
 })
 
@@ -68,6 +70,7 @@ const groupSchema = z.looseObject({
 const uploadSchema = z.object({
     id: z.string(),
     status: uploadStatus,
+    queuePosition,
     errorCode: z.string().nullable(),
     sizeBytes: z.number(),
     createdAt: z.string(),

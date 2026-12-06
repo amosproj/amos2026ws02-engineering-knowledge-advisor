@@ -71,6 +71,11 @@ class FileUpload(CamelModel):
 
     id: str = Field(description="File record id.")
     status: UploadStatus = Field(description="Where the file is in its life cycle.")
+    queue_position: int | None = Field(
+        default=None,
+        exclude_if=lambda position: position is None,
+        description="1-based position among queued CAD uploads; omitted while not queued.",
+    )
     error_code: str | None = Field(description="Why the file failed, else null.")
     size_bytes: int = Field(description="Announced size, checked on complete.")
     created_at: datetime = Field(description="When the upload form was requested.")
@@ -99,7 +104,12 @@ class RecordView(CamelModel):
     version: str = Field(description=FIELD_DESCRIPTION_VERSION)
     status: FileStatus | None = Field(
         default=None,
-        description="Most urgent upload status of the record's files: uploading, processing, failed, ready.",
+        description="Most urgent upload status of the record's files: uploading, queued, processing, failed, ready.",
+    )
+    queue_position: int | None = Field(
+        default=None,
+        exclude_if=lambda position: position is None,
+        description="1-based position of the queued CAD upload represented by this status.",
     )
     upload: FileUpload | None = Field(
         default=None, description=FIELD_DESCRIPTION_UPLOAD
@@ -121,7 +131,12 @@ class RecordTree(CamelModel):
     version: str = Field(description=FIELD_DESCRIPTION_VERSION)
     status: FileStatus | None = Field(
         default=None,
-        description="Most urgent upload status of the record's files: uploading, processing, failed, ready.",
+        description="Most urgent upload status of the record's files: uploading, queued, processing, failed, ready.",
+    )
+    queue_position: int | None = Field(
+        default=None,
+        exclude_if=lambda position: position is None,
+        description="1-based position of the queued CAD upload represented by this status.",
     )
     upload: FileUpload | None = Field(
         default=None, description=FIELD_DESCRIPTION_UPLOAD
@@ -138,7 +153,12 @@ class RecordAncestors(CamelModel):
     version: str = Field(description=FIELD_DESCRIPTION_VERSION)
     status: FileStatus | None = Field(
         default=None,
-        description="Most urgent upload status of the record's files: uploading, processing, failed, ready.",
+        description="Most urgent upload status of the record's files: uploading, queued, processing, failed, ready.",
+    )
+    queue_position: int | None = Field(
+        default=None,
+        exclude_if=lambda position: position is None,
+        description="1-based position of the queued CAD upload represented by this status.",
     )
     upload: FileUpload | None = Field(
         default=None, description=FIELD_DESCRIPTION_UPLOAD

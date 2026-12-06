@@ -171,7 +171,10 @@ async def complete_upload(
             error_code=FILE_MISMATCH,
             instance=request.url.path,
         )
-    return to_file_upload(result)
+    positions: dict[str, int] = await catalog.uploads.get_queue_positions(
+        [result.file_id], session
+    )
+    return to_file_upload(result, positions.get(result.file_id))
 
 
 @v1_files_router.patch(
@@ -263,6 +266,7 @@ def _to_tree(node: TreeNode) -> RecordTree:
     )
     if node.has_status:
         tree.status = _get_file_status(node)
+        tree.queue_position = node.queue_position
     if node.file:
         tree.upload = _get_file_upload(node)
     return tree
@@ -276,6 +280,7 @@ def _to_ancestors(node: TreeNode) -> RecordAncestors:
     )
     if node.has_status:
         ancestors.status = _get_file_status(node)
+        ancestors.queue_position = node.queue_position
     if node.file:
         ancestors.upload = _get_file_upload(node)
     return ancestors
@@ -286,4 +291,8 @@ def _get_file_status(node: TreeNode) -> FileStatus:
 
 
 def _get_file_upload(node: TreeNode) -> FileUpload | None:
-    return None if node.upload is None else to_file_upload(node.upload)
+    return (
+        None
+        if node.upload is None
+        else to_file_upload(node.upload, node.queue_position)
+    )

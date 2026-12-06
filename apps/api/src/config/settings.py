@@ -100,6 +100,12 @@ class SearchSettings(BaseModel):
         return self
 
 
+class CadQueueSettings(BaseModel):
+    """Concurrency limit shared by every CAD worker using the same Postgres database."""
+
+    max_concurrent_jobs: int = Field(default=1, gt=0)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="API_",
@@ -121,6 +127,7 @@ class Settings(BaseSettings):
     embedding_model: str = DEFAULT_EMBEDDING_MODEL
 
     search: SearchSettings = Field(default_factory=SearchSettings)
+    cad_queue: CadQueueSettings = Field(default_factory=CadQueueSettings)
 
     s3_endpoint_url: str
     s3_bucket: str

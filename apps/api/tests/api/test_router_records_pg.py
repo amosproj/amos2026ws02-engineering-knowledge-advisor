@@ -282,18 +282,18 @@ def test_a_file_is_uploaded_with_a_form_and_completed(
     completed: Response = complete(client, file_id)
     assert completed.status_code == 202
     assert (completed.json()["status"], completed.json()["sizeBytes"]) == (
-        "processing",
+        "queued",
         SIZE,
     )
     # repeating it returns the current state
-    assert complete(client, file_id).json()["status"] == "processing"
+    assert complete(client, file_id).json()["status"] == "queued"
     assert_problem(ask_form(client, file_id), 409, "upload_exists")
 
     renamed: Response = client.patch(
         f"{RECORDS_URL}/{file_id}", json={"name": "tray-v2.step"}
     )
     assert renamed.status_code == 200
-    assert get_view(client, file_id)["status"] == "processing"
+    assert get_view(client, file_id)["status"] == "queued"
 
 
 def test_completing_a_mismatched_upload_fails_the_file_and_deletes_its_object(
@@ -418,7 +418,7 @@ def test_the_tree_and_the_ancestors_read_every_level_from_postgres(
         child["record"]["@id"]: child for child in machine["children"]
     }
     assert set(by_id) == {group_id, file_id}
-    assert by_id[file_id]["status"] == "processing"
+    assert by_id[file_id]["status"] == "queued"
     assert "status" not in by_id[group_id]
     [inner] = by_id[group_id]["children"]
     assert (inner["record"]["@id"], inner["children"]) == (inner_id, [])
