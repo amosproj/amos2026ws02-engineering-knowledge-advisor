@@ -88,6 +88,10 @@ class ConfiguredLLMService(LLMServiceProtocol):
                 providers.append(
                     ModelInfo(
                         provider=name,
+                        default_model=config.default_model,
+                        is_default_provider=(
+                            name == self._settings.llm_default_provider
+                        ),
                         enabled_models=enabled_models,
                     )
                 )

@@ -69,4 +69,6 @@ class ProviderInfo(BaseModel):
 
 class ModelInfo(BaseModel):
     provider: str
+    default_model: str | None
+    is_default_provider: bool
     enabled_models: list[str]

@@ -43,8 +43,18 @@ class FakeLLMService:
 
     async def list_models(self) -> list[ModelInfo]:
         return [
-            ModelInfo(provider="openai", enabled_models=["test-model"]),
-            ModelInfo(provider="google", enabled_models=["gemini-test"]),
+            ModelInfo(
+                provider="openai",
+                default_model="test-model",
+                is_default_provider=True,
+                enabled_models=["test-model"],
+            ),
+            ModelInfo(
+                provider="google",
+                default_model=None,
+                is_default_provider=False,
+                enabled_models=["gemini-test"],
+            ),
         ]
 
 
@@ -89,8 +99,18 @@ def test_model_endpoint_always_lists_all_configured_providers() -> None:
         {"name": "openai", "default_model": "test-model", "is_default": True}
     ]
     expected_models = [
-        {"provider": "openai", "enabled_models": ["test-model"]},
-        {"provider": "google", "enabled_models": ["gemini-test"]},
+        {
+            "provider": "openai",
+            "default_model": "test-model",
+            "is_default_provider": True,
+            "enabled_models": ["test-model"],
+        },
+        {
+            "provider": "google",
+            "default_model": None,
+            "is_default_provider": False,
+            "enabled_models": ["gemini-test"],
+        },
     ]
     assert models.json() == expected_models
     assert (

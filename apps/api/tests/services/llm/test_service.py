@@ -93,6 +93,8 @@ async def test_default_provider_and_model_are_resolved() -> None:
         assert [model for model in models if model.provider == "openai"] == [
             ModelInfo(
                 provider="openai",
+                default_model="configured-model",
+                is_default_provider=True,
                 enabled_models=["configured-model", "additional-model"],
             )
         ]
@@ -125,6 +127,8 @@ async def test_models_use_only_configured_models_without_provider_requests() -> 
         assert [model for model in models if model.provider == "openai"] == [
             ModelInfo(
                 provider="openai",
+                default_model="model-a",
+                is_default_provider=False,
                 enabled_models=["model-a", "model-b"],
             )
         ]

@@ -110,10 +110,23 @@ All routes are under `/api/v1`:
 | `POST /llm/chat`                  | Generate a normalized chat completion                          |
 | `POST /llm/chat/stream`           | Stream normalized chunks as SSE                                |
 | `GET /llm/providers`              | Return enabled providers, default model, and `is_default` flag |
-| `GET /llm/models`                 | Return configured models per enabled provider              |
+| `GET /llm/models`                 | Return enabled models, each provider's default model, and the global default provider |
 
 This endpoint only returns models configured through `DEFAULT_MODEL` and
 `MODELS`; it does not query provider catalogs.
+Each provider entry includes `default_model` and `is_default_provider`, so
+clients can get this information without separately requesting `/llm/providers`.
+
+```json
+[
+  {
+    "provider": "google",
+    "default_model": "gemini-3.6-flash",
+    "is_default_provider": true,
+    "enabled_models": ["gemini-3.6-flash", "gemini-3.8-flash"]
+  }
+]
+```
 
 Chat requests accept `system`, `user`, and `assistant` messages; optional
 `provider`, `model`, `temperature` (`0`–`2`), `max_tokens`, `top_p` (`0`–`1`),
