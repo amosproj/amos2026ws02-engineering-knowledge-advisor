@@ -1409,10 +1409,268 @@
           }
         }
       }
+    },
+    "/api/v1/answers": {
+      "post": {
+        "tags": [
+          "answers"
+        ],
+        "summary": "Answer Request",
+        "description": "Answers a request from stored knowledge and cites used facts. Refusal is also 200 OK.",
+        "operationId": "answer_request_api_v1_answers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response. Answer with cited facts, or refusal with examined facts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                },
+                "examples": {
+                  "answered": {
+                    "summary": "Grounded answer citing fact 2",
+                    "value": {
+                      "status": "answered",
+                      "answer": "The Input tray (AG-IT-003) of the Robot cell has one recorded lesson: anodised parts jam on sharp nest edges, so chamfer them by 0.5 mm [2].",
+                      "facts": [
+                        {
+                          "number": 1,
+                          "recordId": "AG-IT-003",
+                          "cls": "AssemblyGroup",
+                          "anchorId": "AG-IT-003",
+                          "text": "AG-IT-003: AssemblyGroup identifier: AG-IT-003; AssemblyGroup name: Input tray; AssemblyProperties sizeX: 0.8 | definedIn: Machine name: Robot cell",
+                          "cited": false
+                        },
+                        {
+                          "number": 2,
+                          "recordId": "KI-1",
+                          "cls": "KnowledgeItem",
+                          "anchorId": "AG-IT-003",
+                          "text": "AG-IT-003: KnowledgeItem itemType: lesson learned; KnowledgeProperties statement: Chamfer the nest edges, anodised parts jam on sharp edges.; KnowledgeProperties recommendation: 0.5 mm chamfer | appliesTo: AssemblyGroup name: Input tray | definedIn: Machine name: Robot cell",
+                          "cited": true
+                        }
+                      ],
+                      "indexComplete": true
+                    }
+                  },
+                  "nothingClose": {
+                    "summary": "Refused: nothing close enough",
+                    "value": {
+                      "status": "no_grounded_answer",
+                      "reason": "nothing_close",
+                      "facts": [
+                        {
+                          "number": 1,
+                          "recordId": "AG-IT-003",
+                          "cls": "AssemblyGroup",
+                          "anchorId": "AG-IT-003",
+                          "text": "AG-IT-003: AssemblyGroup identifier: AG-IT-003; AssemblyGroup name: Input tray; AssemblyProperties sizeX: 0.8 | definedIn: Machine name: Robot cell",
+                          "cited": false
+                        }
+                      ],
+                      "indexComplete": true
+                    }
+                  },
+                  "retrieved": {
+                    "summary": "Facts only: no LLM configured",
+                    "value": {
+                      "status": "retrieved",
+                      "reason": "llm_unavailable",
+                      "facts": [
+                        {
+                          "number": 1,
+                          "recordId": "AG-IT-003",
+                          "cls": "AssemblyGroup",
+                          "anchorId": "AG-IT-003",
+                          "text": "AG-IT-003: AssemblyGroup identifier: AG-IT-003; AssemblyGroup name: Input tray; AssemblyProperties sizeX: 0.8 | definedIn: Machine name: Robot cell",
+                          "cited": false
+                        },
+                        {
+                          "number": 2,
+                          "recordId": "KI-1",
+                          "cls": "KnowledgeItem",
+                          "anchorId": "AG-IT-003",
+                          "text": "AG-IT-003: KnowledgeItem itemType: lesson learned; KnowledgeProperties statement: Chamfer the nest edges, anodised parts jam on sharp edges.; KnowledgeProperties recommendation: 0.5 mm chamfer | appliesTo: AssemblyGroup name: Input tray | definedIn: Machine name: Robot cell",
+                          "cited": false
+                        }
+                      ],
+                      "indexComplete": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Search is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "Answer": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/AnswerStatus",
+            "description": "End status of a request. Handle unknowns like no_grounded_answer."
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer",
+            "description": "Answer with [n] fact citations. Null if request had no answer."
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoAnswerReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why answer is null. Otherwise null."
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/AnswerFact"
+            },
+            "type": "array",
+            "title": "Facts",
+            "description": "Found knowledge facts. Also when refused, numbered from 1."
+          },
+          "indexComplete": {
+            "type": "boolean",
+            "title": "Indexcomplete",
+            "description": "True when stored embeddings are up-to-date. False while (re-)embedding."
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "answer",
+          "reason",
+          "facts",
+          "indexComplete"
+        ],
+        "title": "Answer",
+        "description": "Response of ``POST /answers``."
+      },
+      "AnswerFact": {
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Number",
+            "description": "Fact number, cited as [n] in the answer."
+          },
+          "recordId": {
+            "type": "string",
+            "title": "Recordid",
+            "description": "Record the fact comes from."
+          },
+          "cls": {
+            "type": "string",
+            "title": "Cls",
+            "description": "Class of the record."
+          },
+          "anchorId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchorid",
+            "description": "Anchor the fact is about, null if none."
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "Fact text as the LLM got it."
+          },
+          "cited": {
+            "type": "boolean",
+            "title": "Cited",
+            "description": "Whether the answer cites the fact."
+          }
+        },
+        "type": "object",
+        "required": [
+          "number",
+          "recordId",
+          "cls",
+          "anchorId",
+          "text",
+          "cited"
+        ],
+        "title": "AnswerFact",
+        "description": "Numbered fact the LLM got."
+      },
+      "AnswerRequest": {
+        "properties": {
+          "request": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Request",
+            "description": "Request in natural language, German or English."
+          }
+        },
+        "type": "object",
+        "required": [
+          "request"
+        ],
+        "title": "AnswerRequest",
+        "description": "Body of ``POST /answers``."
+      },
+      "AnswerStatus": {
+        "type": "string",
+        "enum": [
+          "answered",
+          "no_grounded_answer",
+          "retrieved"
+        ],
+        "title": "AnswerStatus",
+        "description": "End status of a request."
+      },
       "ChatMessage": {
         "properties": {
           "role": {
@@ -1691,6 +1949,17 @@
           }
         ],
         "description": "Any JSON value."
+      },
+      "NoAnswerReason": {
+        "type": "string",
+        "enum": [
+          "nothing_close",
+          "not_grounded",
+          "llm_unavailable",
+          "llm_failed"
+        ],
+        "title": "NoAnswerReason",
+        "description": "Reason for why request led to no answer."
       },
       "OntologyClass": {
         "properties": {

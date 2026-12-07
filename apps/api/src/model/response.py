@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import Field, RootModel
@@ -221,3 +222,58 @@ class OntologyDescription(CamelModel):
 
     version: str = Field(description="Ontology content hash.")
     classes: dict[str, OntologyClass] = Field(description="Sorted by name.")
+
+
+class AnswerStatus(StrEnum):
+    """End status of a request."""
+
+    ANSWERED = "answered"
+    """Produced answer with at least one fact citation."""
+    NO_GROUNDED_ANSWER = "no_grounded_answer"
+    """Refused to answer. Nothing is close enough to request, or LLM could not answer from found facts."""
+    RETRIEVED = "retrieved"
+    """Only retrieved facts, no answer was generated. No LLM is configured, or failed."""
+
+
+class NoAnswerReason(StrEnum):
+    """Reason for why request led to no answer."""
+
+    NOTHING_CLOSE = "nothing_close"
+    """No stored value is close enough to the request (semantic and lexical)."""
+    NOT_GROUNDED = "not_grounded"
+    """LLM cited no given fact, or claims facts don't cover request."""
+    LLM_UNAVAILABLE = "llm_unavailable"
+    """No LLM configured."""
+    LLM_FAILED = "llm_failed"
+    """LLM failure, e.g. wrong reply schema."""
+
+
+class AnswerFact(CamelModel):
+    """Numbered fact the LLM got."""
+
+    number: int = Field(ge=1, description="Fact number, cited as [n] in the answer.")
+    record_id: str = Field(description="Record the fact comes from.")
+    cls: str = Field(description="Class of the record.")
+    anchor_id: str | None = Field(description="Anchor the fact is about, null if none.")
+    text: str = Field(description="Fact text as the LLM got it.")
+    cited: bool = Field(description="Whether the answer cites the fact.")
+
+
+class Answer(CamelModel):
+    """Response of ``POST /answers``."""
+
+    status: AnswerStatus = Field(
+        description="End status of a request. Handle unknowns like no_grounded_answer."
+    )
+    answer: str | None = Field(
+        description="Answer with [n] fact citations. Null if request had no answer."
+    )
+    reason: NoAnswerReason | None = Field(
+        description="Why answer is null. Otherwise null."
+    )
+    facts: list[AnswerFact] = Field(
+        description="Found knowledge facts. Also when refused, numbered from 1."
+    )
+    index_complete: bool = Field(
+        description="True when stored embeddings are up-to-date. False while (re-)embedding."
+    )

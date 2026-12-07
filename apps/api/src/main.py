@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from api import (
     health_router,
     llm_router,
+    v1_answers_router,
     v1_files_router,
     v1_ontology_router,
     v1_records_router,
@@ -54,6 +55,7 @@ app.include_router(v1_records_router)
 app.include_router(v1_files_router)
 app.include_router(v1_ontology_router)
 app.include_router(llm_router)
+app.include_router(v1_answers_router)
 
 exception_handler.register(app)
 service_exception_handler.register(app)
