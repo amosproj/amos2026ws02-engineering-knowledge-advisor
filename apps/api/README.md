@@ -187,11 +187,11 @@ How an item maps onto a record (`POST /records`, one `KnowledgeItem` per line):
 | Item field                | Record                                                                                     |
 |---------------------------|--------------------------------------------------------------------------------------------|
 | —                         | `@type: KnowledgeItem`.                                                                     |
-| `itemType`, `properties`  | Kept as they are. The API validates the values (e.g. `confidence`: `established practice`, `rule of thumb`, `unverified`) and reports dropped ones as warnings, which the script prints. |
+| `id`                      | Not sent, only used in the script's output.                                                 |
+| any other field (`itemType`, `properties`, `author`, `source`, …) | Sent as is. The API validates the values (e.g. `confidence`: `established practice`, `rule of thumb`, `unverified`), drops the fields and values it does not know and reports them as warnings, which the script prints. |
 | `appliesTo: [names]`      | `appliesTo: [group ids]`. Each name is an assembly group's CAD definition name (`identifier`). |
 | `appliesToMachine: true`  | `appliesToMachine: [machine id]`.                                                           |
 | (from the two above)      | Also `appliesToInstance`: every instance placing those groups (`…:1`, `…:2`), plus the machine's root instance if `appliesToMachine` is true. The machine page lists knowledge by instance, so this is what makes the items show there. |
-| any other field (`author`, `source`, `id`, …) | Not stored: records have no field for them yet. `id` is only used in the script's output. |
 
 Database IDs are never taken from the file; they are read from the API by name. Without `--step-file` and `--machine`, or if no machine or several machines match, the script lists the uploaded machines and stops before importing. An item whose statement is already on the machine is skipped, so it can run again safely. An item that cannot be imported is printed and the next one is tried. Exit code 0 means no item failed, 1 means some failed, 2 means nothing was imported (including a failed STEP upload or processing).
 
