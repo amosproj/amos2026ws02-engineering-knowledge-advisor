@@ -1,10 +1,15 @@
+from model.request import AnswerRequest as AnswerRequest
 from model.request import FileToUpload as FileToUpload
 from model.request import RecordChanges as RecordChanges
 from model.request import RecordNode as RecordNode
 from model.request import UploadChanges as UploadChanges
 from model.response import NO_FILE as NO_FILE
+from model.response import Answer as Answer
+from model.response import AnswerFact as AnswerFact
+from model.response import AnswerStatus as AnswerStatus
 from model.response import FileStatus as FileStatus
 from model.response import FileUpload as FileUpload
+from model.response import NoAnswerReason as NoAnswerReason
 from model.response import OntologyClass as OntologyClass
 from model.response import OntologyDescription as OntologyDescription
 from model.response import OntologyProperty as OntologyProperty
