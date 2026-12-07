@@ -9,6 +9,12 @@ import numpy as np
 
 from services.database import Tx
 
+ERROR_LENGTH_MISMATCH: str = "ids and vectors differ in length: {ids} vs {vectors}"
+
+
+class VectorCountMismatchError(ValueError):
+    """``upsert_vectors`` got a different number of ids than vector rows."""
+
 
 class VectorKind(StrEnum):
     """The vector kinds a ``VectorStore`` holds. Members are plain strings."""
@@ -64,5 +70,16 @@ class VectorStore(Protocol):
 
         Returns:
             Up to ``k`` (id, cosine similarity) tuples, best first. Approximate search (HNSW) is fine.
+        """
+        ...
+
+    @abstractmethod
+    async def prune_vectors(self, tx: Tx | None = None) -> int:
+        """Deletes vectors that no hypernode references (``key_vid`` for kind ``key``, ``value_vid`` for kind ``value``) and returns the delete count.
+
+        Run after ``GraphStore.prune_nodes()`` when records were deleted, so their now unused vectors go too.
+        Must not run concurrently with indexing writes: it can delete a vector that a not-yet-committed write just
+        referenced. Implementations take an exclusive lock for the prune; indexing writes must hold the matching
+        shared lock (Postgres: ``pg_advisory_xact_lock_shared(VECTOR_LOCK_ID)``) in their transaction.
         """
         ...
