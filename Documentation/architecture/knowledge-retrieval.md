@@ -98,6 +98,13 @@
 - change of model to one with a new dimensionality requires:
   * database migration of the vector column in `ograg_vectors` table
 
+## Vector Lifecycle
+
+- vectors are content-addressed: one vector per `key` or `value` text and embedding model, so identical texts are embedded only once and vectors can be shared
+- vectors don't cascade with records: after records are deleted or changed, unused hypernodes are pruned first, then vectors no hypernode references
+- pruning and indexing writes exclude each other: pruning takes an exclusive lock, indexing writes take a shared lock
+- one partial HNSW index (cosine) per vector kind in `ograg_vectors`
+
 ## Changing the Ontology
 
 | Annotation             | Purpose                                                                       |
