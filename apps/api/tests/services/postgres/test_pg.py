@@ -89,6 +89,17 @@ async def create_fresh_tables(engine: AsyncEngine) -> None:
         await recreate_tables(conn)
 
 
+@asynccontextmanager
+async def open_fresh_tables() -> AsyncGenerator[AsyncEngine]:
+    """Engine on ``URL`` with freshly created tables, disposed afterwards."""
+    engine: AsyncEngine = create_async_engine(URL)
+    try:
+        await create_fresh_tables(engine)
+        yield engine
+    finally:
+        await engine.dispose()
+
+
 def create_service_on(engine: AsyncEngine) -> OgRagService:
     ontology: Ontology = load_ontology()
     store = PgRecordStore(
