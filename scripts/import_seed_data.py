@@ -55,8 +55,9 @@ INSTANCE_LINK: str = "appliesToInstance"
 INSTANCE_OF_LINK: str = "instanceOf"
 ROOT_OF_LINK: str = "rootOf"
 KNOWLEDGE_LINKS: tuple[str, ...] = (GROUP_LINK, MACHINE_LINK, INSTANCE_LINK)
-# fields with no place in a record yet (source, id) are dropped
-KEPT_FIELDS: tuple[str, ...] = ("itemType", PROPERTIES_KEY)
+AUTHOR_KEY: str = "author"
+# the script maps these itself, any other field is sent as is and the API drops the unknown ones
+MAPPED_FIELDS: tuple[str, ...] = (ITEM_ID_KEY, AUTHOR_KEY, GROUP_LINK, MACHINE_LINK)
 
 # same shape as services.json_types in apps/api, without its pydantic dependency
 type JsonValue = (
@@ -248,9 +249,11 @@ class Machine:
         """The ``KnowledgeItem`` body for ``POST /records``."""
         if not _statement(item):
             raise SeedError("has no statement")
-        record: Record = {TYPE_KEY: KNOWLEDGE_CLASS}
-        record.update({key: item[key] for key in KEPT_FIELDS if key in item})
-        author: JsonValue = item.get("author")
+        record: Record = {
+            key: value for key, value in item.items() if key not in MAPPED_FIELDS
+        }
+        record[TYPE_KEY] = KNOWLEDGE_CLASS
+        author: JsonValue = item.get(AUTHOR_KEY)
         if isinstance(author, str) and author.strip():
             record["editorName"] = author.strip()
         elif editor_name:
