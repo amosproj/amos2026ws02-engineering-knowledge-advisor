@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import type { UserIdentity } from '@pages/settings/models/settings-model'
+
 import {
     CONFIDENCE_LEVELS,
     DETAIL_FIELDS,
@@ -124,15 +126,10 @@ export function newKnowledgeForm(topic: Topic | undefined): KnowledgeForm {
     return topic ? { ...empty, name: topic.name, itemType: TOPIC_ITEM_TYPE } : empty
 }
 
-export type Editor = {
-    name: string
-    email: string
-}
-
 export function toKnowledgeBody(
     form: KnowledgeForm,
     instanceId: string,
-    editor: Editor,
+    identity: UserIdentity,
 ): KnowledgeItemBody {
     const set = <K extends string, V>(key: K, value: V | '') =>
         (value ? { [key]: value } : {}) as Partial<Record<K, V>>
@@ -140,8 +137,8 @@ export function toKnowledgeBody(
         '@type': 'KnowledgeItem',
         ...set('itemType', form.itemType),
         ...set('reference', form.reference),
-        ...set('editorName', editor.name),
-        ...set('editorEmail', editor.email),
+        ...set('editorName', identity.name),
+        ...set('editorEmail', identity.email),
         properties: {
             statement: form.statement,
             ...set('name', form.name),
@@ -152,12 +149,15 @@ export function toKnowledgeBody(
     }
 }
 
-export function toKnowledgeChanges(form: KnowledgeForm, editor: Editor): KnowledgeItemChanges {
+export function toKnowledgeChanges(
+    form: KnowledgeForm,
+    identity: UserIdentity,
+): KnowledgeItemChanges {
     return {
         itemType: form.itemType || null,
         reference: form.reference || null,
-        editorName: editor.name || null,
-        editorEmail: editor.email || null,
+        editorName: identity.name || null,
+        editorEmail: identity.email || null,
         properties: {
             statement: form.statement,
             name: form.name || null,

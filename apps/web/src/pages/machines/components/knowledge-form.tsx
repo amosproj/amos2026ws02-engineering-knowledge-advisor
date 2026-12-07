@@ -26,6 +26,7 @@ import {
 } from '@components'
 import { SubscribeForm } from '@components/forms/subscribe-form'
 import { UserIdentityForm } from '@pages/settings/components/user-identity-form'
+import type { UserIdentity } from '@pages/settings/models/settings-model'
 
 import {
     FIELD_INFO,
@@ -36,7 +37,6 @@ import {
     toKnowledgeBody,
     toKnowledgeChanges,
     toKnowledgeForm,
-    type Editor,
     type KnowledgeForm as KnowledgeFormValues,
     type Topic,
 } from '../models/knowledge-model'
@@ -100,22 +100,22 @@ export function KnowledgeForm({ instanceId, machineId, item, topics, onDone }: K
     const refresh = () =>
         void queryClient.invalidateQueries({ queryKey: knowledgeItemsQueryKey(instanceId) })
 
-    const save = async (value: KnowledgeFormValues, editor: Editor) => {
+    const save = async (value: KnowledgeFormValues, identity: UserIdentity) => {
         if (item) {
             await updateKnowledgeItem({
                 params: { id: item.record['@id'] },
                 headers: { 'If-Match': `"${version}"` },
-                body: toKnowledgeChanges(value, editor),
+                body: toKnowledgeChanges(value, identity),
             })
         } else {
-            await createKnowledgeItem({ body: toKnowledgeBody(value, instanceId, editor) })
+            await createKnowledgeItem({ body: toKnowledgeBody(value, instanceId, identity) })
         }
     }
 
-    const submit = async (value: KnowledgeFormValues, editor: Editor) => {
+    const submit = async (value: KnowledgeFormValues, identity: UserIdentity) => {
         setError(null)
         try {
-            await save(knowledgeFormSchema.parse(value), editor)
+            await save(knowledgeFormSchema.parse(value), identity)
             refresh()
             toast.add({ type: 'success', title: item ? 'Knowledge saved' : 'Knowledge added' })
             const stored = readKnowledgeDraft(instanceId)
@@ -357,7 +357,7 @@ function TopicMenu({ topics, onSelect }: { topics: Topic[]; onSelect: (topic: To
 
 type IdentityPanelProps = {
     submitLabel: string
-    onSaved: (identity: Editor) => Promise<void>
+    onSaved: (identity: UserIdentity) => Promise<void>
     onCancel: () => void
 }
 
