@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 from fakes import load_ontology
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_pg import URL, open_fresh_tables, run_async
 
 from config.settings import get_schema_settings
@@ -10,6 +11,7 @@ from db.session import create_sessionmaker
 from services import JsonObject, Link, Record, VectorKind
 from services.graph.graph_store import PgGraphStore
 from services.graph.knowledge_index import PgKnowledgeIndex
+from services.ograg.ontology import Ontology
 from services.postgres.record_store import PgRecordStore
 from services.postgres.vector_store import PgVectorStore
 
@@ -65,8 +67,8 @@ def make_item(ontology_version: str) -> Record:
 def test_knowledge_index_persists_and_replaces_graph_facts_end_to_end() -> None:
     async def check() -> None:
         async with open_fresh_tables() as engine:
-            sessions = create_sessionmaker(engine)
-            ontology = load_ontology()
+            sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
+            ontology: Ontology = load_ontology()
             records = PgRecordStore(
                 sessions, identity_property_names=ontology.get_identity_property_names()
             )

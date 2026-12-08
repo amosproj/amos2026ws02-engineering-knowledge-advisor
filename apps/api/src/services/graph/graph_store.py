@@ -12,7 +12,8 @@ from services import FactRow, FactView, GraphStore, HypernodeSpec, Tx
 from services.postgres.shared import Conditions, Statements
 from services.postgres.transaction import BATCH_SIZE, get_batches, get_transaction
 
-HYPERNODE_SEPARATOR = "\x00"
+HYPERNODE_SEPARATOR: str = "\x00"
+FACT_RECORD_ID_MISMATCH_ERROR: str = "each fact record_id must be in record_ids"
 
 
 class PgGraphStore(GraphStore):
@@ -56,7 +57,7 @@ class PgGraphStore(GraphStore):
     ) -> dict[UUID, HypernodeSpec]:
         record_id_set: set[str] = set(record_ids)
         if any(fact.record_id not in record_id_set for fact in facts):
-            raise ValueError("each fact record_id must be in record_ids")
+            raise ValueError(FACT_RECORD_ID_MISMATCH_ERROR)
 
         specs: dict[UUID, HypernodeSpec] = {}
         for fact in facts:

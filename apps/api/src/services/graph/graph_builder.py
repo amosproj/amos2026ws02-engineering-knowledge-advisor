@@ -18,6 +18,9 @@ from services import (
 from services.ograg.ontology import Ontology, Property
 
 VECTOR_SEPARATOR: str = "\x00"
+IDENTITY_PROPERTY_PREFIX: str = "@"
+PROPERTY_KEY_PATTERN: str = "{cls} {name}"
+
 type PropertyPair = tuple[str, str, bool, bool]
 type VectorBatch = tuple[list[UUID], np.ndarray]
 type VectorTextsDict = dict[tuple[VectorKind, UUID], str]
@@ -121,7 +124,7 @@ class GraphBuilder:
     ) -> list[PropertyPair]:
         property_pairs: list[PropertyPair] = []
         for name, value in json_node.items():
-            if name.startswith("@"):
+            if name.startswith(IDENTITY_PROPERTY_PREFIX):
                 continue
             prop: Property | None = self.ontology.properties.get((cls, name))
             if prop is None or self.ontology.is_link(prop) or value is None:
@@ -136,7 +139,7 @@ class GraphBuilder:
                 continue
             for pair_value in values:
                 if isinstance(pair_value, (str, int, float, bool)):
-                    key: str = f"{cls} {name}"
+                    key: str = PROPERTY_KEY_PATTERN.format(cls=cls, name=name)
                     modes: Sequence[SearchMode] = prop.search or ()
                     property_pairs.append(
                         (

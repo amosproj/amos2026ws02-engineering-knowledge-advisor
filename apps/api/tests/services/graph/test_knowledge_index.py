@@ -135,12 +135,12 @@ async def test_write_records_indexes_linked_records_and_parent_identity() -> Non
         },
         links=(Link("appliesTo", GROUP_ID),),
     )
-    records: RecordStoreSpy = RecordStoreSpy([item], [group])
-    graph: GraphStoreSpy = GraphStoreSpy()
-    vectors: VectorStoreSpy = VectorStoreSpy()
-    embeddings: FixedEmbeddingService = FixedEmbeddingService()
+    records = RecordStoreSpy([item], [group])
+    graph = GraphStoreSpy()
+    vectors = VectorStoreSpy()
+    embeddings = FixedEmbeddingService()
     index: PgKnowledgeIndex = make_index(ontology, records, graph, vectors, embeddings)
-    tx: AsyncSession = AsyncSession()
+    tx = AsyncSession()
 
     await index.write_records([group], [DELETED_ID, DELETED_ID], tx)
 
@@ -176,10 +176,10 @@ async def test_write_records_indexes_linked_records_and_parent_identity() -> Non
 
 
 async def test_write_records_with_no_ids_is_a_no_op() -> None:
-    records: RecordStoreSpy = RecordStoreSpy()
-    graph: GraphStoreSpy = GraphStoreSpy()
-    vectors: VectorStoreSpy = VectorStoreSpy()
-    embeddings: FixedEmbeddingService = FixedEmbeddingService()
+    records = RecordStoreSpy()
+    graph = GraphStoreSpy()
+    vectors = VectorStoreSpy()
+    embeddings = FixedEmbeddingService()
     index: PgKnowledgeIndex = make_index(
         load_ontology(), records, graph, vectors, embeddings
     )

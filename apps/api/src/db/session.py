@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import (
 
 from config.settings import Settings
 from logger import logger
-from services import KnowledgeIndex, LLMService, VectorStore
+from services import LLMService, VectorStore
 from services.catalog import CatalogService
 from services.embedding.service import FastEmbedService
 from services.graph.graph_store import PgGraphStore
@@ -63,7 +63,7 @@ async def get_session(request: Request) -> AsyncGenerator[AsyncSession]:
 def create_ograg_service(
     settings: Settings,
     sessions: async_sessionmaker[AsyncSession],
-    vector_store: VectorStore | None = None,
+    vector_store: VectorStore,
 ) -> OgRagService:
     """The record service, optionally connected to its derived knowledge index.
 
@@ -75,17 +75,15 @@ def create_ograg_service(
         sessions,
         identity_property_names=ontology.get_identity_property_names(),
     )
-    index: KnowledgeIndex | None = None
-    if vector_store is not None:
-        embeddings: FastEmbedService = FastEmbedService(settings)
-        index = PgKnowledgeIndex(
-            sessions,
-            ontology,
-            store,
-            PgGraphStore(sessions),
-            vector_store,
-            embeddings,
-        )
+    embeddings = FastEmbedService(settings)
+    index = PgKnowledgeIndex(
+        sessions,
+        ontology,
+        store,
+        PgGraphStore(sessions),
+        vector_store,
+        embeddings,
+    )
     logger.info(
         LOG_ONTOLOGY.format(path=settings.ontology_path, version=ontology.version)
     )
