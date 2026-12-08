@@ -370,7 +370,7 @@ function IdentityPanel({ submitLabel, onSaved, onCancel }: IdentityPanelProps) {
     return (
         <section ref={focusRef} aria-labelledby={titleId} className="grid gap-3 pb-3">
             <h3 id={titleId} className="flex min-h-8 items-center text-sm font-medium">
-                Who is saving?
+                Who is editing?
             </h3>
             <UserIdentityForm submitLabel={submitLabel} onSaved={onSaved} onCancel={onCancel} />
         </section>
