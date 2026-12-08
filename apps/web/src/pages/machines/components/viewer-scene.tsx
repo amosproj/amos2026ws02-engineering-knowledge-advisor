@@ -198,8 +198,10 @@ export function ViewerScene({
                 dollySpeed={settings.invertZoom ? -speed : speed}
             />
             {settings.showViewCube ? (
-                <GizmoHelper alignment="bottom-right" margin={[64, 64]}>
-                    <GizmoViewcube onClick={lookFrom} />
+                <GizmoHelper alignment="bottom-right" margin={[inset.right + 40, 64]}>
+                    <group scale={0.85}>
+                        <GizmoViewcube onClick={lookFrom} />
+                    </group>
                 </GizmoHelper>
             ) : null}
         </>

@@ -6,6 +6,7 @@ import { Button, Dialog, DialogContent, DialogHeader, DialogTitle } from '@compo
 import { ViewerSettings } from '@pages/settings/components/viewer-settings'
 
 type ViewerToolbarProps = {
+    rightInset: number
     modelSettings: ReactNode
     settingsOpen: boolean
     onSettingsOpenChange: (open: boolean) => void
@@ -13,6 +14,7 @@ type ViewerToolbarProps = {
 }
 
 export function ViewerToolbar({
+    rightInset,
     modelSettings,
     settingsOpen,
     onSettingsOpenChange,
@@ -26,7 +28,7 @@ export function ViewerToolbar({
                 aria-label="Viewer settings"
                 title="Viewer settings"
                 className="text-muted-foreground absolute"
-                style={{ right: 15, bottom: 150 }}
+                style={{ right: rightInset + 15, bottom: 150 }}
                 onClick={() => onSettingsOpenChange(true)}
             >
                 <HugeiconsIcon icon={Settings05Icon} strokeWidth={1.5} className="size-5" />
@@ -45,7 +47,7 @@ export function ViewerToolbar({
                 aria-label="Reset view"
                 title="Reset view"
                 className="text-muted-foreground absolute"
-                style={{ right: 15, bottom: 110 }}
+                style={{ right: rightInset + 15, bottom: 110 }}
                 onClick={onReset}
             >
                 <HugeiconsIcon icon={Home09Icon} strokeWidth={1.5} className="size-5" />
