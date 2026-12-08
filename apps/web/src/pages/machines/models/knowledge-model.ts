@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import type { UserIdentity } from '@pages/settings/models/settings-model'
+
 import {
     CONFIDENCE_LEVELS,
     DETAIL_FIELDS,
@@ -124,13 +126,19 @@ export function newKnowledgeForm(topic: Topic | undefined): KnowledgeForm {
     return topic ? { ...empty, name: topic.name, itemType: TOPIC_ITEM_TYPE } : empty
 }
 
-export function toKnowledgeBody(form: KnowledgeForm, instanceId: string): KnowledgeItemBody {
+export function toKnowledgeBody(
+    form: KnowledgeForm,
+    instanceId: string,
+    identity: UserIdentity,
+): KnowledgeItemBody {
     const set = <K extends string, V>(key: K, value: V | '') =>
         (value ? { [key]: value } : {}) as Partial<Record<K, V>>
     return {
         '@type': 'KnowledgeItem',
         ...set('itemType', form.itemType),
         ...set('reference', form.reference),
+        ...set('editorName', identity.name),
+        ...set('editorEmail', identity.email),
         properties: {
             statement: form.statement,
             ...set('name', form.name),
@@ -141,10 +149,15 @@ export function toKnowledgeBody(form: KnowledgeForm, instanceId: string): Knowle
     }
 }
 
-export function toKnowledgeChanges(form: KnowledgeForm): KnowledgeItemChanges {
+export function toKnowledgeChanges(
+    form: KnowledgeForm,
+    identity: UserIdentity,
+): KnowledgeItemChanges {
     return {
         itemType: form.itemType || null,
         reference: form.reference || null,
+        editorName: identity.name || null,
+        editorEmail: identity.email || null,
         properties: {
             statement: form.statement,
             name: form.name || null,

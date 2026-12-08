@@ -33,6 +33,8 @@ const knowledgeItemSchema = z.looseObject({
     '@id': z.string(),
     itemType: itemType.optional(),
     reference: z.string().optional(),
+    editorName: z.string().optional(),
+    editorEmail: z.string().optional(),
     properties: knowledgePropertiesSchema,
 })
 
@@ -51,6 +53,8 @@ const knowledgeItemBody = z.object({
     '@type': z.literal('KnowledgeItem'),
     itemType: itemType.optional(),
     reference: z.string().optional(),
+    editorName: z.string().optional(),
+    editorEmail: z.string().optional(),
     properties: z.object({
         statement: z.string(),
         name: z.string().optional(),
@@ -67,6 +71,8 @@ const knowledgeItemBody = z.object({
 const knowledgeItemChanges = z.object({
     itemType: itemType.nullable(),
     reference: z.string().nullable(),
+    editorName: z.string().nullable(),
+    editorEmail: z.string().nullable(),
     properties: z.object({
         statement: z.string(),
         name: z.string().nullable(),

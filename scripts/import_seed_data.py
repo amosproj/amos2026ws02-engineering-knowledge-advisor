@@ -55,8 +55,9 @@ INSTANCE_LINK: str = "appliesToInstance"
 INSTANCE_OF_LINK: str = "instanceOf"
 ROOT_OF_LINK: str = "rootOf"
 KNOWLEDGE_LINKS: tuple[str, ...] = (GROUP_LINK, MACHINE_LINK, INSTANCE_LINK)
+AUTHOR_KEY: str = "author"
 # the script maps these itself, any other field is sent as is and the API drops the unknown ones
-MAPPED_FIELDS: tuple[str, ...] = (ITEM_ID_KEY, GROUP_LINK, MACHINE_LINK)
+MAPPED_FIELDS: tuple[str, ...] = (ITEM_ID_KEY, AUTHOR_KEY, GROUP_LINK, MACHINE_LINK)
 
 # same shape as services.json_types in apps/api, without its pydantic dependency
 type JsonValue = (
@@ -242,7 +243,9 @@ class Machine:
             )
         }
 
-    def to_record(self, item: Record) -> Record:
+    def to_record(
+        self, item: Record, editor_name: str = "", editor_email: str = ""
+    ) -> Record:
         """The ``KnowledgeItem`` body for ``POST /records``."""
         if not _statement(item):
             raise SeedError("has no statement")
@@ -250,6 +253,13 @@ class Machine:
             key: value for key, value in item.items() if key not in MAPPED_FIELDS
         }
         record[TYPE_KEY] = KNOWLEDGE_CLASS
+        author: JsonValue = item.get(AUTHOR_KEY)
+        if isinstance(author, str) and author.strip():
+            record["editorName"] = author.strip()
+        elif editor_name:
+            record["editorName"] = editor_name
+            if editor_email:
+                record["editorEmail"] = editor_email
 
         names: JsonValue = item.get(GROUP_LINK, [])
         if not isinstance(names, list):
@@ -294,6 +304,16 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="with --step-file: upload a new machine even if one of that name exists",
     )
+    parser.add_argument(
+        "--editor-name",
+        default="",
+        help="last editor of the items without an author",
+    )
+    parser.add_argument(
+        "--editor-email",
+        default="",
+        help="with --editor-name: email of that editor",
+    )
     parser.add_argument("--api-url", default=DEFAULT_API_URL, help="API base URL")
     parser.add_argument(
         "--dry-run",
@@ -301,6 +321,11 @@ def main(argv: list[str] | None = None) -> int:
         help="print what would be imported, post no knowledge items (--step-file still uploads the machine)",
     )
     args: argparse.Namespace = parser.parse_args(argv)
+
+    editor_name: str = args.editor_name.strip()
+    editor_email: str = args.editor_email.strip()
+    if editor_email and not editor_name:
+        parser.error("--editor-email needs --editor-name")
 
     api = Api(args.api_url)
     step_file: Path | None = args.step_file
@@ -342,7 +367,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 counts["skipped"] += 1
                 continue
-            record: Record = machine.to_record(item)
+            record: Record = machine.to_record(item, editor_name, editor_email)
             if not args.dry_run:
                 written: Record = api.post(record)
                 for warning in _ids(written.get(WARNINGS_KEY)):

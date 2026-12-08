@@ -188,7 +188,8 @@ How an item maps onto a record (`POST /records`, one `KnowledgeItem` per line):
 |---------------------------|--------------------------------------------------------------------------------------------|
 | —                         | `@type: KnowledgeItem`.                                                                     |
 | `id`                      | Not sent, only used in the script's output.                                                 |
-| any other field (`itemType`, `properties`, `author`, `source`, …) | Sent as is. The API validates the values (e.g. `confidence`: `established practice`, `rule of thumb`, `unverified`), drops the fields and values it does not know and reports them as warnings, which the script prints. |
+| `author`                  | `editorName`. Without it, `--editor-name` and `--editor-email` if given.                     |
+| any other field (`itemType`, `properties`, `source`, …) | Sent as is. The API validates the values (e.g. `confidence`: `established practice`, `rule of thumb`, `unverified`), drops the fields and values it does not know and reports them as warnings, which the script prints. |
 | `appliesTo: [names]`      | `appliesTo: [group ids]`. Each name is an assembly group's CAD definition name (`identifier`). |
 | `appliesToMachine: true`  | `appliesToMachine: [machine id]`.                                                           |
 | (from the two above)      | Also `appliesToInstance`: every instance placing those groups (`…:1`, `…:2`), plus the machine's root instance if `appliesToMachine` is true. The machine page lists knowledge by instance, so this is what makes the items show there. |

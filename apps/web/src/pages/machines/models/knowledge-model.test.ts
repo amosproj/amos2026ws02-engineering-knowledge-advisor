@@ -19,6 +19,8 @@ function item(id: string): KnowledgeItemView {
     }
 }
 
+const EDITOR = { name: 'Max Muster', email: 'max.muster@example.com' }
+
 const EMPTY: KnowledgeForm = {
     statement: '',
     name: '',
@@ -33,10 +35,14 @@ const EMPTY: KnowledgeForm = {
 
 describe('toKnowledgeBody', () => {
     it('links the item to the instance and leaves out empty values', () => {
-        const body = toKnowledgeBody({ ...EMPTY, statement: 'Chamfer the nest.' }, 'AI-1')
+        const body = toKnowledgeBody({ ...EMPTY, statement: 'Chamfer the nest.' }, 'AI-1', {
+            name: 'Max Muster',
+            email: '',
+        })
 
         expect(body).toEqual({
             '@type': 'KnowledgeItem',
+            editorName: 'Max Muster',
             properties: { statement: 'Chamfer the nest.' },
             appliesToInstance: 'AI-1',
         })
@@ -56,12 +62,15 @@ describe('toKnowledgeBody', () => {
                 reference: 'DIN EN ISO 13849',
             },
             'AI-1',
+            EDITOR,
         )
 
         expect(body).toEqual({
             '@type': 'KnowledgeItem',
             itemType: 'lesson learned',
             reference: 'DIN EN ISO 13849',
+            editorName: 'Max Muster',
+            editorEmail: 'max.muster@example.com',
             properties: {
                 statement: 'Chamfer the nest.',
                 name: 'Nest chamfer',
@@ -77,10 +86,14 @@ describe('toKnowledgeBody', () => {
 })
 
 describe('toKnowledgeChanges', () => {
-    it('removes cleared values with null', () => {
-        expect(toKnowledgeChanges({ ...EMPTY, statement: 'X' })).toEqual({
+    it('replaces the editor and removes cleared values with null', () => {
+        expect(
+            toKnowledgeChanges({ ...EMPTY, statement: 'X' }, { name: 'Erika', email: '' }),
+        ).toEqual({
             itemType: null,
             reference: null,
+            editorName: 'Erika',
+            editorEmail: null,
             properties: {
                 statement: 'X',
                 name: null,
