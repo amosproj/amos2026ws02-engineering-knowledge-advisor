@@ -46,7 +46,7 @@ export function DiscardAlert({ onDiscard, onKeep }: DiscardAlertProps) {
                         Discard your changes?
                     </h2>
                     <p id={descriptionId} className="text-muted-foreground text-sm">
-                        What you entered is not saved yet.
+                        Entered changes are not yet saved.
                     </p>
                 </div>
                 <div className="flex justify-end gap-2">
