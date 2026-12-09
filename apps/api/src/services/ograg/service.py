@@ -242,6 +242,9 @@ class OgRagService:
 
         Use after deploying the index or changing the ontology/embedding model.
         The record table remains the source of truth.
+
+        Raises:
+            ConflictError: detected concurrent write.
         """
         if self.index is None:
             return
