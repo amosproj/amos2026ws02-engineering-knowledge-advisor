@@ -131,11 +131,11 @@ class PgKnowledgeIndex(KnowledgeIndex):
                 continue
             modes: tuple[SearchMode, ...] = prop.search or ()
             pairs.append(
-                (
-                    f"{record.cls} {name}",
-                    str(value),
-                    SearchMode.SEMANTIC in modes,
-                    SearchMode.LEXICAL in modes,
+                PropertyPair(
+                    key=f"{record.cls} {name}",
+                    value=str(value),
+                    semantic=SearchMode.SEMANTIC in modes,
+                    lexical=SearchMode.LEXICAL in modes,
                 )
             )
         return pairs

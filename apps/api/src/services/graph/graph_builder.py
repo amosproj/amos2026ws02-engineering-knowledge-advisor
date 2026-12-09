@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 import numpy as np
@@ -21,9 +22,16 @@ VECTOR_SEPARATOR: str = "\x00"
 IDENTITY_PROPERTY_PREFIX: str = "@"
 PROPERTY_KEY_PATTERN: str = "{cls} {name}"
 
-type PropertyPair = tuple[str, str, bool, bool]
 type VectorBatch = tuple[list[UUID], np.ndarray]
 type VectorTextsDict = dict[tuple[VectorKind, UUID], str]
+
+
+@dataclass(frozen=True)
+class PropertyPair:
+    key: str
+    value: str
+    semantic: bool
+    lexical: bool
 
 
 class GraphBuilder:
@@ -36,17 +44,14 @@ class GraphBuilder:
     async def build(
         self,
         records: Sequence[Record],
-        identities: Mapping[str, Sequence[PropertyPair]] | None = None,
+        identities: Mapping[str, Sequence[PropertyPair]],
     ) -> tuple[list[FactRow], dict[VectorKind, VectorBatch]]:
         facts: list[FactRow] = []
         vector_texts: VectorTextsDict = {}
-        identity_map: Mapping[str, Sequence[PropertyPair]] = identities or {}
         for record in records:
             fact: FactRow | None
             fact_vectors: VectorTextsDict
-            fact, fact_vectors = self._build_fact(
-                record, identity_map.get(record.id, ())
-            )
+            fact, fact_vectors = self._build_fact(record, identities.get(record.id, ()))
             if fact is not None:
                 facts.append(fact)
             vector_texts.update(fact_vectors)
@@ -59,26 +64,29 @@ class GraphBuilder:
             record.cls, record.graph
         )
         pairs.extend(identity_pairs)
+        pairs = self._deduplicate_pairs(pairs)
 
         specs: list[HypernodeSpec] = []
         rendered: list[str] = []
         vector_texts_dict: VectorTextsDict = {}
-        for key, value, semantic, lexical in pairs:
-            key_vid: UUID = self._vector_id(key)
-            value_vid: UUID | None = self._vector_id(value) if semantic else None
-            vector_texts_dict[(VectorKind.KEY, key_vid)] = key
+        for pair in pairs:
+            key_vid: UUID = self._vector_id(pair.key)
+            value_vid: UUID | None = (
+                self._vector_id(pair.value) if pair.semantic else None
+            )
+            vector_texts_dict[(VectorKind.KEY, key_vid)] = pair.key
             if value_vid is not None:
-                vector_texts_dict[(VectorKind.VALUE, value_vid)] = value
+                vector_texts_dict[(VectorKind.VALUE, value_vid)] = pair.value
             specs.append(
                 HypernodeSpec(
-                    key=key,
-                    value=value,
+                    key=pair.key,
+                    value=pair.value,
                     key_vid=key_vid,
                     value_vid=value_vid,
-                    lexical=lexical,
+                    lexical=pair.lexical,
                 )
             )
-            rendered.append(f"{key}: {value}")
+            rendered.append(f"{pair.key}: {pair.value}")
 
         if not specs:
             return None, vector_texts_dict
@@ -94,6 +102,14 @@ class GraphBuilder:
             ),
             vector_texts_dict,
         )
+
+    @staticmethod
+    def _deduplicate_pairs(pairs: Sequence[PropertyPair]) -> list[PropertyPair]:
+        unique: dict[tuple[str, str], PropertyPair] = {}
+        for pair in pairs:
+            pair_key: tuple[str, str] = (pair.key, pair.value)
+            unique.setdefault(pair_key, pair)
+        return list(unique.values())
 
     async def _embed_vectors(
         self, vector_texts: VectorTextsDict
@@ -142,11 +158,11 @@ class GraphBuilder:
                     key: str = PROPERTY_KEY_PATTERN.format(cls=cls, name=name)
                     modes: Sequence[SearchMode] = prop.search or ()
                     property_pairs.append(
-                        (
-                            key,
-                            str(pair_value),
-                            SearchMode.SEMANTIC in modes,
-                            SearchMode.LEXICAL in modes,
+                        PropertyPair(
+                            key=key,
+                            value=str(pair_value),
+                            semantic=SearchMode.SEMANTIC in modes,
+                            lexical=SearchMode.LEXICAL in modes,
                         )
                     )
         return property_pairs

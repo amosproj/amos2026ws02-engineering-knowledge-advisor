@@ -14,6 +14,7 @@ from services.postgres.transaction import BATCH_SIZE, get_batches, get_transacti
 
 HYPERNODE_SEPARATOR: str = "\x00"
 FACT_RECORD_ID_MISMATCH_ERROR: str = "each fact record_id must be in record_ids"
+DUPLICATE_FACT_NODE_ERROR: str = "a fact cannot contain the same hypernode twice"
 
 
 class PgGraphStore(GraphStore):
@@ -61,8 +62,12 @@ class PgGraphStore(GraphStore):
 
         specs: dict[UUID, HypernodeSpec] = {}
         for fact in facts:
+            fact_node_ids: set[UUID] = set()
             for spec in fact.nodes:
                 node_id: UUID = cls._node_id(spec)
+                if node_id in fact_node_ids:
+                    raise ValueError(DUPLICATE_FACT_NODE_ERROR)
+                fact_node_ids.add(node_id)
                 specs[node_id] = spec
         return specs
 
