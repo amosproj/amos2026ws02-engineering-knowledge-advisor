@@ -46,6 +46,7 @@ FILE_MISMATCH: str = "file_mismatch"
 # most urgent first
 STATUS_PRIORITY: tuple[UploadStatus, ...] = (
     UploadStatus.UPLOADING,
+    UploadStatus.QUEUED,
     UploadStatus.PROCESSING,
     UploadStatus.FAILED,
     UploadStatus.READY,
@@ -110,6 +111,7 @@ class TreeNode:
         upload: upload state of a file record, ``None`` without upload or for other records.
         has_status: ``CatalogService.has_status``.
         status: upload status, ``None`` if none.
+        queue_position: 1-based position when the upload is queued, else ``None``.
         linked: sorted by id: the records whose parent links point to this one (``get_tree``), or the records this
             one's parent links point to (``get_ancestors``).
     """
@@ -119,6 +121,7 @@ class TreeNode:
     upload: Upload | None
     has_status: bool
     status: UploadStatus | None
+    queue_position: int | None
     linked: list[TreeNode]
 
 
@@ -129,10 +132,12 @@ class UploadStates:
     Attributes:
         uploads: file id -> upload.
         statuses: record id -> upload status.
+        queue_positions: record id -> 1-based queue position for queued uploads.
     """
 
     uploads: dict[str, Upload]
     statuses: dict[str, UploadStatus | None]
+    queue_positions: dict[str, int]
 
 
 type GetLinked = Callable[[list[Record]], Awaitable[dict[str, list[Record]]]]
@@ -227,7 +232,11 @@ class CatalogService:
         uploads: dict[str, Upload] = await self.uploads.get_uploads(
             list(file_records), session
         )
+        queue_positions_by_file: dict[
+            str, int
+        ] = await self.uploads.get_queue_positions(list(uploads), session)
         statuses_by_id: dict[str, list[UploadStatus]] = {}
+        positions_by_id: dict[str, list[int]] = {}
         for file_id, upload in uploads.items():
             owner_ids: list[str] = [
                 file_id,
@@ -235,11 +244,20 @@ class CatalogService:
             ]
             for owner_id in owner_ids:
                 statuses_by_id.setdefault(owner_id, []).append(upload.status)
+                queue_position: int | None = queue_positions_by_file.get(file_id)
+                if upload.status == UploadStatus.QUEUED and queue_position is not None:
+                    positions_by_id.setdefault(owner_id, []).append(queue_position)
+        statuses: dict[str, UploadStatus | None] = {
+            rec_id: get_files_status(upload_statuses)
+            for rec_id, upload_statuses in statuses_by_id.items()
+        }
         return UploadStates(
             uploads=uploads,
-            statuses={
-                rec_id: get_files_status(statuses)
-                for rec_id, statuses in statuses_by_id.items()
+            statuses=statuses,
+            queue_positions={
+                rec_id: min(positions)
+                for rec_id, positions in positions_by_id.items()
+                if statuses[rec_id] == UploadStatus.QUEUED
             },
         )
 
@@ -616,6 +634,7 @@ class CatalogService:
                 upload=states.uploads.get(record.id),
                 has_status=self.has_status(record),
                 status=states.statuses.get(record.id),
+                queue_position=states.queue_positions.get(record.id),
                 linked=linked_nodes,
             )
 
@@ -654,6 +673,7 @@ class CatalogService:
         upload: Upload | None = await self.get_upload(session, file_id)
         if upload is None or upload.status in (
             UploadStatus.UPLOADING,
+            UploadStatus.QUEUED,
             UploadStatus.PROCESSING,
         ):
             raise FileNotReadyError()

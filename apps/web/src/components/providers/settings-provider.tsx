@@ -49,7 +49,15 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         setSettings((current) => ({ ...current, ...partial }))
     }, [])
 
-    const reset = React.useCallback(() => setSettings(DEFAULT_SETTINGS), [])
+    const reset = React.useCallback(
+        () =>
+            setSettings(({ userName, userEmail }) => ({
+                ...DEFAULT_SETTINGS,
+                userName,
+                userEmail,
+            })),
+        [],
+    )
 
     const value = React.useMemo(() => ({ settings, update, reset }), [settings, update, reset])
 

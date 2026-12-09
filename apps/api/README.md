@@ -9,6 +9,7 @@ FastAPI backend. Requires Python 3.13 and [uv](https://docs.astral.sh/uv/).
 | `API_PROFILE`                        | `dev`, `prod`                                                                     | `dev`           |
 | `API_DATABASE_URL`                   | `postgresql+psycopg://user:pw@host/db`                                            | none (required) |
 | `API_ONTOLOGY_PATH`                  | JSON-LD ontology file                                                             | none (required) |
+| `API_CAD_QUEUE__MAX_CONCURRENT_JOBS` | positive integer; maximum concurrent CAD imports across worker processes          | `1`             |
 | `API_EMBEDDING_DIMENSIONS`           | embedding model vector dimensionality                                             | `768`           |
 | `API_SEARCH__TOP_K`                  | relevant hypernodes: values (from the candidates) + keys closest in meaning, each | `10`            |
 | `API_SEARCH__MAX_EDGES`              | facts given to the LLM as context                                                 | `8`             |
@@ -123,7 +124,7 @@ A record of a class marked `og:file` (CadFile) carries one file, upload state in
 1. `POST /records` creates the record without file (status `empty`).
 2. `POST /records/{id}/upload-form` with `{"size": ...}` returns a presigned form.
 3. Client posts the file straight to S3 based on form, then `POST /records/{id}/complete`.
-4. Worker checks the file and imports its assembly tree: `processing`, then `ready` or `failed` with an error code.
+4. The file waits in the PostgreSQL-backed CAD queue (`queued`), then the worker checks it and imports its assembly tree (`processing`), then `ready` or `failed` with an error code. The API returns a 1-based `queuePosition` for queued jobs; it is omitted for jobs that are not waiting.
 
 `PATCH /records/{id}/upload` with `{"upAxis": "Y"}` sets the axis shown upwards in the 3D view of a `ready` file, for every user (default `Z`).
 
@@ -132,6 +133,8 @@ A record of a class marked `og:file` (CadFile) carries one file, upload state in
 Uploaded files are stored in S3 (MinIO in Docker). The `migrate` service applies the migrations, then creates the bucket if it does not exist yet (`python -m services.s3`).
 
 The `cad-file-worker` service (`python -m cad_file_worker`, code in `src/cad_file_worker/`) checks the uploaded STEP files, parses them in a child process and imports their assembly tree under the machine, and, every hour, deletes abandoned uploads and orphan objects, but their records stay. It touches `/tmp/cad-file-worker-heartbeat` every 10 s, and the container is reported unhealthy when the file is older than one minute.
+
+`API_CAD_QUEUE__MAX_CONCURRENT_JOBS` limits the number of CAD imports running at once. The default `1` processes jobs sequentially; any positive integer greater than `1` permits that many concurrent jobs. PostgreSQL coordinates claims across worker processes and containers, preserves FIFO order, and recovers jobs left `processing` after a worker stops. Set the same value on every worker that uses the database. For resource-constrained hardware, keep the value at `1` (for example, `API_CAD_QUEUE__MAX_CONCURRENT_JOBS=1` in `.env`).
 
 ## LLM integration
 
@@ -161,6 +164,37 @@ curl http://localhost:8080/api/v1/llm/chat \
 ```
 
 See [LLM integration](../../Documentation/architecture/llm-integration.md) for chat API, supported providers, environment settings, streaming format, error codes, and extension instructions.
+
+## Seed knowledge
+
+`scripts/import_seed_data.py` imports knowledge items onto a machine: one that was already uploaded through the app, or a new one it creates from a STEP file. The file is JSON Lines: one item per line. A seed file in `eka-seed-knowledge/v1` JSON becomes one with `jq -c '.items[]' seed.json > seed.jsonl`.
+
+Keep the seed and STEP files in `private/` at the repository root: they are company-private, and git ignores everything in that folder.
+
+From repository root, with the app running in Docker Compose:
+
+```sh
+# new machine: upload the STEP file, wait until it is processed, then import
+uv run --project apps/api python scripts/import_seed_data.py private/seed.jsonl --step-file private/machine.stp
+# existing machine
+uv run --project apps/api python scripts/import_seed_data.py private/seed.jsonl --machine <identifier or name>
+```
+
+`--step-file` names the machine after the file, or `--machine` if given. If a machine of that name exists, it is used and the file is not uploaded again; otherwise, or with `--force-create`, the script creates the machine, uploads the STEP file and waits until its assembly tree is processed (at most 15 minutes), as the app does. Without `--step-file`, `--machine` is the identifier or name of an uploaded machine. `--dry-run` prints what would be imported and posts no knowledge items. With `--step-file` it still uploads a machine that does not exist yet, so the items are checked against its assembly groups. `--api-url` sets the API (default `http://localhost:8080/api`, the Docker Compose setup; use `http://localhost:8000` for `uvicorn` run directly).
+
+How an item maps onto a record (`POST /records`, one `KnowledgeItem` per line):
+
+| Item field                | Record                                                                                     |
+|---------------------------|--------------------------------------------------------------------------------------------|
+| —                         | `@type: KnowledgeItem`.                                                                     |
+| `id`                      | Not sent, only used in the script's output.                                                 |
+| `author`                  | `editorName`. Without it, `--editor-name` and `--editor-email` if given.                     |
+| any other field (`itemType`, `properties`, `source`, …) | Sent as is. The API validates the values (e.g. `confidence`: `established practice`, `rule of thumb`, `unverified`), drops the fields and values it does not know and reports them as warnings, which the script prints. |
+| `appliesTo: [names]`      | `appliesTo: [group ids]`. Each name is an assembly group's CAD definition name (`identifier`). |
+| `appliesToMachine: true`  | `appliesToMachine: [machine id]`.                                                           |
+| (from the two above)      | Also `appliesToInstance`: every instance placing those groups (`…:1`, `…:2`), plus the machine's root instance if `appliesToMachine` is true. The machine page lists knowledge by instance, so this is what makes the items show there. |
+
+Database IDs are never taken from the file; they are read from the API by name. Without `--step-file` and `--machine`, or if no machine or several machines match, the script lists the uploaded machines and stops before importing. An item whose statement is already on the machine is skipped, so it can run again safely. An item that cannot be imported is printed and the next one is tried. Exit code 0 means no item failed, 1 means some failed, 2 means nothing was imported (including a failed STEP upload or processing).
 
 ## Sample data for API tests
 

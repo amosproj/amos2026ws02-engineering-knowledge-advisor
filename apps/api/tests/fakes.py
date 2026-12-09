@@ -5,7 +5,9 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, override
+from uuid import UUID
 
+import numpy as np
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from services import Record, RecordLinkedError, RecordStore, Tx, UnstorableValueError
@@ -15,6 +17,12 @@ from services.ograg.ontology import Ontology, to_list
 from services.ograg.service import OgRagService
 from services.records import ERROR_STILL_LINKED
 from services.uploads import UpAxis, Upload, UploadStatus, UploadStore
+from services.vectors import (
+    ERROR_LENGTH_MISMATCH,
+    VectorCountMismatchError,
+    VectorKind,
+    VectorStore,
+)
 
 ONTOLOGY_PATH: Path = Path(__file__).parents[1] / "ontology_v0.jsonld"
 ERROR_ESCAPE_SEQUENCE: str = (
@@ -236,6 +244,7 @@ class MemoryUploadStore(UploadStore):
     ) -> Upload | None:
         current: Upload | None = self.uploads.get(file_id)
         if current is not None and current.status in (
+            UploadStatus.QUEUED,
             UploadStatus.PROCESSING,
             UploadStatus.READY,
         ):
@@ -266,8 +275,9 @@ class MemoryUploadStore(UploadStore):
         if current is None or current.status != UploadStatus.UPLOADING:
             return None
         status: UploadStatus = (
-            UploadStatus.PROCESSING if error_code is None else UploadStatus.FAILED
+            UploadStatus.QUEUED if error_code is None else UploadStatus.FAILED
         )
+        now: datetime = datetime.now(UTC)
         self.uploads[file_id] = Upload(
             file_id,
             status,
@@ -275,12 +285,46 @@ class MemoryUploadStore(UploadStore):
             current.source_key,
             current.size_bytes,
             current.created_at,
-            datetime.now(UTC),
+            now,
+            queued_at=now if error_code is None else None,
         )
         return self.uploads[file_id]
 
     @override
     async def lock_next_to_process(self, tx: Tx) -> Upload | None:
+        raise NotImplementedError
+
+    @override
+    async def claim_next_to_process(
+        self, max_concurrent_jobs: int, tx: Tx
+    ) -> Upload | None:
+        raise NotImplementedError
+
+    @override
+    async def get_queue_positions(
+        self, file_ids: Sequence[str], tx: Tx
+    ) -> dict[str, int]:
+        requested: set[str] = set(file_ids)
+        queued: list[Upload] = sorted(
+            (
+                upload
+                for upload in self.uploads.values()
+                if upload.status == UploadStatus.QUEUED
+            ),
+            key=lambda upload: (upload.queued_at or upload.updated_at, upload.file_id),
+        )
+        return {
+            upload.file_id: position
+            for position, upload in enumerate(queued, start=1)
+            if upload.file_id in requested
+        }
+
+    @override
+    async def lock_processing(self, file_id: str, tx: Tx) -> Upload | None:
+        raise NotImplementedError
+
+    @override
+    async def release_job_lock(self, file_id: str, tx: Tx) -> None:
         raise NotImplementedError
 
     @override
@@ -387,3 +431,59 @@ def make_catalog(ograg: OgRagService | None = None) -> CatalogService:
         MemoryUploadStore(),
         MemoryStorage(),
     )
+
+
+class MemoryVectorStore(VectorStore):
+    """Brute-force in-memory ``VectorStore``. ``tx`` is ignored.
+
+    ``referenced_ids`` stands in for the hypernode table: tests set it, ``prune_vectors`` deletes the rest.
+    """
+
+    def __init__(self) -> None:
+        self.vectors: dict[VectorKind, dict[UUID, np.ndarray]] = {
+            kind: {} for kind in VectorKind
+        }
+        self.referenced_ids: dict[VectorKind, set[UUID]] = {}
+
+    @override
+    async def upsert_vectors(
+        self,
+        kind: VectorKind,
+        model: str,
+        ids: list[UUID],
+        vectors: np.ndarray,
+        tx: Tx | None = None,
+    ) -> None:
+        if len(ids) != len(vectors):
+            raise VectorCountMismatchError(
+                ERROR_LENGTH_MISMATCH.format(ids=len(ids), vectors=len(vectors))
+            )
+        for vid, vec in zip(ids, vectors, strict=True):
+            self.vectors[kind].setdefault(vid, vec.copy())
+
+    @override
+    async def delete_vectors(self, kind: VectorKind, ids: list[UUID]) -> None:
+        for vid in ids:
+            self.vectors[kind].pop(vid, None)
+
+    @override
+    async def search_vectors(
+        self, kind: VectorKind, vector: np.ndarray, k: int
+    ) -> list[tuple[UUID, float]]:
+        if k <= 0:
+            return []
+        scored: list[tuple[UUID, float]] = [
+            (vid, float(np.dot(vec, vector))) for vid, vec in self.vectors[kind].items()
+        ]
+        scored.sort(key=lambda hit: hit[1], reverse=True)
+        return scored[:k]
+
+    @override
+    async def prune_vectors(self, tx: Tx | None = None) -> int:
+        count: int = 0
+        for kind, stored in self.vectors.items():
+            keep: set[UUID] = self.referenced_ids.get(kind, set())
+            for vid in [vid for vid in stored if vid not in keep]:
+                del stored[vid]
+                count += 1
+        return count

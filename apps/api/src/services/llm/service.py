@@ -8,12 +8,12 @@ from services.llm.errors import (
     InvalidLLMRequestError,
     InvalidProviderError,
     ProviderDisabledError,
+    UnsupportedModelError,
 )
 from services.llm.models import (
     ChatRequest,
     ChatResponse,
     ChatStreamChunk,
-    ModelInfo,
     ProviderInfo,
 )
 from services.llm.providers import (
@@ -59,27 +59,29 @@ class ConfiguredLLMService(LLMServiceProtocol):
         if self._owns_client:
             await self._client.aclose()
 
-    def list_providers(self) -> list[ProviderInfo]:
+    async def list_providers(self) -> list[ProviderInfo]:
         configs: dict[str, LLMProviderSettings] = self._settings.llm_provider_settings()
-        return [
-            ProviderInfo(name=name, default_model=configs[name].default_model)
-            for name in self._providers
-        ]
-
-    async def list_models(self, provider: str | None = None) -> list[ModelInfo]:
-        if provider is not None:
-            configured: LLMProvider = self._get_provider(provider)
-            return [
-                ModelInfo(provider=provider, model=model)
-                for model in await configured.list_models()
-            ]
-
-        configs: dict[str, LLMProviderSettings] = self._settings.llm_provider_settings()
-        return [
-            ModelInfo(provider=name, model=config.default_model)
-            for name, config in configs.items()
-            if name in self._providers and config.default_model is not None
-        ]
+        providers: list[ProviderInfo] = []
+        for name, config in configs.items():
+            if name not in self._providers:
+                continue
+            default_model: str | None = config.default_model
+            if default_model is None:
+                continue
+            enabled_models: list[str] = list(
+                dict.fromkeys([default_model, *config.models])
+            )
+            if not enabled_models:
+                continue
+            providers.append(
+                ProviderInfo(
+                    provider=name,
+                    default_model=default_model,
+                    is_default_provider=(name == self._settings.llm_default_provider),
+                    enabled_models=enabled_models,
+                )
+            )
+        return providers
 
     async def complete(self, request: ChatRequest) -> ChatResponse:
         provider_name: str = self._resolve_provider_name(request.provider)
@@ -112,13 +114,17 @@ class ConfiguredLLMService(LLMServiceProtocol):
         return provider
 
     def _resolve_model(self, requested: str | None, provider: str) -> str:
-        if requested is not None:
-            return requested
-        model: str | None = self._settings.llm_provider_settings()[
-            provider
-        ].default_model
+        config: LLMProviderSettings = self._settings.llm_provider_settings()[provider]
+        model: str | None = requested or config.default_model
         if model is None:
             raise InvalidLLMRequestError(
                 "A model must be selected or configured as the provider default."
             )
+        enabled_models: list[str] = [
+            configured_model
+            for configured_model in [config.default_model, *config.models]
+            if configured_model is not None
+        ]
+        if model not in enabled_models:
+            raise UnsupportedModelError()
         return model

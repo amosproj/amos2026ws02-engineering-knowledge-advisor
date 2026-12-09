@@ -127,7 +127,7 @@ export function MachinesPage() {
 }
 
 function isProcessing(machine: MachineView) {
-    return machine.status === 'processing'
+    return ['uploading', 'queued', 'processing'].includes(machine.status)
 }
 
 function matches({ record }: MachineView, query: string) {

@@ -1,30 +1,47 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { Button, Skeleton } from '@components'
+import { Button, CopyButton, Skeleton } from '@components'
 
 import { formatDimensions, type AssemblyNode } from '../models/assembly-tree-model'
 import { assemblyGroupQuery } from '../query/machine-api'
-import { KnowledgeItems } from './knowledge-items'
 
-type AssemblyDetailsProps = {
+type PartPropertiesProps = {
     node: AssemblyNode
+    path: string
     machineName: string
 }
 
-export function AssemblyDetails({ node, machineName }: AssemblyDetailsProps) {
+export function PartProperties({ node, path, machineName }: PartPropertiesProps) {
     const group = useQuery({ ...assemblyGroupQuery(node.groupId ?? ''), enabled: !!node.groupId })
 
     return (
-        <div className="grid gap-1 p-1 text-sm">
+        <div className="grid gap-1 text-sm">
+            <dl className="grid">
+                <Detail label="Instance">{node.name}</Detail>
+                <Detail label="Path">
+                    <div className="flex items-center gap-1">
+                        <span className="min-w-0 flex-1 truncate" title={path}>
+                            {path}
+                        </span>
+                        <CopyButton
+                            key={path}
+                            value={path}
+                            label="Copy path"
+                            copiedLabel="Path copied"
+                        />
+                    </div>
+                </Detail>
+                <Detail label="Machine">{machineName}</Detail>
+            </dl>
             {!node.groupId ? (
-                <p className="text-muted-foreground">No assembly group assigned.</p>
+                <p className="text-muted-foreground py-1.5">No assembly group assigned.</p>
             ) : group.isPending ? (
-                <div className="grid gap-2">
+                <div className="grid gap-2 py-1.5">
                     <Skeleton className="h-5 w-3/4" />
                     <Skeleton className="h-5 w-1/2" />
                 </div>
             ) : group.isError ? (
-                <div className="grid gap-2">
+                <div className="grid gap-2 py-1.5">
                     <p className="text-destructive">The assembly group could not be loaded.</p>
                     <Button
                         variant="outline"
@@ -36,7 +53,7 @@ export function AssemblyDetails({ node, machineName }: AssemblyDetailsProps) {
                     </Button>
                 </div>
             ) : (
-                <dl className="grid">
+                <dl className="grid border-t pt-1">
                     <Detail label="Assembly group">{group.data.name}</Detail>
                     {group.data.identifier ? (
                         <Detail label="Identifier">{group.data.identifier}</Detail>
@@ -47,20 +64,15 @@ export function AssemblyDetails({ node, machineName }: AssemblyDetailsProps) {
                     <Detail label="Dimensions">{formatDimensions(group.data) ?? '—'}</Detail>
                 </dl>
             )}
-            <dl className="grid">
-                <Detail label="Instance">{node.name}</Detail>
-                <Detail label="Machine">{machineName}</Detail>
-            </dl>
-            <KnowledgeItems instanceId={node.id} instanceName={node.name} />
         </div>
     )
 }
 
 function Detail({ label, children }: { label: string; children: React.ReactNode }) {
     return (
-        <div className="grid grid-cols-[7rem_1fr] gap-x-3 py-1.5">
+        <div className="grid grid-cols-[6.5rem_1fr] gap-x-3 py-1.5">
             <dt className="text-muted-foreground">{label}</dt>
-            <dd className="min-w-0 wrap-anywhere">{children}</dd>
+            <dd className="min-w-0 wrap-anywhere whitespace-pre-wrap">{children}</dd>
         </div>
     )
 }

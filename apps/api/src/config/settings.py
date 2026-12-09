@@ -51,10 +51,16 @@ class LLMProviderSettings(BaseModel):
     api_key: SecretStr | None = None
     base_url: str | None = None
     default_model: str | None = None
+    models: list[str] = Field(default_factory=list)
     timeout_seconds: float = Field(
         default=DEFAULT_LLM_TIMEOUT_SECONDS, gt=0, le=MAX_LLM_TIMEOUT_SECONDS
     )
     options: dict[str, str | int | float | bool] = Field(default_factory=dict)
+
+    @field_validator("models")
+    @classmethod
+    def normalize_models(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(model.strip() for model in value if model.strip()))
 
     @field_validator("api_key", "base_url", "default_model", mode="before")
     @classmethod
@@ -100,6 +106,12 @@ class SearchSettings(BaseModel):
         return self
 
 
+class CadQueueSettings(BaseModel):
+    """Concurrency limit shared by every CAD worker using the same Postgres database."""
+
+    max_concurrent_jobs: int = Field(default=1, gt=0)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="API_",
@@ -121,6 +133,7 @@ class Settings(BaseSettings):
     embedding_model: str = DEFAULT_EMBEDDING_MODEL
 
     search: SearchSettings = Field(default_factory=SearchSettings)
+    cad_queue: CadQueueSettings = Field(default_factory=CadQueueSettings)
 
     s3_endpoint_url: str
     s3_bucket: str

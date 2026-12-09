@@ -66,6 +66,7 @@ export function createImports(queryClient: QueryClient, onChange: (items: Import
         const result = await importCadFile(job.cadFileId, file, {
             signal: job.controller.signal,
             onProgress: (percent) => update(job.machineId, { percent }),
+            onSubmitted: refresh,
             onUploaded: () => {
                 update(job.machineId, { phase: 'processing', percent: 100 })
                 refresh()

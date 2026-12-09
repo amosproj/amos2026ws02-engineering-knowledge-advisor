@@ -2,7 +2,7 @@ import json
 from collections.abc import AsyncGenerator
 from typing import Annotated
 
-from fastapi import Depends, Query, Request
+from fastapi import Depends, Request
 from fastapi.responses import StreamingResponse
 
 from api.router_builder import ApiRouterBuilder
@@ -11,7 +11,6 @@ from services import LLMService
 from services.llm import (
     ChatRequest,
     ChatResponse,
-    ModelInfo,
     ProviderInfo,
 )
 from services.llm.constants import STREAM_DONE
@@ -63,10 +62,11 @@ async def chat(body: ChatRequest, llm: LLM) -> ChatResponse:
 )
 async def chat_stream(body: ChatRequest, llm: LLM) -> ServerSentEventResponse:
     """Streams a chat completion from an LLM provider as server-sent events."""
+    stream = llm.stream(body)
 
     async def events() -> AsyncGenerator[str]:
         try:
-            async for chunk in llm.stream(body):
+            async for chunk in stream:
                 yield f"data: {chunk.model_dump_json()}\n\n"
             yield f"data: {STREAM_DONE}\n\n"
         except LLMError as exc:
@@ -84,19 +84,10 @@ async def chat_stream(body: ChatRequest, llm: LLM) -> ServerSentEventResponse:
     )
 
 
-@llm_router.get("/llm/providers")
-async def providers(llm: LLM) -> list[ProviderInfo]:
-    """Lists configured LLM providers and their default models."""
-    return llm.list_providers()
-
-
 @llm_router.get(
-    "/llm/models",
+    "/llm/providers",
     responses={422: {"model": Problem, "description": RESPONSE_DETAIL_422}},
 )
-async def models(
-    llm: LLM,
-    provider: Annotated[str | None, Query(min_length=1, max_length=40)] = None,
-) -> list[ModelInfo]:
-    """Lists models available from a provider, or from all providers when omitted."""
-    return await llm.list_models(provider)
+async def providers(llm: LLM) -> list[ProviderInfo]:
+    """Lists enabled providers with a default model, enabled models, and default-provider status."""
+    return await llm.list_providers()

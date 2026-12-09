@@ -79,13 +79,15 @@ async function start() {
     const controller = new AbortController()
     const onProgress = vi.fn()
     const onUploaded = vi.fn()
+    const onSubmitted = vi.fn()
     const result = importCadFile('cad-1', file, {
         onProgress,
         onUploaded,
+        onSubmitted,
         signal: controller.signal,
     })
     await vi.advanceTimersByTimeAsync(0)
-    return { controller, onProgress, onUploaded, result, xhr: FakeXhr.last! }
+    return { controller, onProgress, onUploaded, onSubmitted, result, xhr: FakeXhr.last! }
 }
 
 async function settle<T>(promise: Promise<T>) {
@@ -106,6 +108,20 @@ afterEach(() => {
 })
 
 describe('importCadFile', () => {
+    it('notifies the UI when the server accepts the upload into its queue', async () => {
+        vi.mocked(completeUpload).mockResolvedValue({
+            ...upload('queued'),
+            queuePosition: 2,
+        })
+        vi.mocked(getCadFile).mockResolvedValue(view('ready'))
+        const { result, xhr, onSubmitted } = await start()
+
+        xhr.respond(204)
+
+        await expect(settle(result)).resolves.toEqual({ status: 'ready' })
+        expect(onSubmitted).toHaveBeenCalledOnce()
+    })
+
     it('asks for a form, uploads, completes and polls until the file is ready', async () => {
         vi.mocked(completeUpload).mockResolvedValue(upload('processing'))
         vi.mocked(getCadFile)
@@ -136,6 +152,7 @@ describe('importCadFile', () => {
         const result = importCadFile('cad-1', file, {
             onProgress: vi.fn(),
             onUploaded: vi.fn(),
+            onSubmitted: vi.fn(),
             signal: new AbortController().signal,
         })
 
