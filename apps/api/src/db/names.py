@@ -9,6 +9,7 @@ class TableName(StrEnum):
     HYPERNODES = "ograg_hypernodes"
     FACTS = "ograg_facts"
     FACT_NODES = "ograg_fact_nodes"
+    INDEX_QUEUE = "ograg_index_queue"
 
 
 class CommonColumn(StrEnum):
@@ -62,6 +63,13 @@ class FactColumn(StrEnum):
 
 class FactNodeColumn(StrEnum):
     FACT_ID = "fact_id"
+
+
+class IndexQueueColumn(StrEnum):
+    ENQUEUED_AT = "enqueued_at"
+    ATTEMPTS = "attempts"
+    LAST_ERROR = "last_error"
+    PARKED_AT = "parked_at"
 
 
 class UploadColumn(StrEnum):

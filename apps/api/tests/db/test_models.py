@@ -12,6 +12,8 @@ from db import (
     FactNodeModel,
     HypernodeColumn,
     HypernodeModel,
+    IndexQueueColumn,
+    IndexQueueModel,
     LinkColumn,
     LinkModel,
     ModelBase,
@@ -37,6 +39,7 @@ COLUMN_NAMES: dict[type[ModelBase], set[str]] = {
         CommonColumn.LANE,
         *FactColumn,
     },
+    IndexQueueModel: {CommonColumn.ID, CommonColumn.RECORD_ID, *IndexQueueColumn},
     FactNodeModel: {
         CommonColumn.LANE,
         CommonColumn.NODE_ID,

@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from fakes import load_ontology
+from fakes import MemoryIndexQueue, load_ontology
 from helpers import recreate_tables
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -229,6 +229,7 @@ async def open_worker() -> AsyncGenerator[Worker]:
                 sessions,
                 identity_property_names=ontology.get_identity_property_names(),
             ),
+            MemoryIndexQueue(),
         )
         worker = Worker(
             engine,

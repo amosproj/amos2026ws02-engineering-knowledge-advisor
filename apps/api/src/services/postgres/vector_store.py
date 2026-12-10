@@ -23,12 +23,7 @@ from db.models import HypernodeModel, VectorModel
 from db.names import CommonColumn, VectorColumn
 from services import Tx
 from services.postgres.shared import Conditions
-from services.postgres.transaction import (
-    BATCH_SIZE,
-    get_transaction,
-    lock_index_exclusively,
-    lock_index_shared,
-)
+from services.postgres.transaction import BATCH_SIZE, get_transaction
 from services.vectors import (
     ERROR_LENGTH_MISMATCH,
     VectorCountMismatchError,
@@ -87,7 +82,6 @@ class PgVectorStore(VectorStore):
         sorted_ids: list[UUID] = [ids[i] for i in order]
         sorted_vectors: np.ndarray = vectors[order]
         async with get_transaction(self.sessions, tx) as session:
-            await lock_index_shared(session)
             for start in range(0, len(sorted_ids), VECTOR_BATCH_SIZE):
                 rows: list[dict[str, object]] = [
                     {
@@ -152,7 +146,6 @@ class PgVectorStore(VectorStore):
         # Delete in id order, so concurrent deletes lock rows in the same order and can't deadlock.
         sorted_ids: list[UUID] = sorted(set(ids))
         async with get_transaction(self.sessions, None) as session:
-            await lock_index_shared(session)
             for start in range(0, len(sorted_ids), BATCH_SIZE):
                 batch: list[UUID] = sorted_ids[start : start + BATCH_SIZE]
                 await session.execute(
@@ -164,14 +157,9 @@ class PgVectorStore(VectorStore):
 
     @override
     async def prune_vectors(self, tx: Tx | None = None) -> int:
-        """Deletes vectors no hypernode references and returns the delete count.
-
-        Takes ``INDEX_LOCK_KEY`` exclusively until the transaction ends, so it waits for indexing writes holding it
-        shared, and they wait for it.
-        """
+        """Deletes vectors no hypernode references and returns the delete count."""
         removed: int = 0
         async with get_transaction(self.sessions, tx) as session:
-            await lock_index_exclusively(session)
             for kind in VectorKind:
                 column: InstrumentedAttribute[UUID | None] = HYPERNODE_VECTOR_COLUMNS[
                     kind

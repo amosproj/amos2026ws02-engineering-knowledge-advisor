@@ -21,7 +21,9 @@ from services import (
 )
 from services.graph.graph_builder import GraphBuilder, PropertyPair, VectorBatch
 from services.ograg.ontology import Ontology, Property
+from services.postgres.index_queue import PgIndexQueue
 from services.postgres.record_store import PgRecordStore
+from services.postgres.transaction import get_transaction
 
 
 class PgKnowledgeIndex(KnowledgeIndex):
@@ -35,6 +37,7 @@ class PgKnowledgeIndex(KnowledgeIndex):
         graph: GraphStore,
         vectors: VectorStore,
         embeddings: EmbeddingService,
+        queue: PgIndexQueue,
     ) -> None:
         self.sessions = sessions
         self.ontology = ontology
@@ -42,64 +45,51 @@ class PgKnowledgeIndex(KnowledgeIndex):
         self.graph = graph
         self.vectors = vectors
         self.embeddings = embeddings
+        self.queue = queue
         self.builder = GraphBuilder(ontology, embeddings)
 
     @override
-    async def write_records(
-        self,
-        records: Sequence[Record],
-        deleted_ids: Sequence[str],
-        tx: Tx | None = None,
-    ) -> None:
-        replace_ids: list[str] = list(
-            dict.fromkeys([*(record.id for record in records), *deleted_ids])
-        )
-        if not replace_ids:
+    async def index_records(self, record_ids: Sequence[str]) -> None:
+        requested_ids = list(dict.fromkeys(record_ids))
+        if not requested_ids:
             return
 
-        async with self.records.open_transaction(tx) as own:
-            # locked before they are read, so concurrent writes rewrite a linking record's facts one after the other
-            await self.records.lock_linking_records(replace_ids, own)
-            records_to_index: list[Record] = await self._records_to_index(
-                records, replace_ids, deleted_ids, own
+        async with get_transaction(self.sessions, None) as read_tx:
+            found: list[Record] = await self.records.get_records(requested_ids, read_tx)
+            linking: list[Record] = await self.records.get_linking_records(
+                requested_ids, read_tx
+            )
+            records_to_index = list(
+                {record.id: record for record in [*found, *linking]}.values()
             )
             identity_pairs: dict[str, list[PropertyPair]] = await self._identity_pairs(
-                records_to_index, own
+                records_to_index, read_tx
             )
-            facts: list[FactRow]
-            vector_batches: dict[VectorKind, VectorBatch]
-            facts, vector_batches = await self.builder.build(
-                records_to_index, identity_pairs
-            )
+        found_ids: set[str] = {record.id for record in found}
+        deleted_ids: list[str] = [
+            record_id for record_id in requested_ids if record_id not in found_ids
+        ]
 
+        facts: list[FactRow]
+        vector_batches: dict[VectorKind, VectorBatch]
+        facts, vector_batches = await self.builder.build(
+            records_to_index, identity_pairs
+        )
+
+        async with get_transaction(self.sessions, None) as write_tx:
             for kind, (ids, matrix) in vector_batches.items():
                 await self.vectors.upsert_vectors(
-                    kind, self.embeddings.name, ids, matrix, own
+                    kind, self.embeddings.name, ids, matrix, write_tx
                 )
-
-            replaced_ids: list[str] = list(
-                dict.fromkeys(
-                    [*(record.id for record in records_to_index), *deleted_ids]
-                )
+            await self.graph.replace_facts(
+                [*(record.id for record in records_to_index), *deleted_ids],
+                facts,
+                write_tx,
             )
-            await self.graph.replace_facts(replaced_ids, facts, own)
 
-    async def _records_to_index(
-        self,
-        records: Sequence[Record],
-        replace_ids: Sequence[str],
-        deleted_ids: Sequence[str],
-        tx: Tx | None,
-    ) -> list[Record]:
-        linking_records: list[Record] = await self.records.get_linking_records(
-            replace_ids, tx
-        )
-        by_id: dict[str, Record] = {
-            record.id: record for record in [*records, *linking_records]
-        }
-        for record_id in deleted_ids:
-            by_id.pop(record_id, None)
-        return list(by_id.values())
+    @override
+    async def is_index_complete(self) -> bool:
+        return not await self.queue.has_pending()
 
     async def _identity_pairs(
         self, records: Sequence[Record], tx: Tx | None

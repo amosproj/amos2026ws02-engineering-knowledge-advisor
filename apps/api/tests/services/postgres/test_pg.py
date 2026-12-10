@@ -7,7 +7,7 @@ from enum import StrEnum
 from typing import Any
 
 import pytest
-from fakes import MemoryStorage, load_ontology
+from fakes import MemoryIndexQueue, MemoryStorage, load_ontology
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from helpers import assert_mentions, recreate_tables
@@ -106,7 +106,7 @@ def create_service_on(engine: AsyncEngine) -> OgRagService:
         create_sessionmaker(engine),
         identity_property_names=ontology.get_identity_property_names(),
     )
-    return OgRagService(ontology, store)
+    return OgRagService(ontology, store, MemoryIndexQueue())
 
 
 @pytest.mark.parametrize(

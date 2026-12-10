@@ -232,17 +232,6 @@ class PgRecordStore(RecordStore):
                 )
 
     @override
-    async def lock_linking_records(self, target_ids: Sequence[str], tx: Tx) -> None:
-        linking_ids: set[str] = set()
-        async with get_transaction(self.sessions, tx) as session:
-            for batch in get_batches(list(target_ids)):
-                stmt: Select[str] = select(LinkModel.record_id).where(
-                    Conditions.match_any(LinkModel.target_id, batch)
-                )
-                linking_ids.update(await session.scalars(stmt))
-            await self.lock_records(list(linking_ids), session)
-
-    @override
     async def lock_tree_links(self, cls: str, tx: Tx) -> None:
         key: ColumnElement[int] = func.hashtextextended(TREE_LOCK_PREFIX + cls, 0)
         async with get_transaction(self.sessions, tx) as session:

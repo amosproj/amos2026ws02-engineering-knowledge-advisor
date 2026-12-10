@@ -82,7 +82,6 @@ class VectorStore(Protocol):
 
         Run after ``GraphStore.prune_nodes()`` when records were deleted, so their now unused vectors go too.
         Must not run concurrently with indexing writes: it can delete a vector that a not-yet-committed write just
-        referenced. Implementations take an exclusive lock for the prune; indexing writes must hold the matching
-        shared lock (Postgres: ``pg_advisory_xact_lock_shared(INDEX_LOCK_KEY)``) in their transaction.
+        referenced. Only the indexer writes and prunes the index, so it runs the prune between its writes.
         """
         ...

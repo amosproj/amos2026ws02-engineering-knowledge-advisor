@@ -36,6 +36,7 @@ from db.names import (
     FactColumn,
     FactNodeColumn,
     HypernodeColumn,
+    IndexQueueColumn,
     LinkColumn,
     RecordColumn,
     SystemColumn,
@@ -341,3 +342,25 @@ def _define_fact_node_indices() -> None:
 
 
 _define_fact_node_indices()
+
+
+class IndexQueueModel(ModelBase):
+    """Queue of record ids to index. Writers only insert rows. No foreign key: a row may outlive its record."""
+
+    __tablename__ = TableName.INDEX_QUEUE
+
+    id: Mapped[int] = _create_counter_key()
+    record_id: Mapped[str] = mapped_column(
+        CommonColumn.RECORD_ID, String, nullable=False
+    )
+    enqueued_at: Mapped[datetime] = _create_timestamp(IndexQueueColumn.ENQUEUED_AT)
+    attempts: Mapped[int] = mapped_column(
+        IndexQueueColumn.ATTEMPTS, Integer, nullable=False, server_default=text("0")
+    )
+    last_error: Mapped[str | None] = mapped_column(IndexQueueColumn.LAST_ERROR, Text)
+    parked_at: Mapped[datetime | None] = mapped_column(
+        IndexQueueColumn.PARKED_AT, DateTime(timezone=True)
+    )
+
+
+_define_column_index(IndexQueueModel.get_table(), CommonColumn.RECORD_ID)

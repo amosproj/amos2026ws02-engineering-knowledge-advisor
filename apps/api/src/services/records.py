@@ -218,11 +218,6 @@ class RecordStore(Protocol):
         ...
 
     @abstractmethod
-    async def lock_linking_records(self, target_ids: Sequence[str], tx: Tx) -> None:
-        """Locks the records that link to any of ``target_ids`` in id order until ``tx`` ends, like ``lock_record``."""
-        ...
-
-    @abstractmethod
     async def lock_tree_links(self, cls: str, tx: Tx) -> None:
         """Locks the tree links of class ``cls`` until ``tx`` ends, so writes that add such links wait for each other."""
         ...

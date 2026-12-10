@@ -26,7 +26,6 @@ from logger import logger
 from services import ConflictError
 from services.catalog import CatalogService
 from services.object_storage import ObjectStorageError
-from services.postgres.vector_store import PgVectorStore
 from worker.cad.cleanup import delete_orphan_objects, expire_abandoned_uploads
 from worker.cad.errors import StopRequested
 from worker.cad.processing import process_next_cad_upload
@@ -73,7 +72,7 @@ async def run() -> None:
     engine: AsyncEngine = create_engine(settings)
     sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
     catalog: CatalogService = create_catalog_service(
-        settings, create_ograg_service(settings, sessions, PgVectorStore(sessions))
+        settings, create_ograg_service(settings, sessions)
     )
     jobs: int = settings.cad_queue.max_concurrent_jobs
     heartbeat: Heartbeat = Heartbeat(HEARTBEAT_FILE, jobs + 1)

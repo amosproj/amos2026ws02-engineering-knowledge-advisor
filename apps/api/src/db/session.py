@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import (
 
 from config.settings import Settings
 from logger import logger
-from services import LLMService, VectorStore
+from services import LLMService
 from services.catalog import CatalogService
 from services.embedding.service import FastEmbedService
 from services.graph.graph_store import PgGraphStore
@@ -18,8 +18,10 @@ from services.graph.knowledge_index import PgKnowledgeIndex
 from services.llm.service import ConfiguredLLMService
 from services.ograg.ontology import Ontology
 from services.ograg.service import OgRagService
+from services.postgres.index_queue import PgIndexQueue
 from services.postgres.record_store import PgRecordStore
 from services.postgres.upload_store import PgUploadStore
+from services.postgres.vector_store import PgVectorStore
 from services.s3 import S3ObjectStorage
 
 ERROR_NO_DATABASE_URL: str = "API_DATABASE_URL is not set"
@@ -61,11 +63,9 @@ async def get_session(request: Request) -> AsyncGenerator[AsyncSession]:
 
 
 def create_ograg_service(
-    settings: Settings,
-    sessions: async_sessionmaker[AsyncSession],
-    vector_store: VectorStore,
+    settings: Settings, sessions: async_sessionmaker[AsyncSession]
 ) -> OgRagService:
-    """The record service, optionally connected to its derived knowledge index.
+    """The record service, enqueueing written records for the derived knowledge index.
 
     Raises:
         OSError, json.JSONDecodeError, OntologyError: the ontology cannot be read or is malformed.
@@ -75,19 +75,29 @@ def create_ograg_service(
         sessions,
         identity_property_names=ontology.get_identity_property_names(),
     )
-    embeddings = FastEmbedService(settings)
-    index = PgKnowledgeIndex(
+    logger.info(
+        LOG_ONTOLOGY.format(path=settings.ontology_path, version=ontology.version)
+    )
+    return OgRagService(ontology, store, PgIndexQueue(sessions))
+
+
+def create_knowledge_index(
+    settings: Settings,
+    sessions: async_sessionmaker[AsyncSession],
+    ontology: Ontology,
+    store: PgRecordStore,
+    queue: PgIndexQueue,
+) -> PgKnowledgeIndex:
+    """The knowledge index on Postgres with the configured embedding model, for the indexer."""
+    return PgKnowledgeIndex(
         sessions,
         ontology,
         store,
         PgGraphStore(sessions),
-        vector_store,
-        embeddings,
+        PgVectorStore(sessions),
+        FastEmbedService(settings),
+        queue,
     )
-    logger.info(
-        LOG_ONTOLOGY.format(path=settings.ontology_path, version=ontology.version)
-    )
-    return OgRagService(ontology, store, index)
 
 
 def create_catalog_service(settings: Settings, ograg: OgRagService) -> CatalogService:

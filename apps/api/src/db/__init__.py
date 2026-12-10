@@ -2,6 +2,7 @@ from db.model_base import ModelBase as ModelBase
 from db.models import FactModel as FactModel
 from db.models import FactNodeModel as FactNodeModel
 from db.models import HypernodeModel as HypernodeModel
+from db.models import IndexQueueModel as IndexQueueModel
 from db.models import LinkModel as LinkModel
 from db.models import RecordModel as RecordModel
 from db.models import UploadModel as UploadModel
@@ -12,6 +13,7 @@ from db.names import CommonColumn as CommonColumn
 from db.names import FactColumn as FactColumn
 from db.names import FactNodeColumn as FactNodeColumn
 from db.names import HypernodeColumn as HypernodeColumn
+from db.names import IndexQueueColumn as IndexQueueColumn
 from db.names import LinkColumn as LinkColumn
 from db.names import RecordColumn as RecordColumn
 from db.names import TableName as TableName

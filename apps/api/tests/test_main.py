@@ -4,15 +4,14 @@ import pytest
 from fastapi import FastAPI
 
 import main
-from services.postgres.vector_store import PgVectorStore
 
 
 @pytest.mark.anyio
-async def test_lifespan_connects_ograg_service_to_postgres_vector_store(
+async def test_lifespan_creates_ograg_service_from_settings_and_sessions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     settings: object = SimpleNamespace(profile="test")
-    sessions: object = object()
+    sessions = object()
     captured: dict[str, object] = {}
 
     class FakeEngine:
@@ -24,13 +23,10 @@ async def test_lifespan_connects_ograg_service_to_postgres_vector_store(
             pass
 
     def create_ograg_service(
-        received_settings: object,
-        received_sessions: object,
-        vector_store: PgVectorStore,
+        received_settings: object, received_sessions: object
     ) -> object:
         captured["settings"] = received_settings
         captured["sessions"] = received_sessions
-        captured["vector_store"] = vector_store
         return object()
 
     monkeypatch.setattr(main, "get_settings", lambda: settings)
@@ -43,9 +39,7 @@ async def test_lifespan_connects_ograg_service_to_postgres_vector_store(
     )
 
     async with main.lifespan(FastAPI()):
-        vector_store: object = captured["vector_store"]
-        assert isinstance(vector_store, PgVectorStore)
-        assert vector_store.sessions is sessions
+        pass
 
     assert captured["settings"] is settings
     assert captured["sessions"] is sessions

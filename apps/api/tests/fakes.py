@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from services import Record, RecordLinkedError, RecordStore, Tx, UnstorableValueError
 from services.catalog import CatalogService
+from services.index_queue import IndexQueue
 from services.object_storage import ObjectStorage, StoredObject
 from services.ograg.ontology import Ontology, to_list
 from services.ograg.service import OgRagService
@@ -47,6 +48,23 @@ def _check_storable(value: object) -> None:
     elif isinstance(value, (list, tuple)):
         for val in value:
             _check_storable(val)
+
+
+class MemoryIndexQueue(IndexQueue):
+    """Records the ids that were enqueued. ``tx`` is ignored (there is nothing to join)."""
+
+    def __init__(self) -> None:
+        self.enqueued: list[str] = []
+        self.enqueued_all: int = 0
+
+    @override
+    async def enqueue_records(self, record_ids: Sequence[str], tx: Tx) -> None:
+        self.enqueued.extend(record_ids)
+
+    @override
+    async def enqueue_all_records(self, tx: Tx) -> int:
+        self.enqueued_all += 1
+        return 0
 
 
 class MemoryRecordStore(RecordStore):
@@ -159,10 +177,6 @@ class MemoryRecordStore(RecordStore):
         pass
 
     @override
-    async def lock_linking_records(self, target_ids: Sequence[str], tx: Tx) -> None:
-        pass
-
-    @override
     async def lock_tree_links(self, cls: str, tx: Tx) -> None:
         pass
 
@@ -229,13 +243,14 @@ def build_ontology_with(*items: dict[str, Any]) -> Ontology:
 def make_service(
     ontology: Ontology | None = None, store: RecordStore | None = None
 ) -> OgRagService:
-    """A record service on the in-memory store (or on ``store``), without an index."""
+    """A record service on the in-memory store (or on ``store``) and an in-memory queue."""
     ontology = ontology or load_ontology()
     return OgRagService(
         ontology,
         store
         if store is not None
         else MemoryRecordStore(ontology.get_identity_property_names()),
+        MemoryIndexQueue(),
     )
 
 

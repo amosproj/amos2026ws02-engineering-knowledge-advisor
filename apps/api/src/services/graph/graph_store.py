@@ -10,13 +10,7 @@ from db.models import FactModel, FactNodeModel, HypernodeModel
 from db.names import CommonColumn, FactColumn, FactNodeColumn, HypernodeColumn
 from services import FactRow, FactView, GraphStore, HypernodeSpec, Tx
 from services.postgres.shared import Conditions, Statements
-from services.postgres.transaction import (
-    BATCH_SIZE,
-    get_batches,
-    get_transaction,
-    lock_index_exclusively,
-    lock_index_shared,
-)
+from services.postgres.transaction import BATCH_SIZE, get_batches, get_transaction
 
 HYPERNODE_SEPARATOR: str = "\x00"
 FACT_RECORD_ID_MISMATCH_ERROR: str = "each fact record_id must be in record_ids"
@@ -39,7 +33,6 @@ class PgGraphStore(GraphStore):
         specs: dict[UUID, HypernodeSpec] = self._collect_specs(record_ids, facts)
 
         async with get_transaction(self.sessions, tx) as session:
-            await lock_index_shared(session)
             for batch in get_batches(record_ids):
                 await session.execute(
                     delete(FactModel).where(
@@ -178,7 +171,6 @@ class PgGraphStore(GraphStore):
     @override
     async def prune_nodes(self) -> int:
         async with get_transaction(self.sessions, None) as session:
-            await lock_index_exclusively(session)
             result: CursorResult = cast(
                 CursorResult,
                 await session.execute(

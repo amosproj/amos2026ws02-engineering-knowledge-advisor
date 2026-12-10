@@ -9,7 +9,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from fakes import ONTOLOGY_PATH, load_ontology
+from fakes import ONTOLOGY_PATH, MemoryIndexQueue, load_ontology
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from helpers import EXTENSIONS, S3_ENV
@@ -135,6 +135,7 @@ def client(
                 app.state.sessions,
                 identity_property_names=ontology.get_identity_property_names(),
             ),
+            MemoryIndexQueue(),
         )
         app.state.catalog = CatalogService(
             app.state.ograg,
