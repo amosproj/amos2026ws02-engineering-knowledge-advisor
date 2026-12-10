@@ -10,12 +10,12 @@ from step_documents import DocumentBuilder, box
 from vtkmodules.util.numpy_support import vtk_to_numpy
 from vtkmodules.vtkIOImage import vtkPNGReader
 
-from cad_file_worker import preview
-from cad_file_worker.errors import StopRequested
-from cad_file_worker.preview import create_preview
 from services.cad.errors import PreviewError
 from services.cad.glb_generator import GlbGenerator
 from services.cad.step_parser import StepParser
+from worker.cad import preview
+from worker.cad.errors import StopRequested
+from worker.cad.preview import create_preview
 
 TIMEOUT: int = 60
 

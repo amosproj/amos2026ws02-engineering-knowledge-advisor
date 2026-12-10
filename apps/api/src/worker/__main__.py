@@ -1,6 +1,6 @@
-"""CAD file worker: checks uploaded STEP files and cleans up abandoned uploads and orphan objects.
+"""Worker: checks uploaded STEP files and cleans up abandoned uploads and orphan objects.
 
-Run with `python -m cad_file_worker`. See the "Storage and background jobs" section of the api/README.
+Run with `python -m worker`. See the "Storage and background jobs" section of the api/README.
 """
 
 import asyncio
@@ -15,9 +15,6 @@ from pathlib import Path
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from cad_file_worker.cleanup import delete_orphan_objects, expire_abandoned_uploads
-from cad_file_worker.errors import StopRequested
-from cad_file_worker.processing import process_next_cad_upload
 from config.settings import Settings, get_settings
 from db.session import (
     create_catalog_service,
@@ -30,12 +27,15 @@ from services import ConflictError
 from services.catalog import CatalogService
 from services.object_storage import ObjectStorageError
 from services.postgres.vector_store import PgVectorStore
+from worker.cad.cleanup import delete_orphan_objects, expire_abandoned_uploads
+from worker.cad.errors import StopRequested
+from worker.cad.processing import process_next_cad_upload
 
 PROCESSING_POLL_SECONDS: int = 2
 RETRY_PAUSE_SECONDS: int = 30
 CLEANUP_INTERVAL_SECONDS: int = 60 * 60
 
-HEARTBEAT_FILE: Path = Path("/tmp/cad-file-worker-heartbeat")
+HEARTBEAT_FILE: Path = Path("/tmp/worker-heartbeat")
 HEARTBEAT_INTERVAL_SECONDS: int = 10
 HEARTBEAT_STALE_SECONDS: int = 45
 
@@ -95,7 +95,7 @@ async def run() -> None:
                 )
     finally:
         await engine.dispose()
-    logger.info("CAD file worker stopped")
+    logger.info("Worker stopped")
 
 
 async def _run_jobs(
@@ -165,5 +165,5 @@ def _stop(*_: object) -> None:
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     signal.signal(signal.SIGTERM, _stop)
-    logger.info("CAD file worker started")
+    logger.info("Worker started")
     asyncio.run(run())

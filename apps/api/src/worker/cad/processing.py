@@ -11,10 +11,6 @@ from typing import BinaryIO
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from cad_file_worker.conversion import Conversion, convert_step_file
-from cad_file_worker.errors import ConversionTimeoutError, StopRequested
-from cad_file_worker.preview import create_preview
-from cad_file_worker.step_file import StepFileScan, scan_step_file
 from logger import logger
 from services import UnstorableValueError
 from services.cad.errors import PreviewError, StepImportError
@@ -31,6 +27,10 @@ from services.catalog.files import (
 from services.object_storage import ObjectStorageError
 from services.ograg.service import ParentLimitError, RecordError
 from services.uploads import Upload, UploadStore
+from worker.cad.conversion import Conversion, convert_step_file
+from worker.cad.errors import ConversionTimeoutError, StopRequested
+from worker.cad.preview import create_preview
+from worker.cad.step_file import StepFileScan, scan_step_file
 
 CHUNK_SIZE: int = 8 * 1024 * 1024
 MAX_PROCESSING_SECONDS: int = 30 * 60

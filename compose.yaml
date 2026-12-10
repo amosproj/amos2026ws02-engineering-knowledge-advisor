@@ -161,10 +161,10 @@ services:
         condition: service_started
     restart: "no"
 
-  cad-file-worker:
+  worker:
     image: engineering-knowledge-advisor-api:local
     pull_policy: never
-    command: ["uv", "run", "--no-sync", "python", "-m", "cad_file_worker"]
+    command: ["uv", "run", "--no-sync", "python", "-m", "worker"]
     environment: *api-environment
     depends_on:
       migrate:
@@ -174,7 +174,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "find /tmp/cad-file-worker-heartbeat -mmin -1 | grep -q .",
+          "find /tmp/worker-heartbeat -mmin -1 | grep -q .",
         ]
       interval: 30s
       timeout: 5s

@@ -25,8 +25,8 @@ flowchart TB
         llm["LLM adapter<br/>one interface: complete, stream"]
     end
 
-    subgraph workerc["cad-file-worker container"]
-        cad["CAD file worker<br/>STEP check, parse, GLB<br/>(parser in a child process)"]
+    subgraph workerc["worker container"]
+        cad["worker<br/>STEP check, parse, GLB<br/>(parser in a child process)"]
     end
 
     subgraph datac["data layer"]
@@ -61,7 +61,7 @@ flowchart TB
 
 **Main flows**
 
-- **Upload (Creator):** frontend → `/api` registers CAD file and signs an upload form → browser uploads file straight to MinIO → CAD file worker checks and parses it in the background → assembly tree stored as records in PostgreSQL, 3D model (GLB) in MinIO → records indexed into the OG-RAG hypergraph with the local embedding model (planned).
+- **Upload (Creator):** frontend → `/api` registers CAD file and signs an upload form → browser uploads file straight to MinIO → worker checks and parses it in the background → assembly tree stored as records in PostgreSQL, 3D model (GLB) in MinIO → records indexed into the OG-RAG hypergraph with the local embedding model (planned).
 - **Question (Reader or Agent):** frontend or MCP → `/api` → RAG layer finds the closest facts in the hypergraph (pgvector, pg_trgm) → LLM adapter sends question + facts to the selected model → answer citing its facts, or a refusal.
 
 <div class="page-break"></div>
@@ -91,7 +91,7 @@ flowchart LR
         abase["src/model, config,<br/>handler, logger"]
         amcp["src/api/mcp<br/>MCP endpoint"]
 
-        aworker["src/cad_file_worker<br/>queue, conversion, cleanup"]
+        aworker["src/worker<br/>queue, conversion, cleanup"]
 
         acad["src/services/cad<br/>STEP parser, GLB, to records"]
         acat["src/services/catalog<br/>records, tree, uploads, files"]
@@ -141,9 +141,9 @@ flowchart LR
 | Folder          | Content                                                                                             |
 |-----------------|-----------------------------------------------------------------------------------------------------|
 | `apps/web`      | React single-page app, built by Vite, served by Nginx                                               |
-| `apps/api`      | FastAPI service and CAD file worker: routers, CAD parser, RAG, LLM adapter, data access, migrations |
+| `apps/api`      | FastAPI service and worker: routers, CAD parser, RAG, LLM adapter, data access, migrations          |
 | `infra`         | Nginx and PostgreSQL configuration used by Docker Compose                                           |
-| `Documentation` | Architecture, API conventions, OpenAPI contract                                               |
+| `Documentation` | Architecture, API conventions, OpenAPI contract                                                     |
 | `Deliverables`  | Sprint deliverables (PDFs, images)                                                                  |
 
 <div class="page-break"></div>
@@ -191,7 +191,7 @@ means part of the current setup, *planned* means decided but not implemented,
 browser. Nginx serves the frontend and forwards `/api/*` to the backend, so
 both share one origin and no CORS setup is needed. The FastAPI backend is the
 single entry point for all business logic: it stores files in MinIO, reads and
-writes PostgreSQL directly, queues uploaded CAD files for the CAD file worker,
+writes PostgreSQL directly, queues uploaded CAD files for the worker,
 and answers questions through the RAG layer and the LLM adapter. AI agents may later use the same
 functions through an MCP endpoint, which reuses the REST services instead of
 duplicating them. The REST API is described by an OpenAPI file exported from
@@ -223,7 +223,7 @@ folders.
 - **OG-RAG on a knowledge hypergraph over generic domain records.**
   [`knowledge-retrieval.md`](knowledge-retrieval.md). The layer sits behind its
   own module, so it does not affect the frontend or the API.
-- **CAD files processed by a worker, STEP first.** A separate `cad-file-worker`
+- **CAD files processed by a worker, STEP first.** A separate `worker`
   container picks uploaded files from a queue in PostgreSQL, so large files
   never block the API. It parses each file with Open CASCADE in a child process,
   so a crash or hang of the C++ library does not kill the worker, imports the

@@ -1,4 +1,4 @@
-"""The CAD file worker on a scratch Postgres, with an in-memory object storage."""
+"""The worker on a scratch Postgres, with an in-memory object storage."""
 
 import asyncio
 import gzip
@@ -23,10 +23,6 @@ from sqlalchemy.ext.asyncio import (
 )
 from step_documents import DocumentBuilder, box
 
-from cad_file_worker import cleanup, processing
-from cad_file_worker.cleanup import delete_orphan_objects, expire_abandoned_uploads
-from cad_file_worker.conversion import Conversion
-from cad_file_worker.processing import process_next_cad_upload
 from logger import logger
 from services import Record
 from services.cad.errors import PreviewError
@@ -37,6 +33,10 @@ from services.ograg.service import OgRagService
 from services.postgres.record_store import PgRecordStore
 from services.postgres.upload_store import PgUploadStore
 from services.uploads import Upload, UploadStatus
+from worker.cad import cleanup, processing
+from worker.cad.cleanup import delete_orphan_objects, expire_abandoned_uploads
+from worker.cad.conversion import Conversion
+from worker.cad.processing import process_next_cad_upload
 
 URL: str = os.environ.get("API_TEST_DATABASE_URL", "")
 pytestmark = pytest.mark.skipif(

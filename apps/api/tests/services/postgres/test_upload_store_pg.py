@@ -1,4 +1,4 @@
-"""The upload store on a scratch Postgres: what the API and the CAD file worker rely on."""
+"""The upload store on a scratch Postgres: what the API and the worker rely on."""
 
 import asyncio
 import os
