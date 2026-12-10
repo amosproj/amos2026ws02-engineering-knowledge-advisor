@@ -113,6 +113,26 @@ class CadQueueSettings(BaseModel):
     max_concurrent_jobs: int = Field(default=1, gt=0)
 
 
+class IndexerSettings(BaseModel):
+    """Settings of the worker's indexer that can be configured with ``API_INDEXER__*``.
+
+    Attributes:
+        poll_seconds: pause between rounds while the queue is empty.
+        batch_size: count of records indexed per round.
+        max_attempts: after how many attempts a record is parked.
+        retry_parked_seconds: when parked records are retried.
+        prune_interval_seconds: time between unused hypernodes + vectors prunes.
+        report_parked_seconds: time between parked record logs.
+    """
+
+    poll_seconds: float = Field(default=1.0, gt=0)
+    batch_size: int = Field(default=50, gt=0)
+    max_attempts: int = Field(default=3, gt=0)
+    retry_parked_seconds: float = Field(default=3600, gt=0)
+    prune_interval_seconds: float = Field(default=3600, gt=0)
+    report_parked_seconds: float = Field(default=3600, gt=0)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="API_",
@@ -140,6 +160,7 @@ class Settings(BaseSettings):
 
     search: SearchSettings = Field(default_factory=SearchSettings)
     cad_queue: CadQueueSettings = Field(default_factory=CadQueueSettings)
+    indexer: IndexerSettings = Field(default_factory=IndexerSettings)
 
     s3_endpoint_url: str
     s3_bucket: str

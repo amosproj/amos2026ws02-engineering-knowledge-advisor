@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import override
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -49,7 +49,11 @@ class PgKnowledgeIndex(KnowledgeIndex):
         self.builder = GraphBuilder(ontology, embeddings)
 
     @override
-    async def index_records(self, record_ids: Sequence[str]) -> None:
+    async def index_records(
+        self,
+        record_ids: Sequence[str],
+        fence: Callable[[Tx], Awaitable[None]] | None = None,
+    ) -> None:
         requested_ids = list(dict.fromkeys(record_ids))
         if not requested_ids:
             return
@@ -77,6 +81,8 @@ class PgKnowledgeIndex(KnowledgeIndex):
         )
 
         async with get_transaction(self.sessions, None) as write_tx:
+            if fence is not None:
+                await fence(write_tx)
             for kind, (ids, matrix) in vector_batches.items():
                 await self.vectors.upsert_vectors(
                     kind, self.embeddings.name, ids, matrix, write_tx

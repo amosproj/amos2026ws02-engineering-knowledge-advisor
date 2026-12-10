@@ -26,7 +26,7 @@ flowchart TB
     end
 
     subgraph workerc["worker container"]
-        cad["worker<br/>STEP check, parse, GLB<br/>(parser in a child process)"]
+        cad["worker<br/>STEP check, parse, GLB<br/>(parser in a child process)<br/>indexer: facts of saved records"]
     end
 
     subgraph datac["data layer"]
@@ -46,6 +46,7 @@ flowchart TB
     mcp --> rest
     cad -- "pick queued uploads, store assembly tree" --> db
     cad -- "read STEP file, store GLB" --> s3
+    cad -- "index queued records: facts, vectors" --> db
     
     rest -- "SQL" --> db
     rest -- "store / load files" --> s3
@@ -61,7 +62,7 @@ flowchart TB
 
 **Main flows**
 
-- **Upload (Creator):** frontend → `/api` registers CAD file and signs an upload form → browser uploads file straight to MinIO → worker checks and parses it in the background → assembly tree stored as records in PostgreSQL, 3D model (GLB) in MinIO → records indexed into the OG-RAG hypergraph with the local embedding model (planned).
+- **Upload (Creator):** frontend → `/api` registers CAD file and signs an upload form → browser uploads file straight to MinIO → worker checks and parses it in the background → assembly tree stored as records in PostgreSQL, 3D model (GLB) in MinIO → each record write queues the record, and the worker's indexer rebuilds its facts in the OG-RAG hypergraph with the local embedding model, about a second later.
 - **Question (Reader or Agent):** frontend or MCP → `/api` → RAG layer finds the closest facts in the hypergraph (pgvector, pg_trgm) → LLM adapter sends question + facts to the selected model → answer citing its facts, or a refusal.
 
 <div class="page-break"></div>
@@ -91,7 +92,7 @@ flowchart LR
         abase["src/model, config,<br/>handler, logger"]
         amcp["src/api/mcp<br/>MCP endpoint"]
 
-        aworker["src/worker<br/>queue, conversion, cleanup"]
+        aworker["src/worker<br/>queue, conversion, cleanup, indexer"]
 
         acad["src/services/cad<br/>STEP parser, GLB, to records"]
         acat["src/services/catalog<br/>records, tree, uploads, files"]
@@ -236,6 +237,12 @@ folders.
   STEP (ISO 10303) is the vendor-neutral format all major CAD tools
   export, with open-source parsers. Other formats can be added as further
   parsers.
+- **Search facts rebuilt by one indexer in the worker.** A record write only
+  adds the record to the `ograg_index_queue` table in its own transaction. The
+  worker holding the indexer lead (a PostgreSQL advisory lock) rebuilds facts
+  and vectors from that queue, and each of its writes checks the lead first.
+  Reasons in [`knowledge-retrieval.md`](knowledge-retrieval.md), logs and
+  settings in [`apps/api/README.md`](../../apps/api/README.md).
 - **MinIO for files.** CAD files and documents are large binaries and do not
   belong in the database. MinIO speaks the S3 API, so the same code works with
   any S3-compatible storage. All data lives in Docker volumes on disk.

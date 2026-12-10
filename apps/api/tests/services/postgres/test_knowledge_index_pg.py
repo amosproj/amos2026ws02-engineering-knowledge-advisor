@@ -1,14 +1,17 @@
 import asyncio
 from datetime import UTC, datetime
 
-import numpy as np
 import pytest
-from fakes import load_ontology
+from fakes import (
+    EMBEDDING_MODEL_NAME,
+    FixedEmbeddingService,
+    WaitingEmbeddingService,
+    load_ontology,
+)
 from sqlalchemy import TextClause, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_pg import URL, open_fresh_tables, run_async
 
-from config.settings import get_schema_settings
 from db import FactModel, RecordModel, VectorModel
 from db.session import create_sessionmaker
 from services import GraphStore, JsonObject, Link, Record, VectorKind
@@ -26,7 +29,6 @@ pytestmark = pytest.mark.skipif(
 
 GROUP_ID: str = "AG-graph-index-e2e"
 ITEM_ID: str = "KI-graph-index-e2e"
-MODEL_NAME: str = "test:embeddings"
 # a record write waiting for the indexer would take longer
 FINISH_SECONDS: float = 1.0
 START_SECONDS: float = 5.0
@@ -34,33 +36,6 @@ OPEN_TRANSACTIONS: TextClause = text(
     "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
     " AND state LIKE 'idle in transaction%' AND pid <> pg_backend_pid()"
 )
-
-
-class FixedEmbeddingService:
-    name: str = MODEL_NAME
-
-    async def embed_texts(self, texts: list[str]) -> np.ndarray:
-        dimensions: int = get_schema_settings().embedding_dimensions
-        vectors: np.ndarray = np.zeros((len(texts), dimensions), dtype=np.float32)
-        for index in range(len(texts)):
-            vectors[index, index % dimensions] = 1.0
-        return vectors
-
-    async def embed_query(self, query_text: str) -> np.ndarray:
-        raise NotImplementedError
-
-
-class WaitingEmbeddingService(FixedEmbeddingService):
-    """Embeds only after ``released`` is set, and sets ``started`` when it begins waiting."""
-
-    def __init__(self) -> None:
-        self.started = asyncio.Event()
-        self.released = asyncio.Event()
-
-    async def embed_texts(self, texts: list[str]) -> np.ndarray:
-        self.started.set()
-        await self.released.wait()
-        return await super().embed_texts(texts)
 
 
 def make_group(ontology_version: str, name: str) -> Record:
@@ -162,7 +137,7 @@ def test_knowledge_index_persists_and_replaces_graph_facts_end_to_end() -> None:
                 VectorKind.KEY.value,
                 VectorKind.VALUE.value,
             }
-            assert {row.model for row in vector_rows} == {MODEL_NAME}
+            assert {row.model for row in vector_rows} == {EMBEDDING_MODEL_NAME}
 
             updated_group: Record = make_group(version, "Updated input tray")
             await records.save_records([updated_group])

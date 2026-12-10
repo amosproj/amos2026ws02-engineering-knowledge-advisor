@@ -9,6 +9,7 @@ from sqlalchemy import (
     ColumnElement,
     Row,
     Table,
+    distinct,
     exists,
     func,
     insert,
@@ -161,3 +162,26 @@ class PgIndexQueue(IndexQueue):
                     )
                 )
             )
+
+    async def get_lag(self) -> tuple[int, float]:
+        """Returns the count of records with an unparked row and the age in seconds of the oldest such row."""
+        unparked: ColumnElement[bool] = self.table.c[IndexQueueColumn.PARKED_AT].is_(
+            None
+        )
+        async with get_transaction(self.sessions, None) as tx:
+            row: Row = (
+                await tx.execute(
+                    select(
+                        func.count(distinct(self.table.c[CommonColumn.RECORD_ID])),
+                        func.coalesce(
+                            func.extract(
+                                "epoch",
+                                func.now()
+                                - func.min(self.table.c[IndexQueueColumn.ENQUEUED_AT]),
+                            ),
+                            0,
+                        ),
+                    ).where(unparked)
+                )
+            ).one()
+        return int(row[0]), float(row[1])

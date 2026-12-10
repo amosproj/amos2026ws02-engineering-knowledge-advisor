@@ -1,3 +1,4 @@
+import asyncio
 import json
 from collections.abc import AsyncGenerator, Generator, Iterator, Sequence
 from contextlib import asynccontextmanager
@@ -10,6 +11,7 @@ from uuid import UUID
 import numpy as np
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config.settings import get_schema_settings
 from services import Record, RecordLinkedError, RecordStore, Tx, UnstorableValueError
 from services.catalog import CatalogService
 from services.index_queue import IndexQueue
@@ -25,6 +27,7 @@ from services.vectors import (
     VectorStore,
 )
 
+EMBEDDING_MODEL_NAME: str = "test:embeddings"
 ONTOLOGY_PATH: Path = Path(__file__).parents[1] / "ontology_v0.jsonld"
 ERROR_ESCAPE_SEQUENCE: str = (
     "cannot store the value: unsupported Unicode escape sequence"
@@ -520,3 +523,30 @@ class MemoryVectorStore(VectorStore):
                 del stored[vid]
                 count += 1
         return count
+
+
+class FixedEmbeddingService:
+    name: str = EMBEDDING_MODEL_NAME
+
+    async def embed_texts(self, texts: list[str]) -> np.ndarray:
+        dimensions: int = get_schema_settings().embedding_dimensions
+        vectors: np.ndarray = np.zeros((len(texts), dimensions), dtype=np.float32)
+        for index in range(len(texts)):
+            vectors[index, index % dimensions] = 1.0
+        return vectors
+
+    async def embed_query(self, query_text: str) -> np.ndarray:
+        raise NotImplementedError
+
+
+class WaitingEmbeddingService(FixedEmbeddingService):
+    """Embeds only after ``released`` is set, and sets ``started`` when it begins waiting."""
+
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        self.released = asyncio.Event()
+
+    async def embed_texts(self, texts: list[str]) -> np.ndarray:
+        self.started.set()
+        await self.released.wait()
+        return await super().embed_texts(texts)

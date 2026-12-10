@@ -1,0 +1,496 @@
+from __future__ import annotations
+
+import asyncio
+import threading
+import time
+from collections.abc import Callable, Collection, Sequence
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import TextClause, func, select, text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from config.settings import IndexerSettings
+from logger import logger
+from services import ConflictError, GraphStore, Record, Tx
+from services.graph.knowledge_index import PgKnowledgeIndex
+from services.index_queue import QueueEntry
+from services.postgres.index_queue import PgIndexQueue
+from services.postgres.record_store import PgRecordStore
+from services.postgres.vector_store import PgVectorStore
+from worker.indexing.errors import (
+    IndexUnavailableError,
+    LeadLostError,
+    RecordsFailedError,
+)
+
+# INDEXER_LEADER: "EKAI" in ASCII, next to the CAD queue's "EKAQ"
+INDEXER_LEADER_KEY: int = 0x454B4149
+# INDEXER_WRITE: "EKAW", taken by every write of facts
+INDEXER_WRITE_KEY: int = 0x454B4157
+OUTAGE_PAUSE_SECONDS: float = 10
+OUTAGE_REPORT_SECONDS: float = 60
+# below the worker's heartbeat stale time
+LOAD_BEAT_SECONDS: float = 10
+DELETED_CLASS: str = "deleted"
+UNKNOWN_WAITING: str = "An unknown number of"
+LEADER_HOLDS_LOCK: TextClause = text(
+    "SELECT EXISTS (SELECT FROM pg_locks WHERE locktype = 'advisory' AND granted"
+    " AND classid = :high AND objid = :low AND objsubid = 1 AND pid = :pid)"
+).bindparams(high=INDEXER_LEADER_KEY >> 32, low=INDEXER_LEADER_KEY & 0xFFFFFFFF)
+
+# the database or the machine failed, not a record
+OUTAGE_ERRORS: tuple[type[Exception], ...] = (SQLAlchemyError, ConflictError, OSError)
+
+ERROR_LEAD_LOST: str = "this worker no longer leads the indexer"
+
+LOG_RECORD_PARKED: str = (
+    "Record {record_id} ({cls}) is missing from the search index: indexing failed {attempts} times: {error}."
+    " It is retried on its next save or within an hour."
+)
+LOG_PARKED_RECORDS: str = (
+    "{count} records are missing from the search index: {record_ids}"
+)
+LOG_RECORD_SEARCHABLE_AGAIN: str = "Record {record_id} is searchable again"
+LOG_RECORD_FAILED: str = "Indexing record {record_id} failed ({attempts} of {max_attempts} attempts): {error}"
+LOG_INDEXING_OUTAGE: str = (
+    "Search index is not being updated: indexing failed for all {count} records of a round: {error}."
+    " {waiting} records are waiting. Retrying in {seconds:.0f} s."
+)
+LOG_INDEX_DATABASE_FAILED: str = (
+    "Search index is not being updated: the database failed: {error}."
+    " {waiting} records are waiting. Retrying in {seconds:.0f} s."
+)
+LOG_EMBEDDING_MODEL_UNAVAILABLE: str = (
+    "Search index is not being updated: the embedding model cannot be loaded: {error}."
+    " {waiting} records are waiting. Retrying in {seconds:.0f} s."
+)
+LOG_INDEXING_STILL_DOWN: str = (
+    "Search index is still not being updated after {seconds:.0f} s: {error}."
+    " {waiting} records are waiting."
+)
+LOG_INDEXING_RECOVERED: str = (
+    "Search index is being updated again after {seconds:.0f} s"
+)
+LOG_INDEX_LAG: str = (
+    "Index queue: {count} records waiting, oldest since {seconds:.0f} s"
+)
+LOG_PRUNED: str = "Pruned {nodes} unused hypernodes and {vectors} unused vectors"
+LOG_LEAD_TAKEN: str = "This worker runs the indexer"
+LOG_LEAD_LOST: str = "This worker lost the indexer lead, it tries to take it again"
+
+
+class Indexer:
+    """Rebuilds the facts of queued records and removes exactly the rows it indexed.
+
+    Attributes:
+        outage_since: clock time when the current outage began, ``None`` while indexing works.
+        leader_pid: database backend that holds the lead for this indexer, ``None`` without the lead.
+    """
+
+    def __init__(
+        self,
+        queue: PgIndexQueue,
+        create_index: Callable[[], PgKnowledgeIndex],
+        records: PgRecordStore,
+        graph: GraphStore,
+        vectors: PgVectorStore,
+        settings: IndexerSettings,
+        clock: Callable[[], float] = time.monotonic,
+        beat: Callable[[], None] = lambda: None,
+    ) -> None:
+        """
+        Args:
+            queue: queue of the records to index.
+            create_index: creates the index that builds and stores the facts. Called on the first round, so only
+                the leading worker loads the embedding model.
+            records: where the class of a parked record is read.
+            graph: pruned of unused hypernodes.
+            vectors: pruned of unused vectors.
+            settings: batch size, attempts and intervals.
+            clock: seconds for the outage logs and the upkeep times.
+            beat: tells the worker's heartbeat that the indexer is alive.
+        """
+        self.queue: PgIndexQueue = queue
+        self.create_index: Callable[[], PgKnowledgeIndex] = create_index
+        self.records: PgRecordStore = records
+        self.graph: GraphStore = graph
+        self.vectors: PgVectorStore = vectors
+        self.settings: IndexerSettings = settings
+        self.clock: Callable[[], float] = clock
+        self.beat: Callable[[], None] = beat
+        self.outage_since: float | None = None
+        self.leader_pid: int | None = None
+        self._knowledge_index: PgKnowledgeIndex | None = None
+        self._leader: AsyncConnection | None = None
+        self._outage_reported_at: float = 0.0
+        self._next_prune: float = 0.0
+        self._next_report: float = 0.0
+
+    @property
+    def is_leading(self) -> bool:
+        return self._leader is not None
+
+    async def take_lead(self, engine: AsyncEngine) -> bool:
+        """Takes the lead if no other worker holds it, then runs ``start``. Returns whether this worker leads."""
+        connection: AsyncConnection = await engine.connect()
+        try:
+            # no transaction stays open on the connection while it holds the lock
+            await connection.execution_options(isolation_level="AUTOCOMMIT")
+            acquired = bool(
+                await connection.scalar(
+                    select(func.pg_try_advisory_lock(INDEXER_LEADER_KEY))
+                )
+            )
+            if not acquired:
+                await connection.close()
+                return False
+            self._leader = connection
+            self.leader_pid = await connection.scalar(select(func.pg_backend_pid()))
+            await self.start_leading()
+        except BaseException:
+            await _discard_connection(connection)
+            self._leader = self.leader_pid = None
+            raise
+        logger.info(LOG_LEAD_TAKEN)
+        return True
+
+    async def has_lead(self) -> bool:
+        """Whether the connection holding the lead still answers."""
+        if self._leader is None:
+            return False
+        try:
+            await self._leader.scalar(select(1))
+        except OUTAGE_ERRORS:
+            return False
+        return True
+
+    async def drop_lead(self) -> None:
+        if self._leader is not None:
+            connection: AsyncConnection = self._leader
+            self._leader = self.leader_pid = None
+            await _discard_connection(connection)
+
+    async def start_leading(self) -> None:
+        """Runs once after this worker takes the lead, before the first round.
+
+        Empty for now. Re-embedding after an embedding model change goes here: compare the configured model with
+        the model of the stored vectors and enqueue all records on a change.
+        """
+
+    async def run_round(self) -> int:
+        """Indexes the records of the oldest queue rows, removes these rows and returns the count of records indexed.
+
+        If the batch fails, each record is indexed alone. A record that fails alone counts a failed attempt and is
+        parked after ``max_attempts``. A round where every record of a batch of two or more fails, or the database
+        or the embedding model fails, is an outage: no attempt is counted.
+
+        Raises:
+            LeadLostError: the lead was lost before the facts were written. The rows stay.
+        """
+        try:
+            index: PgKnowledgeIndex = await self._get_index()
+        except IndexUnavailableError as error:
+            await self.report_outage(LOG_EMBEDDING_MODEL_UNAVAILABLE, error)
+            return 0
+        retry_parked_before: datetime = datetime.now(UTC) - timedelta(
+            seconds=self.settings.retry_parked_seconds
+        )
+        try:
+            entries: list[QueueEntry] = await self.queue.claim_entries(
+                self.settings.batch_size, retry_parked_before
+            )
+        except OUTAGE_ERRORS as error:
+            await self.report_outage(LOG_INDEX_DATABASE_FAILED, error)
+            return 0
+        record_ids = list(dict.fromkeys(entry.record_id for entry in entries))
+        if not record_ids:
+            self.report_recovery()
+            return 0
+
+        try:
+            await self._index_records(index, record_ids)
+        except OUTAGE_ERRORS as error:
+            await self.report_outage(LOG_INDEXING_OUTAGE, error, len(record_ids))
+            return 0
+        except RecordsFailedError:
+            return await self._index_one_by_one(index, entries, record_ids)
+        await self._remove_queue_rows(entries, record_ids)
+        self.report_recovery()
+        await self._log_lag()
+        return len(record_ids)
+
+    async def run_upkeep(self) -> None:
+        """Prunes and reports the parked records when each is due and the queue is empty."""
+        now: float = self.clock()
+        prune_due: bool = now >= self._next_prune
+        report_due: bool = now >= self._next_report
+        if not (prune_due or report_due) or await self.queue.has_pending():
+            return
+        if prune_due:
+            await self.prune_index()
+            self._next_prune = now + self.settings.prune_interval_seconds
+        if report_due:
+            await self.report_parked()
+            self._next_report = now + self.settings.report_parked_seconds
+
+    async def prune_index(self) -> None:
+        """Deletes hypernodes no fact uses, then vectors no hypernode uses."""
+        nodes: int = await self.graph.prune_nodes()
+        vectors: int = await self.vectors.prune_vectors()
+        if nodes or vectors:
+            logger.info(LOG_PRUNED.format(nodes=nodes, vectors=vectors))
+
+    async def report_parked(self) -> None:
+        """Logs the parked records, if any."""
+        record_ids: list[str] = await self.queue.get_parked_record_ids()
+        if record_ids:
+            logger.error(
+                LOG_PARKED_RECORDS.format(
+                    count=len(record_ids), record_ids=", ".join(record_ids)
+                )
+            )
+
+    async def report_outage(
+        self, start_log: str, error: Exception, count: int = 0
+    ) -> None:
+        """Logs ``start_log`` when an outage begins, then ``LOG_INDEXING_STILL_DOWN`` at most every minute.
+
+        Args:
+            start_log: one of the outage start logs, formatted with ``count``, ``error``, ``waiting`` and ``seconds``.
+            error: why indexing stopped.
+            count: records of the failed round.
+        """
+        now: float = self.clock()
+        if self.outage_since is None:
+            self.outage_since = self._outage_reported_at = now
+            logger.error(
+                start_log.format(
+                    count=count,
+                    error=_describe_error(error),
+                    waiting=await self._describe_waiting(),
+                    seconds=OUTAGE_PAUSE_SECONDS,
+                ),
+                exc_info=error,
+            )
+        elif now - self._outage_reported_at >= OUTAGE_REPORT_SECONDS:
+            self._outage_reported_at = now
+            logger.error(
+                LOG_INDEXING_STILL_DOWN.format(
+                    seconds=now - self.outage_since,
+                    error=_describe_error(error),
+                    waiting=await self._describe_waiting(),
+                )
+            )
+
+    def report_recovery(self) -> None:
+        """Logs the end of the current outage, if any."""
+        if self.outage_since is not None:
+            logger.info(
+                LOG_INDEXING_RECOVERED.format(seconds=self.clock() - self.outage_since)
+            )
+            self.outage_since = None
+
+    async def _get_index(self) -> PgKnowledgeIndex:
+        """
+        Raises:
+            IndexUnavailableError: the index cannot be created, e.g. the embedding model cannot be loaded.
+        """
+        if self._knowledge_index is None:
+            loading: asyncio.Task[PgKnowledgeIndex] = asyncio.create_task(
+                asyncio.to_thread(self.create_index)
+            )
+            while not loading.done():
+                self.beat()
+                await asyncio.wait({loading}, timeout=LOAD_BEAT_SECONDS)
+            try:
+                self._knowledge_index = loading.result()
+            except Exception as error:
+                raise IndexUnavailableError(_describe_error(error)) from error
+        return self._knowledge_index
+
+    async def _index_one_by_one(
+        self,
+        index: PgKnowledgeIndex,
+        entries: Sequence[QueueEntry],
+        record_ids: Sequence[str],
+    ) -> int:
+        failures: list[tuple[str, RecordsFailedError]] = []
+        indexed: int = 0
+        for record_id in record_ids:
+            self.beat()
+            try:
+                await self._index_records(index, [record_id])
+            except OUTAGE_ERRORS as error:
+                await self.report_outage(LOG_INDEXING_OUTAGE, error, len(record_ids))
+                return indexed
+            except RecordsFailedError as error:
+                failures.append((record_id, error))
+                continue
+            await self._remove_queue_rows(entries, [record_id])
+            indexed += 1
+
+        if len(failures) == len(record_ids) > 1:
+            await self.report_outage(
+                LOG_INDEXING_OUTAGE, failures[-1][1], len(record_ids)
+            )
+            return 0
+        for record_id, error in failures:
+            await self._count_failure(entries, record_id, error)
+        if indexed:
+            self.report_recovery()
+        await self._log_lag()
+        return indexed
+
+    async def _index_records(
+        self, index: PgKnowledgeIndex, record_ids: Sequence[str]
+    ) -> None:
+        """
+        Raises:
+            RecordsFailedError: indexing failed with an error that is not one of the ``OUTAGE_ERRORS``.
+            LeadLostError: the lead was lost before the facts were written.
+        """
+        try:
+            await index.index_records(record_ids, fence=self._ensure_lead)
+        except (*OUTAGE_ERRORS, LeadLostError):
+            raise
+        except Exception as error:
+            raise RecordsFailedError(_describe_error(error)) from error
+
+    async def _ensure_lead(self, tx: Tx) -> None:
+        """Lets the facts be written only by the indexer whose backend still holds the lead.
+
+        Raises:
+            LeadLostError: this indexer's leader backend no longer holds the lead.
+        """
+        # serializes writes, so a former leader still in its round cannot interleave with the new one
+        await tx.execute(select(func.pg_advisory_xact_lock(INDEXER_WRITE_KEY)))
+        if self.leader_pid is None or not await tx.scalar(
+            LEADER_HOLDS_LOCK, {"pid": self.leader_pid}
+        ):
+            raise LeadLostError(ERROR_LEAD_LOST)
+
+    async def _remove_queue_rows(
+        self, entries: Sequence[QueueEntry], record_ids: Collection[str]
+    ) -> None:
+        await self.queue.remove_entries(_get_entry_ids(entries, record_ids))
+        for record_id in dict.fromkeys(
+            entry.record_id
+            for entry in entries
+            if entry.parked and entry.record_id in record_ids
+        ):
+            logger.info(LOG_RECORD_SEARCHABLE_AGAIN.format(record_id=record_id))
+
+    async def _count_failure(
+        self, entries: Sequence[QueueEntry], record_id: str, error: Exception
+    ) -> None:
+        entry_ids: list[int] = _get_entry_ids(entries, {record_id})
+        message: str = _describe_error(error)
+        attempts: int = await self.queue.record_failure(entry_ids, message)
+        if attempts < self.settings.max_attempts:
+            logger.warning(
+                LOG_RECORD_FAILED.format(
+                    record_id=record_id,
+                    attempts=attempts,
+                    max_attempts=self.settings.max_attempts,
+                    error=message,
+                ),
+                exc_info=error,
+            )
+            return
+        await self.queue.park_entries(entry_ids, message)
+        record: Record | None = await self.records.get_record(record_id)
+        logger.error(
+            LOG_RECORD_PARKED.format(
+                record_id=record_id,
+                cls=DELETED_CLASS if record is None else record.cls,
+                attempts=attempts,
+                error=message,
+            ),
+            exc_info=error,
+        )
+
+    async def _describe_waiting(self) -> str:
+        count: int | None = await self._count_waiting()
+        return UNKNOWN_WAITING if count is None else str(count)
+
+    async def _count_waiting(self) -> int | None:
+        try:
+            count: int
+            count, _ = await self.queue.get_lag()
+        except OUTAGE_ERRORS:
+            return None
+        return count
+
+    async def _log_lag(self) -> None:
+        count: int
+        seconds: float
+        count, seconds = await self.queue.get_lag()
+        if count:
+            logger.info(LOG_INDEX_LAG.format(count=count, seconds=seconds))
+
+
+async def run_indexer(
+    engine: AsyncEngine, indexer: Indexer, stopping: threading.Event
+) -> None:
+    """Runs rounds of ``indexer`` while this worker leads, until ``stopping`` is set.
+
+    The lead is a session advisory lock on a connection of its own, so it ends with that connection. Without the
+    lead the loop retries each poll. Prune and the report of parked records run when due and the queue is empty.
+    """
+    try:
+        while not stopping.is_set():
+            indexer.beat()
+            pause: float = await _run_indexer_step(engine, indexer)
+            if pause:
+                await _pause(stopping, pause)
+    finally:
+        await indexer.drop_lead()
+
+
+async def _run_indexer_step(engine: AsyncEngine, indexer: Indexer) -> float:
+    """Runs one round if this worker leads and returns the pause before the next step."""
+    try:
+        if indexer.is_leading and not await indexer.has_lead():
+            raise LeadLostError(ERROR_LEAD_LOST)
+        if not indexer.is_leading and not await indexer.take_lead(engine):
+            indexer.report_recovery()
+            return indexer.settings.poll_seconds
+        indexed: int = await indexer.run_round()
+        if indexer.outage_since is not None:
+            return OUTAGE_PAUSE_SECONDS
+        if indexed:
+            return 0
+        await indexer.run_upkeep()
+    except LeadLostError:
+        logger.warning(LOG_LEAD_LOST)
+        await indexer.drop_lead()
+    except OUTAGE_ERRORS as error:
+        await indexer.report_outage(LOG_INDEX_DATABASE_FAILED, error)
+        return OUTAGE_PAUSE_SECONDS
+    return indexer.settings.poll_seconds
+
+
+async def _discard_connection(connection: AsyncConnection) -> None:
+    # a pooled connection would keep the lock, so the connection is discarded
+    try:
+        await connection.invalidate()
+    finally:
+        await connection.close()
+
+
+async def _pause(stopping: threading.Event, seconds: float) -> None:
+    """Sleeps, but wakes up as soon as the worker is asked to stop."""
+    await asyncio.to_thread(stopping.wait, seconds)
+
+
+def _get_entry_ids(
+    entries: Sequence[QueueEntry], record_ids: Collection[str]
+) -> list[int]:
+    return [entry.id for entry in entries if entry.record_id in record_ids]
+
+
+def _describe_error(error: Exception) -> str:
+    """Returns the first line of the error message, or the error type without one."""
+    lines: list[str] = str(error).strip().splitlines()
+    return lines[0] if lines else type(error).__name__

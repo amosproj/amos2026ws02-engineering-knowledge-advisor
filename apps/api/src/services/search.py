@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
 from config.settings import SearchSettings
+from services.database import Tx
 from services.hypergraph import FactView
 
 
@@ -40,7 +41,11 @@ class KnowledgeIndex(Protocol):
     """Writes and reads the knowledge hypergraph. Call to keep in sync with stored records."""
 
     @abstractmethod
-    async def index_records(self, record_ids: Sequence[str]) -> None:
+    async def index_records(
+        self,
+        record_ids: Sequence[str],
+        fence: Callable[[Tx], Awaitable[None]] | None = None,
+    ) -> None:
         """Rebuilds the facts of ``record_ids`` and of the records linking to them from their committed state.
 
         Reads, then builds and embeds outside a transaction, then writes in one short transaction. Ids without a
@@ -48,6 +53,7 @@ class KnowledgeIndex(Protocol):
 
         Args:
             record_ids: records whose facts may have changed, duplicates allowed.
+            fence: called first in the write transaction. Raising there cancels the write.
 
         Raises:
             ConflictError: detected concurrent write.

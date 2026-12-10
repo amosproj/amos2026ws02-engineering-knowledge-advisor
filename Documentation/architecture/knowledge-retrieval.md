@@ -89,6 +89,26 @@
   * structured domain data instead of chunked text documents, usable in frontend
   * but: documents (e.g. `.md`, `.pdf`) need to be extracted into records first
 
+## Indexing Saved Records
+
+- every record write adds the ids of the written, deleted and unlinked records to `ograg_index_queue` in the transaction of the write, so a save never waits for the embedding model
+- one indexer in the worker rebuilds the facts in rounds:
+  * claims the oldest queued records, up to `API_INDEXER__BATCH_SIZE` (default 50)
+  * reads them and the records linking to them, embeds outside any transaction, writes facts and vectors
+  * then deletes exactly the queue rows it read
+- a change saved during a round leaves its own queue row, so the next round rewrites the record: facts can lag one round, never stay stale
+- search follows a save within about a second (`API_INDEXER__POLL_SECONDS`), each round logs the lag: records waiting and the age of the oldest row
+- only the worker holding the PostgreSQL advisory lock `INDEXER_LEADER_KEY` indexes, other workers retry each poll and take over when it stops or its connection drops
+- each write of facts first takes a write lock and checks that its worker still leads, so a former leader still in its round writes nothing and leaves its rows
+- only the leading worker loads the embedding model, when it takes the lead, and a model that cannot load is an outage
+- a failing batch is retried record by record, so one bad record doesn't hold back the others
+- parked records:
+  * a record failing `API_INDEXER__MAX_ATTEMPTS` times (default 3) is parked, so it is missing from search
+  * parking logs an error naming record, class and error, and the parked records are listed in an error every hour while the queue is empty
+  * retried on its next save or after `API_INDEXER__RETRY_PARKED_SECONDS` (default 1 h), an info line says when it is searchable again
+  * the index counts as complete despite parked records, so one bad record doesn't mark it incomplete forever
+- outage: when every record of a round fails or the database fails, nothing is parked, the indexer logs an error at once and every minute, pauses 10 s between rounds and logs when indexing works again
+
 ## Changing the Embedding Model
 
 - `ograg_vectors` table: keeps used model name per embedding row
@@ -103,6 +123,7 @@
 - vectors are content-addressed: one vector per `key` or `value` text and embedding model, so identical texts are embedded only once and vectors can be shared
 - vectors don't cascade with records: after records are deleted or changed, unused hypernodes are pruned first, then vectors no hypernode references
 - only the indexer writes and prunes the index, so pruning needs no lock
+- pruning runs when the queue is empty, at most every `API_INDEXER__PRUNE_INTERVAL_SECONDS` (default 1 h)
 - one partial HNSW index (cosine) per vector kind in `ograg_vectors`
 
 ## Changing the Ontology
