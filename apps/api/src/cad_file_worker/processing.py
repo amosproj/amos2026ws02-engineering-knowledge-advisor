@@ -83,7 +83,7 @@ async def process_next_cad_upload(
                     ) = await catalog.uploads.lock_processing(locked_id, session)
                     if processing_upload is None:
                         return True
-                    error_code: str | None = await _process(
+                    error_code: str | None = await _process_upload(
                         catalog, session, processing_upload, stopping, on_progress
                     )
                     if error_code is not None:
@@ -107,7 +107,7 @@ async def process_next_cad_upload(
                 await session.commit()
 
 
-async def _process(
+async def _process_upload(
     catalog: CatalogService,
     session: AsyncSession,
     upload: Upload,
@@ -118,7 +118,7 @@ async def _process(
     with tempfile.TemporaryDirectory(prefix="cad-file-") as folder:
         step_path: Path = Path(folder) / "source.step"
         scan: StepFileScan | None = await asyncio.to_thread(
-            _scan, catalog, upload.source_key, step_path, stopping, on_progress
+            _scan_upload, catalog, upload.source_key, step_path, stopping, on_progress
         )
         if scan is None:
             return UPLOAD_NOT_FOUND
@@ -134,7 +134,7 @@ async def _process(
     return error_code
 
 
-def _scan(
+def _scan_upload(
     catalog: CatalogService,
     source_key: str,
     step_path: Path,
@@ -149,16 +149,18 @@ def _scan(
         return None
     # closed also when stopping or timing out, to release the connection
     with closing(chunks), step_path.open("wb") as file:
-        return scan_step_file(_copy(_watch(chunks, stopping, on_progress), file))
+        return scan_step_file(
+            _copy_chunks(_watch_chunks(chunks, stopping, on_progress), file)
+        )
 
 
-def _copy(chunks: Iterator[bytes], file: BinaryIO) -> Iterator[bytes]:
+def _copy_chunks(chunks: Iterator[bytes], file: BinaryIO) -> Iterator[bytes]:
     for chunk in chunks:
         file.write(chunk)
         yield chunk
 
 
-def _watch(
+def _watch_chunks(
     chunks: Iterator[bytes], stopping: threading.Event, on_progress: Callable[[], None]
 ) -> Iterator[bytes]:
     deadline: float = time.monotonic() + MAX_PROCESSING_SECONDS
@@ -234,7 +236,7 @@ async def _store_glb(
         return None
     key: str = get_model_key(cad_file_id)
     try:
-        gzip_path: Path = await asyncio.to_thread(_gzip, glb_path)
+        gzip_path: Path = await asyncio.to_thread(_gzip_file, glb_path)
         await asyncio.to_thread(
             catalog.storage.upload_file, key, gzip_path, MODEL_CONTENT_TYPE, "gzip"
         )
@@ -274,7 +276,7 @@ async def _store_preview(
     return key
 
 
-def _gzip(path: Path) -> Path:
+def _gzip_file(path: Path) -> Path:
     """Writes ``path`` gzipped next to it and returns the new path. The original file is not deleted."""
     target: Path = path.with_name(f"{path.name}.gz")
     with path.open("rb") as source, gzip.open(target, "wb", GZIP_LEVEL) as packed:

@@ -57,27 +57,32 @@ class PgKnowledgeIndex(KnowledgeIndex):
         if not replace_ids:
             return
 
-        records_to_index: list[Record] = await self._records_to_index(
-            records, replace_ids, deleted_ids, tx
-        )
-        identity_pairs: dict[str, list[PropertyPair]] = await self._identity_pairs(
-            records_to_index, tx
-        )
-        facts: list[FactRow]
-        vector_batches: dict[VectorKind, VectorBatch]
-        facts, vector_batches = await self.builder.build(
-            records_to_index, identity_pairs
-        )
-
-        for kind, (ids, matrix) in vector_batches.items():
-            await self.vectors.upsert_vectors(
-                kind, self.embeddings.name, ids, matrix, tx
+        async with self.records.open_transaction(tx) as own:
+            # locked before they are read, so concurrent writes rewrite a linking record's facts one after the other
+            await self.records.lock_linking_records(replace_ids, own)
+            records_to_index: list[Record] = await self._records_to_index(
+                records, replace_ids, deleted_ids, own
+            )
+            identity_pairs: dict[str, list[PropertyPair]] = await self._identity_pairs(
+                records_to_index, own
+            )
+            facts: list[FactRow]
+            vector_batches: dict[VectorKind, VectorBatch]
+            facts, vector_batches = await self.builder.build(
+                records_to_index, identity_pairs
             )
 
-        replaced_ids: list[str] = list(
-            dict.fromkeys([*(record.id for record in records_to_index), *deleted_ids])
-        )
-        await self.graph.replace_facts(replaced_ids, facts, tx)
+            for kind, (ids, matrix) in vector_batches.items():
+                await self.vectors.upsert_vectors(
+                    kind, self.embeddings.name, ids, matrix, own
+                )
+
+            replaced_ids: list[str] = list(
+                dict.fromkeys(
+                    [*(record.id for record in records_to_index), *deleted_ids]
+                )
+            )
+            await self.graph.replace_facts(replaced_ids, facts, own)
 
     async def _records_to_index(
         self,

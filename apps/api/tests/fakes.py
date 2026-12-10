@@ -155,6 +155,18 @@ class MemoryRecordStore(RecordStore):
         return None if found is None else found.version
 
     @override
+    async def lock_records(self, record_ids: Sequence[str], tx: Tx) -> None:
+        pass
+
+    @override
+    async def lock_linking_records(self, target_ids: Sequence[str], tx: Tx) -> None:
+        pass
+
+    @override
+    async def lock_tree_links(self, cls: str, tx: Tx) -> None:
+        pass
+
+    @override
     async def find_record_ids(
         self, cls: str, text: str, tx: Tx | None = None
     ) -> list[str]:
@@ -237,6 +249,12 @@ class MemoryUploadStore(UploadStore):
     @asynccontextmanager
     async def limit_lock_wait(self, tx: Tx) -> AsyncGenerator[None]:
         yield
+
+    @override
+    async def lock_uploads_without_waiting(
+        self, file_ids: Sequence[str], tx: Tx
+    ) -> None:
+        pass
 
     @override
     async def start_upload(

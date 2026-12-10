@@ -77,6 +77,13 @@ class UploadStore(ABC):
         ...
 
     @abstractmethod
+    async def lock_uploads_without_waiting(
+        self, file_ids: Sequence[str], tx: Tx
+    ) -> None:
+        """Locks the uploads of ``file_ids`` in id order until ``tx`` ends. Raises ``LockTimeoutError`` if one is locked."""
+        ...
+
+    @abstractmethod
     async def start_upload(
         self, file_id: str, source_key: str, size_bytes: int, tx: Tx
     ) -> Upload | None:

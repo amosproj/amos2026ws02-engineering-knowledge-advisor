@@ -19,7 +19,7 @@ from collections.abc import (
 from contextlib import asynccontextmanager, closing
 from dataclasses import dataclass
 
-from services import JsonObject, JsonValue, Record, Tx
+from services import ConflictError, JsonObject, JsonValue, Record, Tx
 from services.cad.model import CadModel
 from services.cad.to_records import CadRecords, to_records
 from services.catalog import records
@@ -54,6 +54,9 @@ STATUS_PRIORITY: tuple[UploadStatus, ...] = (
 
 ERROR_NO_FILE: str = "a {cls} carries no file"
 ERROR_NO_MACHINE: str = "CAD file {cad_file_id!r} belongs to no machine"
+ERROR_CAD_FILE_MOVED: str = (
+    "CAD file {cad_file_id!r} moved to another machine meanwhile"
+)
 CAD_FILE: str = "CadFile"
 CAD_FILE_MACHINE_LINK: str = "partOf"
 
@@ -390,8 +393,10 @@ class CatalogService:
             # locked before their files are listed, so no file can be added meanwhile
             tree: list[Record] = await records.lock_tree(self.ograg, session, record_id)
             await self.ograg.check_version(record_id, expected_versions, session)
+            file_ids: list[str] = [rec.id for rec in tree if self.is_file_record(rec)]
+            await self.uploads.lock_uploads_without_waiting(file_ids, session)
             uploads: dict[str, Upload] = await self.uploads.get_uploads(
-                [rec.id for rec in tree if self.is_file_record(rec)], session
+                file_ids, session
             )
             result: DeleteResult = await records.delete_tree(
                 self.ograg, session, tree, delete_orphans
@@ -526,9 +531,31 @@ class CatalogService:
             NotFoundError: no CadFile ``cad_file_id``.
             RecordError: the CAD file belongs to no machine, or a record is invalid.
             ParentLimitError: the machine has an assembly tree already, or the model has several roots.
+            ConflictError: the CAD file moved to another machine meanwhile.
         """
-        # locked before its machine, as upsert_record does, so the CAD file cannot move to another machine meanwhile
+        machine_id: str = await self._get_machine_id(session, cad_file_id)
+        # the machine before its CAD file, as deleting the machine locks its tree top-down
+        await self.ograg.store.lock_record(machine_id, session)
         await self.ograg.store.lock_record(cad_file_id, session)
+        if await self._get_machine_id(session, cad_file_id) != machine_id:
+            raise ConflictError(ERROR_CAD_FILE_MOVED.format(cad_file_id=cad_file_id))
+        # read under lock, so the size does not overwrite a concurrent change of the machine
+        machine: Record = await self.get_record(session, machine_id)
+        cad_records: CadRecords = to_records(model, machine.id)
+        machine_node: JsonObject = records.patch_input(
+            machine, {"properties": cad_records.machine_properties}
+        )
+        return await self.ograg.upsert_records(
+            cad_records.nodes | {machine.id: machine_node}, session
+        )
+
+    async def _get_machine_id(self, session: Tx, cad_file_id: str) -> str:
+        """Returns the id of the machine the CAD file belongs to.
+
+        Raises:
+            NotFoundError: no CadFile ``cad_file_id``.
+            RecordError: the CAD file belongs to no machine.
+        """
         cad_file: Record = await self.get_record(session, cad_file_id, CAD_FILE)
         machine_ids: list[str] = [
             link.target_id
@@ -537,16 +564,7 @@ class CatalogService:
         ]
         if not machine_ids:
             raise RecordError(ERROR_NO_MACHINE.format(cad_file_id=cad_file_id))
-        # read under lock, so the size does not overwrite a concurrent change of the machine
-        await self.ograg.store.lock_record(machine_ids[0], session)
-        machine: Record = await self.get_record(session, machine_ids[0])
-        cad_records: CadRecords = to_records(model, machine.id)
-        machine_node: JsonObject = records.patch_input(
-            machine, {"properties": cad_records.machine_properties}
-        )
-        return await self.ograg.upsert_records(
-            cad_records.nodes | {machine.id: machine_node}, session
-        )
+        return machine_ids[0]
 
     def delete_source_folders(self, source_keys: list[str]) -> None:
         """Deletes the folder of each source key. Blocking, call it after the commit."""

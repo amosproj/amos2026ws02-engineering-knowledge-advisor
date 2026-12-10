@@ -420,15 +420,21 @@ class OgRagService:
     ) -> None:
         """Like ``_check_no_parent_loop``, the parents of a record in ``batch`` are the ones it will have.
 
-        Visits each record once, locks every stored ancestor outside ``batch`` on the way.
+        Locks the tree links of the classes in ``batch``, then visits each record once.
         """
+        tree_classes: set[str] = {
+            rec.cls
+            for rec in batch.values()
+            if _get_target_ids(rec, self._get_tree_link_names(rec.cls))
+        }
+        for cls in sorted(tree_classes):
+            await self.store.lock_tree_links(cls, tx)
         read: dict[str, Record | None] = {}
 
         async def get_parent_ids(record_id: str, cls: str) -> list[str]:
             record: Record | None = batch.get(record_id)
             if record is None:
                 if record_id not in read:
-                    await self.store.lock_record(record_id, tx)
                     read[record_id] = await self.store.get_record(record_id, tx)
                 record = read[record_id]
             if record is None:
@@ -563,8 +569,8 @@ class OgRagService:
     async def _check_no_parent_loop(self, record: Record, tx: Tx) -> None:
         """Walks up the parent links to ``record``'s own class (a tree, e.g. groups in groups).
 
-        Locks the record and every ancestor on the way. Two writes that would close a loop together then wait for each
-        other, and the database stops one of them (``ConflictError``); its retry sees the other's parent and refuses.
+        Locks the record. Only a new tree link can close a loop: a write that adds one waits for the other writes
+        adding tree links of the class, then reads the ancestors, so two writes can't close a loop together.
 
         Raises:
             RecordError: ``record`` would become its own ancestor.
@@ -574,6 +580,9 @@ class OgRagService:
             return
         await self.store.lock_record(record.id, tx)
         pending_ids: list[str] = _get_target_ids(record, prop_names)
+        if not await self._adds_tree_links(record, pending_ids, prop_names, tx):
+            return
+        await self.store.lock_tree_links(record.cls, tx)
         seen_ids: set[str] = set()
         while pending_ids:
             ancestor_id: str = pending_ids.pop()
@@ -586,10 +595,19 @@ class OgRagService:
             if ancestor_id in seen_ids:
                 continue
             seen_ids.add(ancestor_id)
-            await self.store.lock_record(ancestor_id, tx)
             ancestor: Record | None = await self.store.get_record(ancestor_id, tx)
             if ancestor is not None:
                 pending_ids += _get_target_ids(ancestor, prop_names)
+
+    async def _adds_tree_links(
+        self, record: Record, parent_ids: list[str], prop_names: list[str], tx: Tx
+    ) -> bool:
+        """Whether ``record`` links to a tree parent of ``parent_ids`` that its stored version doesn't link to."""
+        stored: Record | None = await self.store.get_record(record.id, tx)
+        stored_ids: set[str] = (
+            set() if stored is None else set(_get_target_ids(stored, prop_names))
+        )
+        return bool(set(parent_ids) - stored_ids)
 
     def _is_locked_on_write(self, cls: str) -> bool:
         """Returns whether ``_write_record`` locks a record of ``cls``: it has a limited or a tree link."""
@@ -620,6 +638,7 @@ class OgRagService:
         """Deletes the record, first unlinking it from everywhere. Deletes orphans if asked to."""
         if await self.store.get_record(record_id, tx) is None:
             return DeleteResult()
+        await self._lock_rewritten_records(record_id, tx)
 
         run = _Deletion(ids_to_delete=[record_id], delete_orphans=delete_orphans)
         while run.ids_to_delete:
@@ -667,7 +686,24 @@ class OgRagService:
             for rec in linking
             if rec.id != target_id and rec.id not in deleted_ids
         ]
+        # read again under lock: a concurrent write may have changed them
+        await self.store.lock_records(linking_ids, tx)
         return await self.store.get_records(linking_ids, tx)
+
+    async def _lock_rewritten_records(self, record_id: str, tx: Tx) -> None:
+        """Locks the records linking to ``record_id`` and the records linking to those, in one pass in id order."""
+        linking_ids: set[str] = {
+            rec.id for rec in await self.store.get_linking_records([record_id], tx)
+        }
+        dependent_ids: set[str] = {
+            rec.id
+            for rec in await self.store.get_linking_records(
+                [record_id, *linking_ids], tx
+            )
+        }
+        await self.store.lock_records(
+            list((linking_ids | dependent_ids) - {record_id}), tx
+        )
 
     def _has_lost_last_parent(self, before: Record, after: Record) -> bool:
         """Returns whether unlinking deleted the record's last parent link."""

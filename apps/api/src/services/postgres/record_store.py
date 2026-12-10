@@ -26,6 +26,8 @@ from services.postgres.shared import Conditions, Statements
 from services.postgres.transaction import get_batches, get_transaction
 from services.records import ERROR_STILL_LINKED
 
+TREE_LOCK_PREFIX: str = "tree links of "
+
 
 class PgRecordStore(RecordStore):
     """Postgres-based ``RecordStore``.
@@ -68,9 +70,10 @@ class PgRecordStore(RecordStore):
         if not records:
             return
         async with get_transaction(self.sessions, tx) as session:
-            await session.execute(
-                self._build_upsert(), [self._to_row(rec) for rec in records]
-            )
+            rows: list[dict[str, object]] = [
+                self._to_row(rec) for rec in sorted(records, key=lambda rec: rec.id)
+            ]
+            await session.execute(self._build_upsert(), rows)
             await self._replace_links(session, records)
 
     @override
@@ -210,13 +213,45 @@ class PgRecordStore(RecordStore):
 
     @override
     async def lock_record(self, record_id: str, tx: Tx) -> str | None:
-        stmt: Select[str] = (
-            select(RecordModel.version)
-            .where(RecordModel.id == record_id)
-            .with_for_update()
+        stmt: Select[str] = self._lock(
+            select(RecordModel.version).where(RecordModel.id == record_id)
         )
         async with get_transaction(self.sessions, tx) as session:
             return await session.scalar(stmt)
+
+    @override
+    async def lock_records(self, record_ids: Sequence[str], tx: Tx) -> None:
+        async with get_transaction(self.sessions, tx) as session:
+            for batch in get_batches(sorted(set(record_ids))):
+                await session.execute(
+                    self._lock(
+                        select(RecordModel.id)
+                        .where(Conditions.match_any(RecordModel.id, batch))
+                        .order_by(RecordModel.id)
+                    )
+                )
+
+    @override
+    async def lock_linking_records(self, target_ids: Sequence[str], tx: Tx) -> None:
+        linking_ids: set[str] = set()
+        async with get_transaction(self.sessions, tx) as session:
+            for batch in get_batches(list(target_ids)):
+                stmt: Select[str] = select(LinkModel.record_id).where(
+                    Conditions.match_any(LinkModel.target_id, batch)
+                )
+                linking_ids.update(await session.scalars(stmt))
+            await self.lock_records(list(linking_ids), session)
+
+    @override
+    async def lock_tree_links(self, cls: str, tx: Tx) -> None:
+        key: ColumnElement[int] = func.hashtextextended(TREE_LOCK_PREFIX + cls, 0)
+        async with get_transaction(self.sessions, tx) as session:
+            await session.execute(select(func.pg_advisory_xact_lock(key)))
+
+    @staticmethod
+    def _lock(stmt: Select[str]) -> Select[str]:
+        """Returns ``stmt`` locking its rows FOR NO KEY UPDATE, which leaves foreign key checks of linking writes free."""
+        return stmt.with_for_update(key_share=True)
 
     @override
     async def find_record_ids(

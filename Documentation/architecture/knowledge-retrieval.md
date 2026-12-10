@@ -102,7 +102,7 @@
 
 - vectors are content-addressed: one vector per `key` or `value` text and embedding model, so identical texts are embedded only once and vectors can be shared
 - vectors don't cascade with records: after records are deleted or changed, unused hypernodes are pruned first, then vectors no hypernode references
-- pruning and indexing writes exclude each other: pruning takes an exclusive lock, indexing writes take a shared lock
+- pruning and indexing writes exclude each other: pruning hypernodes or vectors takes one index lock exclusively, writing facts or vectors takes it shared
 - one partial HNSW index (cosine) per vector kind in `ograg_vectors`
 
 ## Changing the Ontology

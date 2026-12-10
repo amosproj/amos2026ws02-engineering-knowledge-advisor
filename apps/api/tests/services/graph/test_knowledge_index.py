@@ -1,4 +1,5 @@
-from collections.abc import Sequence
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import asynccontextmanager
 from uuid import UUID
 
 import numpy as np
@@ -27,6 +28,15 @@ class RecordStoreSpy:
         self.records: dict[str, Record] = {record.id: record for record in records}
         self.linking_calls: list[tuple[list[str], Tx | None]] = []
         self.record_calls: list[tuple[list[str], Tx | None]] = []
+
+    @asynccontextmanager
+    async def open_transaction(self, tx: Tx | None = None) -> AsyncGenerator[Tx | None]:
+        yield tx
+
+    async def lock_linking_records(
+        self, target_ids: Sequence[str], tx: Tx | None
+    ) -> None:
+        pass
 
     async def get_linking_records(
         self, target_ids: Sequence[str], tx: Tx | None = None

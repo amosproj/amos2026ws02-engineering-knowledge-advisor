@@ -25,7 +25,7 @@ from db import RecordModel, TableName
 from db.session import create_sessionmaker
 from handler.exception_handler import register
 from handler.service_exception_handler import register as register_service
-from services import Lane, Record, SearchMode, UnstorableValueError
+from services import ConflictError, Lane, Record, SearchMode, UnstorableValueError
 from services.cad.model import BoundingBox, CadDefinition, CadModel, CadOccurrence
 from services.catalog import CatalogService
 from services.ograg.ontology import Ontology
@@ -316,7 +316,7 @@ def test_two_roots_written_at_once_take_one_place(batch_first: bool):
     run_async(run_check)
 
 
-def test_an_import_waits_for_its_cad_file_to_move_to_another_machine():
+def test_an_import_refuses_a_cad_file_that_moves_to_another_machine_meanwhile():
     async def run_check() -> None:
         engine: AsyncEngine = create_async_engine(URL)
         await create_fresh_tables(engine)
@@ -349,15 +349,13 @@ def test_an_import_waits_for_its_cad_file_to_move_to_another_machine():
                 imported: asyncio.Task[None] = asyncio.create_task(import_tree())
                 await asyncio.sleep(0.5)
                 assert not imported.done()
-            await imported
+            # worker retries job and then imports into new machine
+            with pytest.raises(ConflictError):
+                await imported
 
             machine: Record | None = await service.store.get_record(OTHER_MACHINE_ID)
             assert machine is not None
-            assert machine.input["properties"] == {"sizeX": 1, "sizeY": 2, "sizeZ": 3}
-            linking: list[Record] = await service.store.get_linking_records(
-                [MACHINE_ID]
-            )
-            assert linking == []
+            assert "properties" not in machine.input
         finally:
             await engine.dispose()
 

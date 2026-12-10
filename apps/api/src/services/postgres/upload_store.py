@@ -20,7 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.models import UploadModel
 from db.names import UploadColumn
+from services import ConflictError
 from services.postgres.shared import Conditions, Statements
+from services.postgres.transaction import get_batches, is_deadlock
 from services.uploads import (
     LockTimeoutError,
     UpAxis,
@@ -34,10 +36,9 @@ CAD_QUEUE_CLAIM_LOCK: int = 0x454B4151
 # the worker keeps the row of the file it processes locked
 LOCK_TIMEOUT: str = "2s"
 LOCK_NOT_AVAILABLE: str = "55P03"
-# the worker importing a file waits for its record, which a request holds while waiting for the upload
-DEADLOCK_DETECTED: str = "40P01"
 SET_LOCK_TIMEOUT: str = f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'"
 ERROR_LOCK_TIMEOUT: str = "a row stayed locked longer than {timeout}"
+ERROR_LOCKED: str = "a row is locked"
 
 
 class PgUploadStore(UploadStore):
@@ -52,15 +53,38 @@ class PgUploadStore(UploadStore):
         await tx.execute(text(SET_LOCK_TIMEOUT))
         try:
             yield
-        except DBAPIError as exc:
-            if getattr(exc.orig, "sqlstate", None) not in (
-                LOCK_NOT_AVAILABLE,
-                DEADLOCK_DETECTED,
-            ):
+        except ConflictError as exc:
+            # the record store's get_transaction turns a deadlock into a ConflictError before it gets here
+            if isinstance(exc, LockTimeoutError) or not is_deadlock(exc):
                 raise
             raise LockTimeoutError(
                 ERROR_LOCK_TIMEOUT.format(timeout=LOCK_TIMEOUT)
             ) from exc
+        except DBAPIError as exc:
+            if getattr(
+                exc.orig, "sqlstate", None
+            ) != LOCK_NOT_AVAILABLE and not is_deadlock(exc):
+                raise
+            raise LockTimeoutError(
+                ERROR_LOCK_TIMEOUT.format(timeout=LOCK_TIMEOUT)
+            ) from exc
+
+    @override
+    async def lock_uploads_without_waiting(
+        self, file_ids: Sequence[str], tx: AsyncSession
+    ) -> None:
+        try:
+            for batch in get_batches(sorted(set(file_ids))):
+                await tx.execute(
+                    select(UploadModel.file_id)
+                    .where(Conditions.match_any(UploadModel.file_id, batch))
+                    .order_by(UploadModel.file_id)
+                    .with_for_update(nowait=True)
+                )
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) != LOCK_NOT_AVAILABLE:
+                raise
+            raise LockTimeoutError(ERROR_LOCKED) from exc
 
     @override
     async def start_upload(

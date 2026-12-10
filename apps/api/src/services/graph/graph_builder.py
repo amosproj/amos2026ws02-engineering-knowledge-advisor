@@ -19,7 +19,6 @@ from services import (
 from services.ograg.ontology import Ontology, Property
 
 VECTOR_SEPARATOR: str = "\x00"
-IDENTITY_PROPERTY_PREFIX: str = "@"
 PROPERTY_KEY_PATTERN: str = "{cls} {name}"
 
 type VectorBatch = tuple[list[UUID], np.ndarray]
@@ -139,11 +138,9 @@ class GraphBuilder:
         json_node: JsonObject,
     ) -> list[PropertyPair]:
         property_pairs: list[PropertyPair] = []
-        for name, value in json_node.items():
-            if name.startswith(IDENTITY_PROPERTY_PREFIX):
-                continue
-            prop: Property | None = self.ontology.properties.get((cls, name))
-            if prop is None or self.ontology.is_link(prop) or value is None:
+        for prop in self.ontology.get_properties_of(cls):
+            value: JsonValue = json_node.get(prop.name)
+            if self.ontology.is_link(prop) or value is None:
                 continue
             values: Sequence[JsonValue] = value if isinstance(value, list) else [value]
             if self.ontology.is_nested(prop):
@@ -155,7 +152,7 @@ class GraphBuilder:
                 continue
             for pair_value in values:
                 if isinstance(pair_value, (str, int, float, bool)):
-                    key: str = PROPERTY_KEY_PATTERN.format(cls=cls, name=name)
+                    key: str = PROPERTY_KEY_PATTERN.format(cls=cls, name=prop.name)
                     modes: Sequence[SearchMode] = prop.search or ()
                     property_pairs.append(
                         PropertyPair(

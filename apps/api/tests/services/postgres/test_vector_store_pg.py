@@ -30,7 +30,8 @@ from db import (
 )
 from db.session import create_sessionmaker
 from services import UnstorableValueError, VectorCountMismatchError, VectorKind
-from services.postgres.vector_store import VECTOR_LOCK_ID, PgVectorStore
+from services.postgres.transaction import INDEX_LOCK_KEY
+from services.postgres.vector_store import PgVectorStore
 
 pytestmark = pytest.mark.skipif(
     not URL,
@@ -397,7 +398,7 @@ def test_prune_waits_for_shared_lock() -> None:
             async with engine.begin() as writer:
                 # stand-in for an indexing write in progress
                 await writer.execute(
-                    select(func.pg_advisory_xact_lock_shared(VECTOR_LOCK_ID))
+                    select(func.pg_advisory_xact_lock_shared(INDEX_LOCK_KEY))
                 )
                 prune: asyncio.Task[int] = asyncio.create_task(store.prune_vectors())
                 finished: tuple[
