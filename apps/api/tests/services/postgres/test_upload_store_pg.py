@@ -6,11 +6,11 @@ from collections.abc import AsyncGenerator, Callable, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta
+from functools import partial
 
 import pytest
 from helpers import recreate_tables
-from sqlalchemy import Select, TextClause, insert, select, text, update
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -19,9 +19,11 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from db import CommonColumn, RecordColumn, RecordModel, UploadModel
-from db.names import UploadColumn
+from db.names import ActivityColumn, UploadColumn
+from db.session import run_write
+from services.postgres.owners import ACTIVITY
 from services.postgres.upload_store import PgUploadStore
-from services.uploads import LockTimeoutError, UpAxis, Upload, UploadStatus
+from services.uploads import UpAxis, Upload, UploadStatus
 
 URL: str = os.environ.get("API_TEST_DATABASE_URL", "")
 pytestmark = pytest.mark.skipif(
@@ -37,16 +39,24 @@ MISSING_ID: str = "file-9"
 SIZE: int = 300
 SHA256: str = "a" * 64
 FILE_MISMATCH: str = "file_mismatch"
-SELECT_LOCK_WAITS: TextClause = text(
-    "SELECT count(*) FROM pg_stat_activity"
-    " WHERE datname = current_database() AND wait_event_type = 'Lock'"
-)
 
 type Sessions = async_sessionmaker[AsyncSession]
 
 
 def run_async(check: Callable[[], Coroutine[object, object, None]]) -> None:
     asyncio.run(check(), loop_factory=asyncio.SelectorEventLoop)
+
+
+async def wait_until_gone(engine: AsyncEngine, pid: int) -> None:
+    """Waits until the backend ``pid`` no longer runs. It is listed for a moment after its connection is dropped."""
+    async with engine.connect() as connection:
+        while await connection.scalar(
+            select(ACTIVITY.c[ActivityColumn.PID]).where(
+                ACTIVITY.c[ActivityColumn.PID] == pid
+            )
+        ):
+            await asyncio.sleep(0.02)
+            await connection.rollback()
 
 
 @asynccontextmanager
@@ -133,38 +143,29 @@ def test_reads_after_writes_in_one_session_return_written_uploads():
 
                 moved_from: datetime = first.updated_at
                 await store.move_to_back(FIRST_ID, session)
-                taken: Upload | None = await store.lock_next_to_process(session)
+                moved: dict[str, Upload] = await store.get_uploads([FIRST_ID], session)
                 await set_size(store, session, SECOND_ID, SIZE + 1)
                 found: dict[str, Upload] = await store.get_uploads([SECOND_ID], session)
                 await set_size(store, session, SECOND_ID, SIZE + 2)
-                abandoned: Upload | None = await store.lock_abandoned(
+                abandoned: Upload | None = await store.get_abandoned(
                     SECOND_ID, timedelta(0), session
                 )
-            assert taken is not None and taken.updated_at != moved_from
+            assert moved[FIRST_ID].updated_at != moved_from
             assert found[SECOND_ID].size_bytes == SIZE + 1
             assert abandoned is not None and abandoned.size_bytes == SIZE + 2
 
     run_async(run_check)
 
 
-def test_the_worker_takes_the_oldest_waiting_file_and_skips_locked_ones():
+def test_a_file_moved_to_the_back_is_claimed_after_the_others():
     async def run_check() -> None:
         async with open_store(FIRST_ID, SECOND_ID) as (store, sessions):
             await finish(store, sessions, FIRST_ID, SECOND_ID)
-            async with sessions() as first, first.begin():
-                taken: Upload | None = await store.lock_next_to_process(first)
-                async with sessions() as second, second.begin():
-                    next_taken: Upload | None = await store.lock_next_to_process(second)
-                    # a locked file is not moved
-                    await store.move_to_back(FIRST_ID, second)
-            assert taken is not None and taken.file_id == FIRST_ID
-            assert next_taken is not None and next_taken.file_id == SECOND_ID
-
             async with sessions() as session, session.begin():
                 await store.move_to_back(FIRST_ID, session)
-            async with sessions() as session, session.begin():
-                after_move: Upload | None = await store.lock_next_to_process(session)
-            assert after_move is not None and after_move.file_id == SECOND_ID
+            async with sessions() as worker, worker.begin():
+                claimed: Upload | None = await store.claim_next_to_process(1, worker)
+            assert claimed is not None and claimed.file_id == SECOND_ID
 
     run_async(run_check)
 
@@ -174,27 +175,16 @@ def test_concurrent_workers_respect_the_global_limit_and_fifo_order():
         async with open_store(FIRST_ID, SECOND_ID, "file-3") as (store, sessions):
             await finish(store, sessions, FIRST_ID, SECOND_ID, "file-3")
 
-            async def claim() -> tuple[AsyncSession, Upload | None]:
-                session: AsyncSession = sessions()
-                async with session.begin():
-                    upload: Upload | None = await store.claim_next_to_process(
-                        2, session
-                    )
-                return session, upload
-
-            claimed: tuple[
-                tuple[AsyncSession, Upload | None], ...
-            ] = await asyncio.gather(claim(), claim(), claim())
-            uploads: list[Upload] = [
-                upload for _, upload in claimed if upload is not None
-            ]
-            assert {upload.file_id for upload in uploads} == {FIRST_ID, SECOND_ID}
-
-            for session, upload in claimed:
-                if upload is not None:
-                    async with session.begin():
-                        await store.release_job_lock(upload.file_id, session)
-                await session.close()
+            claimed: list[Upload | None] = await asyncio.gather(
+                *(
+                    run_write(sessions, partial(store.claim_next_to_process, 2))
+                    for _ in range(3)
+                )
+            )
+            assert {upload.file_id for upload in claimed if upload is not None} == {
+                FIRST_ID,
+                SECOND_ID,
+            }
 
     run_async(run_check)
 
@@ -203,23 +193,42 @@ def test_a_crashed_worker_job_is_requeued_and_claimed_again():
     async def run_check() -> None:
         async with open_store(FIRST_ID, SECOND_ID) as (store, sessions):
             await finish(store, sessions, FIRST_ID, SECOND_ID)
-            crashed_worker: AsyncSession = sessions()
-            async with crashed_worker.begin():
-                claimed: Upload | None = await store.claim_next_to_process(
-                    1, crashed_worker
-                )
-            assert claimed is not None and claimed.file_id == FIRST_ID
-
-            async with crashed_worker.begin():
-                await store.release_job_lock(claimed.file_id, crashed_worker)
-            await crashed_worker.close()
+            engine: AsyncEngine = sessions.kw["bind"]
+            async with engine.connect() as connection:
+                async with AsyncSession(bind=connection) as crashed_worker:
+                    async with crashed_worker.begin():
+                        claimed: Upload | None = await store.claim_next_to_process(
+                            1, crashed_worker
+                        )
+                    assert claimed is not None and claimed.file_id == FIRST_ID
+                async with sessions() as other_worker, other_worker.begin():
+                    assert await store.claim_next_to_process(1, other_worker) is None
+                pid: int = (
+                    await connection.execute(select(func.pg_backend_pid()))
+                ).scalar_one()
+                await connection.invalidate()
+            await wait_until_gone(engine, pid)
 
             async with sessions() as restarted_worker, restarted_worker.begin():
                 recovered: Upload | None = await store.claim_next_to_process(
                     1, restarted_worker
                 )
-                assert recovered is not None and recovered.file_id == FIRST_ID
-                await store.release_job_lock(recovered.file_id, restarted_worker)
+            assert recovered is not None and recovered.file_id == FIRST_ID
+
+    run_async(run_check)
+
+
+def test_a_processing_upload_without_a_worker_is_queued_again():
+    async def run_check() -> None:
+        async with open_store(FIRST_ID) as (store, sessions):
+            await finish(store, sessions, FIRST_ID)
+            async with sessions() as session, session.begin():
+                await session.execute(
+                    update(UploadModel).values(status=UploadStatus.PROCESSING)
+                )
+            async with sessions() as worker, worker.begin():
+                claimed: Upload | None = await store.claim_next_to_process(1, worker)
+            assert claimed is not None and claimed.file_id == FIRST_ID
 
     run_async(run_check)
 
@@ -254,10 +263,6 @@ def test_queue_positions_exclude_running_uploads():
                         [FIRST_ID, SECOND_ID, "file-3", "file-4"], session
                     )
                 assert positions == {"file-3": 1, "file-4": 2}
-
-                for worker, upload in ((first_worker, first), (second_worker, second)):
-                    async with worker.begin():
-                        await store.release_job_lock(upload.file_id, worker)
 
     run_async(run_check)
 
@@ -349,15 +354,17 @@ def test_abandoned_uploads_are_found_by_age():
                 young_ids: list[str] = await store.get_abandoned_ids(
                     timedelta(hours=1), session
                 )
-                locked: Upload | None = await store.lock_abandoned(
+                abandoned: Upload | None = await store.get_abandoned(
                     FIRST_ID, timedelta(0), session
                 )
-                not_abandoned: Upload | None = await store.lock_abandoned(
+                not_abandoned: Upload | None = await store.get_abandoned(
                     SECOND_ID, timedelta(0), session
                 )
             assert old_ids == [FIRST_ID]
             assert young_ids == []
-            assert locked is not None and locked.source_key.endswith("source.step")
+            assert abandoned is not None and abandoned.source_key.endswith(
+                "source.step"
+            )
             assert not_abandoned is None
 
     run_async(run_check)
@@ -403,47 +410,5 @@ def test_an_upload_restarts_until_its_file_is_processed():
                     [FIRST_ID, SECOND_ID], session
                 )
             assert list(remaining) == [SECOND_ID]
-
-    run_async(run_check)
-
-
-async def wait_for_a_lock_wait(sessions: Sessions) -> None:
-    while True:
-        async with sessions() as session:
-            waiting: int = (await session.execute(SELECT_LOCK_WAITS)).scalar_one()
-        if waiting:
-            return
-        await asyncio.sleep(0.05)
-
-
-def test_a_deadlock_in_a_limited_wait_is_a_lock_timeout():
-    """The worker holds the upload and waits for the record a new upload form holds while waiting for the upload."""
-
-    async def run_check() -> None:
-        async with open_store(FIRST_ID) as (store, sessions):
-            await finish(store, sessions, FIRST_ID)
-            lock_record: Select[RecordModel] = (
-                select(RecordModel).where(RecordModel.id == FIRST_ID).with_for_update()
-            )
-
-            async def request_upload_form() -> None:
-                async with sessions() as session, session.begin():
-                    await session.execute(lock_record)
-                    async with store.limit_lock_wait(session):
-                        await store.start_upload(
-                            FIRST_ID, f"files/{FIRST_ID}/source.step", SIZE, session
-                        )
-
-            async with sessions() as worker, worker.begin():
-                assert await store.lock_next_to_process(worker) is not None
-                request: asyncio.Task[None] = asyncio.create_task(request_upload_form())
-                await wait_for_a_lock_wait(sessions)
-                # Postgres breaks the deadlock in the request, which waited first
-                await worker.execute(lock_record)
-                with pytest.raises(LockTimeoutError) as raised:
-                    await request
-            cause: BaseException | None = raised.value.__cause__
-            assert isinstance(cause, DBAPIError)
-            assert getattr(cause.orig, "sqlstate", None) == "40P01"
 
     run_async(run_check)

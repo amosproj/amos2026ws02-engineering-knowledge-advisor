@@ -109,6 +109,6 @@ class GraphStore(Protocol):
         ...
 
     @abstractmethod
-    async def prune_nodes(self) -> int:
-        """Deletes floating hypernodes no fact references and returns delete count. Run inside its own transaction and never inside a write."""
+    async def prune_nodes(self, tx: Tx | None = None) -> int:
+        """Deletes floating hypernodes no fact references and returns delete count. Run in ``tx`` or its own transaction, never inside a write."""
         ...

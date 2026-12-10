@@ -13,10 +13,10 @@ from fastapi import (
     Response,
     status,
 )
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from api.router_builder import ApiRouterBuilder
-from db.session import get_session
+from db.session import get_session, get_sessions, run_write
 from model import (
     NO_FILE,
     FileUpload,
@@ -132,6 +132,7 @@ def get_expected_versions(
 Service = Annotated[OgRagService, Depends(get_service)]
 Catalog = Annotated[CatalogService, Depends(get_catalog)]
 Session = Annotated[AsyncSession, Depends(get_session, scope="function")]
+Sessions = Annotated[async_sessionmaker[AsyncSession], Depends(get_sessions)]
 Includes = Annotated[set[Include], Depends(get_include)]
 ExpectedVersions = Annotated[list[str] | None, Depends(get_expected_versions)]
 RecordId = Annotated[
@@ -155,14 +156,16 @@ RecordId = Annotated[
 async def post_record(
     node: Annotated[RecordNode, Body()],
     catalog: Catalog,
-    session: Session,
+    sessions: Sessions,
     response: Response,
 ) -> RecordWritten:
     """Creates a record with a generated id. Links hold target ids.
 
     ``@type`` defaults to anchor class. A sent ``@id`` is ignored.
     """
-    created: CreatedRecord = await catalog.create_record(session, node.to_node())
+    created: CreatedRecord = await run_write(
+        sessions, lambda session: catalog.create_record(session, node.to_node())
+    )
     return _to_written(created.record, created.warnings, response)
 
 
@@ -186,7 +189,7 @@ async def put_record(
     node: Annotated[RecordNode, Body()],
     service: Service,
     catalog: Catalog,
-    session: Session,
+    sessions: Sessions,
     expected_versions: ExpectedVersions,
     response: Response,
 ) -> RecordWritten:
@@ -196,10 +199,16 @@ async def put_record(
     ``@id`` is ``record_id``.
     Link targets must already exist.
     """
-    warnings: list[str] = await service.upsert_record(
-        record_id, node.to_node(), session, expected_versions
-    )
-    written: Record = await catalog.get_record(session, record_id)
+
+    async def write_record(session: AsyncSession) -> tuple[list[str], Record]:
+        warnings: list[str] = await service.upsert_record(
+            record_id, node.to_node(), session, expected_versions
+        )
+        return warnings, await catalog.get_record(session, record_id)
+
+    warnings: list[str]
+    written: Record
+    warnings, written = await run_write(sessions, write_record)
     return _to_written(written, warnings, response)
 
 
@@ -220,17 +229,23 @@ async def patch_record(
     record_id: RecordId,
     changes: Annotated[RecordChanges, Body()],
     catalog: Catalog,
-    session: Session,
+    sessions: Sessions,
     expected_versions: ExpectedVersions,
     response: Response,
 ) -> RecordWritten:
     """Executes JSON Merge Patch (https://www.rfc-editor.org/info/rfc7396/).
     Whole record is validated again as with PUT.
     """
-    warnings: list[str] = await catalog.update_record(
-        session, record_id, changes.root, expected_versions
-    )
-    written: Record = await catalog.get_record(session, record_id)
+
+    async def write_record(session: AsyncSession) -> tuple[list[str], Record]:
+        warnings: list[str] = await catalog.update_record(
+            session, record_id, changes.root, expected_versions
+        )
+        return warnings, await catalog.get_record(session, record_id)
+
+    warnings: list[str]
+    written: Record
+    warnings, written = await run_write(sessions, write_record)
     return _to_written(written, warnings, response)
 
 
@@ -361,7 +376,7 @@ async def get_record(
 async def delete_record(
     record_id: RecordId,
     catalog: Catalog,
-    session: Session,
+    sessions: Sessions,
     background_tasks: BackgroundTasks,
     expected_versions: ExpectedVersions,
     delete_orphans: Annotated[bool, Query(alias="deleteOrphans")] = False,
@@ -371,8 +386,11 @@ async def delete_record(
     Records left without a parent link are also deleted if ``delete_orphans`` is ``True``, otherwise marked for review.
     Records whose parent link is marked ``og:deleteWithParent`` are deleted with it.
     """
-    deleted: DeletedRecords = await catalog.delete_record(
-        session, record_id, delete_orphans, expected_versions
+    deleted: DeletedRecords = await run_write(
+        sessions,
+        lambda session: catalog.delete_record(
+            session, record_id, delete_orphans, expected_versions
+        ),
     )
     background_tasks.add_task(catalog.delete_source_folders, deleted.source_keys)
     return RecordsDeleted(

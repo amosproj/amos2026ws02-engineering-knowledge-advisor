@@ -1,6 +1,6 @@
 """File uploads of file records, and walking the parent links: a record's tree below it and its ancestors above it."""
 
-from typing import Annotated
+from typing import Annotated, NamedTuple
 
 from fastapi import (
     APIRouter,
@@ -12,6 +12,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import RedirectResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.router_builder import ApiRouterBuilder
 from api.router_records import (
@@ -20,10 +21,12 @@ from api.router_records import (
     Catalog,
     RecordId,
     Session,
+    Sessions,
     to_file_upload,
     to_node,
 )
 from config.settings import get_max_upload_size_bytes
+from db.session import run_write
 from model import (
     NO_FILE,
     FileStatus,
@@ -47,13 +50,13 @@ RESPONSE_DETAIL_200_GET_ANCESTORS: str = "Record with its parents up to the top.
 RESPONSE_DETAIL_200_UPLOAD_FORM: str = "Form to upload the file with."
 RESPONSE_DETAIL_202_COMPLETE: str = "File is queued for processing, or processed."
 RESPONSE_DETAIL_409_UPLOAD_FORM: str = (
-    "File is being processed, already ready, or the worker holds it."
+    "File is being processed or already ready, or a concurrent write."
 )
-RESPONSE_DETAIL_409_COMPLETE: str = "Upload not found and file does not match, or import failed, or the file is being processed."
+RESPONSE_DETAIL_409_COMPLETE: str = (
+    "Upload not found and file does not match, or import failed, or a concurrent write."
+)
 RESPONSE_DETAIL_200_PATCH_UPLOAD: str = "Changed upload."
-RESPONSE_DETAIL_409_PATCH_UPLOAD: str = (
-    "File is not ready, or another request holds it."
-)
+RESPONSE_DETAIL_409_PATCH_UPLOAD: str = "File is not ready, or a concurrent write."
 RESPONSE_DETAIL_422_NO_FILE: str = (
     "Request validation failed, or the record's class carries no file."
 )
@@ -80,6 +83,14 @@ RESPONSE_DETAIL_404_PREVIEW: str = (
 ERROR_PREVIEW_UNAVAILABLE: str = "The CAD file has no preview image."
 PREVIEW_UNAVAILABLE: str = "preview_unavailable"
 PREVIEW_CACHE_CONTROL: str = "private, max-age=3600"
+
+
+class CompletedUpload(NamedTuple):
+    """Outcome of ``complete_upload``: the upload with its queue position, or the mismatch."""
+
+    result: Upload | UploadMismatch
+    queue_position: int | None
+
 
 v1_files_router: APIRouter = (
     ApiRouterBuilder().version("v1").add_tags(["files"]).build()
@@ -146,7 +157,7 @@ async def post_upload_form(
     record_id: RecordId,
     body: FileToUpload,
     catalog: Catalog,
-    session: Session,
+    sessions: Sessions,
     request: Request,
     max_upload_size_bytes: Annotated[int, Depends(get_max_upload_size_bytes)],
 ) -> UploadForm | Response:
@@ -160,8 +171,9 @@ async def post_upload_form(
             RESPONSE_DETAIL_413_UPLOAD_TOO_LARGE,
             instance=request.url.path,
         )
-    form: PresignedForm = await catalog.create_upload_form(
-        session, record_id, body.size
+    form: PresignedForm = await run_write(
+        sessions,
+        lambda session: catalog.create_upload_form(session, record_id, body.size),
     )
     return UploadForm(url=form.url, fields=form.fields)
 
@@ -182,11 +194,25 @@ async def complete_upload(
     record_id: RecordId,
     request: Request,
     catalog: Catalog,
-    session: Session,
+    sessions: Sessions,
     background_tasks: BackgroundTasks,
 ) -> FileUpload | Response:
     """Confirms file upload and queues it for processing."""
-    result: Upload | UploadMismatch = await catalog.complete_upload(session, record_id)
+
+    async def complete_file_upload(session: AsyncSession) -> CompletedUpload:
+        completed: Upload | UploadMismatch = await catalog.complete_upload(
+            session, record_id
+        )
+        if isinstance(completed, UploadMismatch):
+            return CompletedUpload(completed, None)
+        positions: dict[str, int] = await catalog.uploads.get_queue_positions(
+            [completed.file_id], session
+        )
+        return CompletedUpload(completed, positions.get(completed.file_id))
+
+    result: Upload | UploadMismatch
+    queue_position: int | None
+    result, queue_position = await run_write(sessions, complete_file_upload)
     if isinstance(result, UploadMismatch):
         background_tasks.add_task(catalog.delete_source_folders, [result.source_key])
         # returned, raising would roll back
@@ -196,10 +222,7 @@ async def complete_upload(
             error_code=FILE_MISMATCH,
             instance=request.url.path,
         )
-    positions: dict[str, int] = await catalog.uploads.get_queue_positions(
-        [result.file_id], session
-    )
-    return to_file_upload(result, positions.get(result.file_id))
+    return to_file_upload(result, queue_position)
 
 
 @v1_files_router.patch(
@@ -212,10 +235,14 @@ async def complete_upload(
     },
 )
 async def patch_upload(
-    record_id: RecordId, body: UploadChanges, catalog: Catalog, session: Session
+    record_id: RecordId, body: UploadChanges, catalog: Catalog, sessions: Sessions
 ) -> FileUpload:
     """Sets the up axis of a ready file, for every user. The 3D model itself is not changed."""
-    return to_file_upload(await catalog.set_up_axis(session, record_id, body.up_axis))
+    upload: Upload = await run_write(
+        sessions,
+        lambda session: catalog.set_up_axis(session, record_id, body.up_axis),
+    )
+    return to_file_upload(upload)
 
 
 @v1_files_router.get(

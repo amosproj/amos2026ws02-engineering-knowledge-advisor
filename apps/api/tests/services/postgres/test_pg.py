@@ -10,7 +10,12 @@ import pytest
 from fakes import MemoryIndexQueue, MemoryStorage, load_ontology
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from helpers import assert_mentions, recreate_tables
+from helpers import (
+    assert_mentions,
+    assert_one_refused,
+    recreate_tables,
+    run_together,
+)
 from httpx2 import Response
 from record_store_checks import CHECK_IDS, CHECKS, IDENTITY_PROPERTY_NAMES, Check
 from sqlalchemy import text
@@ -22,10 +27,14 @@ from sqlalchemy.ext.asyncio import (
 
 from api.router_records import v1_records_router
 from db import RecordModel, TableName
-from db.session import create_sessionmaker
+from db.session import (
+    SERIALIZABLE,
+    create_read_only_sessionmaker,
+    create_sessionmaker,
+)
 from handler.exception_handler import register
 from handler.service_exception_handler import register as register_service
-from services import ConflictError, Lane, Record, SearchMode, UnstorableValueError
+from services import Lane, Record, SearchMode, UnstorableValueError
 from services.cad.model import BoundingBox, CadDefinition, CadModel, CadOccurrence
 from services.catalog import CatalogService
 from services.ograg.ontology import Ontology
@@ -92,7 +101,7 @@ async def create_fresh_tables(engine: AsyncEngine) -> None:
 @asynccontextmanager
 async def open_fresh_tables() -> AsyncGenerator[AsyncEngine]:
     """Engine on ``URL`` with freshly created tables, disposed afterwards."""
-    engine: AsyncEngine = create_async_engine(URL)
+    engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
     try:
         await create_fresh_tables(engine)
         yield engine
@@ -116,7 +125,7 @@ def create_service_on(engine: AsyncEngine) -> OgRagService:
 )
 def test_enum_members_are_written_as_their_value(member: StrEnum):
     async def run_check() -> None:
-        engine: AsyncEngine = create_async_engine(URL)
+        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
         try:
             async with engine.connect() as conn:
                 written: str | None = await conn.scalar(
@@ -131,7 +140,7 @@ def test_enum_members_are_written_as_their_value(member: StrEnum):
 
 def test_identity_values_of_records_have_a_gin_index():
     async def run_check() -> None:
-        engine: AsyncEngine = create_async_engine(URL)
+        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
         try:
             await create_fresh_tables(engine)
             async with engine.connect() as conn:
@@ -150,7 +159,7 @@ def test_identity_values_of_records_have_a_gin_index():
 @pytest.mark.parametrize("check", CHECKS, ids=CHECK_IDS)
 def test_record_store_contract_on_postgres(check: Check):
     async def run_check() -> None:
-        engine: AsyncEngine = create_async_engine(URL)
+        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
         try:
             await create_fresh_tables(engine)
             await check(
@@ -167,7 +176,7 @@ def test_record_store_contract_on_postgres(check: Check):
 
 def test_read_after_write_in_one_session_returns_written_record():
     async def run_check() -> None:
-        engine: AsyncEngine = create_async_engine(URL)
+        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
         await create_fresh_tables(engine)
         service: OgRagService = create_service_on(engine)
         try:
@@ -203,7 +212,7 @@ def test_read_after_write_in_one_session_returns_written_record():
 
 def test_writes_join_the_callers_transaction_and_roll_back_with_it():
     async def run_check() -> None:
-        engine: AsyncEngine = create_async_engine(URL)
+        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
         await create_fresh_tables(engine)
         service: OgRagService = create_service_on(engine)
         try:
@@ -254,7 +263,7 @@ def test_writes_join_the_callers_transaction_and_roll_back_with_it():
 
 def test_two_cad_files_written_at_once_take_one_place():
     async def run_check() -> None:
-        engine: AsyncEngine = create_async_engine(URL)
+        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
         await create_fresh_tables(engine)
         service: OgRagService = create_service_on(engine)
         cad_file: dict[str, Any] = {
@@ -264,27 +273,21 @@ def test_two_cad_files_written_at_once_take_one_place():
         }
         try:
             await service.upsert_record(MACHINE_ID, MACHINE)
-            async with AsyncSession(engine) as session, session.begin():
-                await service.upsert_record("CF-1", cad_file, tx=session)
-                second: asyncio.Task[list[str]] = asyncio.create_task(
-                    service.upsert_record("CF-2", cad_file)
-                )
-                await asyncio.sleep(0.5)
-                # waits for the machine's lock until the first file is committed
-                assert not second.done()
-            with pytest.raises(ParentLimitError):
-                await second
-            assert await service.store.get_record("CF-2") is None
+            results: list[object] = await run_together(
+                engine,
+                lambda tx: service.upsert_record("CF-1", cad_file, tx),
+                lambda tx: service.upsert_record("CF-2", cad_file, tx),
+            )
+            assert_one_refused(results, ParentLimitError)
         finally:
             await engine.dispose()
 
     run_async(run_check)
 
 
-@pytest.mark.parametrize("batch_first", [True, False], ids=["batch", "single"])
-def test_two_roots_written_at_once_take_one_place(batch_first: bool):
+def test_two_roots_written_at_once_take_one_place():
     async def run_check() -> None:
-        engine: AsyncEngine = create_async_engine(URL)
+        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
         await create_fresh_tables(engine)
         service: OgRagService = create_service_on(engine)
         root: dict[str, Any] = {
@@ -295,30 +298,21 @@ def test_two_roots_written_at_once_take_one_place(batch_first: bool):
         }
         try:
             await service.upsert_records({MACHINE_ID: MACHINE, GROUP_ID: GROUP})
-            async with AsyncSession(engine) as session, session.begin():
-                if batch_first:
-                    await service.upsert_records({"AI-1": root}, tx=session)
-                    second: asyncio.Task[list[str]] = asyncio.create_task(
-                        service.upsert_record("AI-2", root)
-                    )
-                else:
-                    await service.upsert_record("AI-1", root, tx=session)
-                    second = asyncio.create_task(service.upsert_records({"AI-2": root}))
-                await asyncio.sleep(0.5)
-                # waits for the machine's lock until the first root is committed
-                assert not second.done()
-            with pytest.raises(ParentLimitError):
-                await second
-            assert await service.store.get_record("AI-2") is None
+            results: list[object] = await run_together(
+                engine,
+                lambda tx: service.upsert_records({"AI-1": root}, tx=tx),
+                lambda tx: service.upsert_record("AI-2", root, tx),
+            )
+            assert_one_refused(results, ParentLimitError)
         finally:
             await engine.dispose()
 
     run_async(run_check)
 
 
-def test_an_import_refuses_a_cad_file_that_moves_to_another_machine_meanwhile():
+def test_an_import_and_a_move_of_its_cad_file_agree_on_the_machine():
     async def run_check() -> None:
-        engine: AsyncEngine = create_async_engine(URL)
+        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
         await create_fresh_tables(engine)
         service: OgRagService = create_service_on(engine)
         catalog = CatalogService(service, PgUploadStore(), MemoryStorage())
@@ -329,11 +323,6 @@ def test_an_import_refuses_a_cad_file_that_moves_to_another_machine_meanwhile():
             occurrences=[CadOccurrence("frame", "frame", None, "Frame", None)],
             bounding_box=BoundingBox((0, 0, 0), (1, 2, 3)),
         )
-
-        async def import_tree() -> None:
-            async with AsyncSession(engine) as session, session.begin():
-                await catalog.import_cad_file_tree(session, "CF-1", model)
-
         try:
             await service.upsert_records(
                 {
@@ -342,20 +331,23 @@ def test_an_import_refuses_a_cad_file_that_moves_to_another_machine_meanwhile():
                     "CF-1": {**cad_file, "partOf": MACHINE_ID},
                 }
             )
-            async with AsyncSession(engine) as session, session.begin():
-                await service.upsert_record(
-                    "CF-1", {**cad_file, "partOf": OTHER_MACHINE_ID}, tx=session
-                )
-                imported: asyncio.Task[None] = asyncio.create_task(import_tree())
-                await asyncio.sleep(0.5)
-                assert not imported.done()
-            # worker retries job and then imports into new machine
-            with pytest.raises(ConflictError):
-                await imported
+            results: list[object] = await run_together(
+                engine,
+                lambda tx: service.upsert_record(
+                    "CF-1", {**cad_file, "partOf": OTHER_MACHINE_ID}, tx
+                ),
+                lambda tx: catalog.import_cad_file_tree(tx, "CF-1", model),
+            )
+            assert not any(isinstance(result, Exception) for result in results)
 
-            machine: Record | None = await service.store.get_record(OTHER_MACHINE_ID)
-            assert machine is not None
-            assert "properties" not in machine.input
+            sized: list[str] = [
+                machine.id
+                for machine in await service.store.get_records(
+                    [MACHINE_ID, OTHER_MACHINE_ID]
+                )
+                if "properties" in machine.input
+            ]
+            assert sized == [OTHER_MACHINE_ID]
         finally:
             await engine.dispose()
 
@@ -365,8 +357,9 @@ def test_an_import_refuses_a_cad_file_that_moves_to_another_machine_meanwhile():
 def test_the_records_api_commits_or_rolls_back_with_the_request():
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-        engine: AsyncEngine = create_async_engine(URL)
+        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
         app.state.sessions = create_sessionmaker(engine)
+        app.state.read_sessions = create_read_only_sessionmaker(engine)
         await create_fresh_tables(engine)
         service: OgRagService = create_service_on(engine)
         # the parents of the linked item

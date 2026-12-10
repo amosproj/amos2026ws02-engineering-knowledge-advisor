@@ -6,39 +6,42 @@ import time
 from collections.abc import Callable, Collection, Sequence
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import TextClause, func, select, text
+from sqlalchemy import Row, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from config.settings import IndexerSettings
+from db.names import WorkerTask
 from logger import logger
 from services import ConflictError, GraphStore, Record, Tx
 from services.graph.knowledge_index import PgKnowledgeIndex
 from services.index_queue import QueueEntry
 from services.postgres.index_queue import PgIndexQueue
+from services.postgres.owners import get_lead_takeover, get_lead_touch, get_leader_pid
 from services.postgres.record_store import PgRecordStore
+from services.postgres.transaction import (
+    DEADLOCK_DETECTED,
+    FOREIGN_KEY_VIOLATION,
+    get_condition,
+    get_transaction,
+)
 from services.postgres.vector_store import PgVectorStore
 from worker.indexing.errors import (
     IndexUnavailableError,
     LeadLostError,
+    RecordsChangedError,
     RecordsFailedError,
 )
 
-# INDEXER_LEADER: "EKAI" in ASCII, next to the CAD queue's "EKAQ"
-INDEXER_LEADER_KEY: int = 0x454B4149
-# INDEXER_WRITE: "EKAW", taken by every write of facts
-INDEXER_WRITE_KEY: int = 0x454B4157
 OUTAGE_PAUSE_SECONDS: float = 10
 OUTAGE_REPORT_SECONDS: float = 60
 # below the worker's heartbeat stale time
 LOAD_BEAT_SECONDS: float = 10
 DELETED_CLASS: str = "deleted"
 UNKNOWN_WAITING: str = "An unknown number of"
-LEADER_HOLDS_LOCK: TextClause = text(
-    "SELECT EXISTS (SELECT FROM pg_locks WHERE locktype = 'advisory' AND granted"
-    " AND classid = :high AND objid = :low AND objsubid = 1 AND pid = :pid)"
-).bindparams(high=INDEXER_LEADER_KEY >> 32, low=INDEXER_LEADER_KEY & 0xFFFFFFFF)
 
+# a record changed while the round ran: the next round reads it again
+CHANGED_SQLSTATES: tuple[str, ...] = (FOREIGN_KEY_VIOLATION, DEADLOCK_DETECTED)
 # the database or the machine failed, not a record
 OUTAGE_ERRORS: tuple[type[Exception], ...] = (SQLAlchemyError, ConflictError, OSError)
 
@@ -52,6 +55,9 @@ LOG_PARKED_RECORDS: str = (
     "{count} records are missing from the search index: {record_ids}"
 )
 LOG_RECORD_SEARCHABLE_AGAIN: str = "Record {record_id} is searchable again"
+LOG_ROUND_REPEATED: str = (
+    "Index round repeated: records changed while it ran ({condition})"
+)
 LOG_RECORD_FAILED: str = "Indexing record {record_id} failed ({attempts} of {max_attempts} attempts): {error}"
 LOG_INDEXING_OUTAGE: str = (
     "Search index is not being updated: indexing failed for all {count} records of a round: {error}."
@@ -121,11 +127,14 @@ class Indexer:
         self.beat: Callable[[], None] = beat
         self.outage_since: float | None = None
         self.leader_pid: int | None = None
+        self._leader_started: datetime | None = None
         self._knowledge_index: PgKnowledgeIndex | None = None
         self._leader: AsyncConnection | None = None
         self._outage_reported_at: float = 0.0
         self._next_prune: float = 0.0
         self._next_report: float = 0.0
+        # rounds in a row whose records changed while they ran
+        self._repeats: int = 0
 
     @property
     def is_leading(self) -> bool:
@@ -135,22 +144,24 @@ class Indexer:
         """Takes the lead if no other worker holds it, then runs ``start``. Returns whether this worker leads."""
         connection: AsyncConnection = await engine.connect()
         try:
-            # no transaction stays open on the connection while it holds the lock
+            # no transaction stays open on the connection while it leads
             await connection.execution_options(isolation_level="AUTOCOMMIT")
-            acquired = bool(
-                await connection.scalar(
-                    select(func.pg_try_advisory_lock(INDEXER_LEADER_KEY))
-                )
-            )
-            if not acquired:
+            # a plain read first: the takeover would wait while the leader writes, as it locks the lead row
+            if await connection.scalar(get_leader_pid(WorkerTask.INDEXER)) is not None:
+                await connection.close()
+                return False
+            lead: Row[int, datetime] | None = (
+                await connection.execute(get_lead_takeover(WorkerTask.INDEXER))
+            ).first()
+            if lead is None:
                 await connection.close()
                 return False
             self._leader = connection
-            self.leader_pid = await connection.scalar(select(func.pg_backend_pid()))
+            self.leader_pid, self._leader_started = lead
             await self.start_leading()
         except BaseException:
             await _discard_connection(connection)
-            self._leader = self.leader_pid = None
+            self._leader = self.leader_pid = self._leader_started = None
             raise
         logger.info(LOG_LEAD_TAKEN)
         return True
@@ -168,7 +179,7 @@ class Indexer:
     async def drop_lead(self) -> None:
         if self._leader is not None:
             connection: AsyncConnection = self._leader
-            self._leader = self.leader_pid = None
+            self._leader = self.leader_pid = self._leader_started = None
             await _discard_connection(connection)
 
     async def start_leading(self) -> None:
@@ -183,7 +194,9 @@ class Indexer:
 
         If the batch fails, each record is indexed alone. A record that fails alone counts a failed attempt and is
         parked after ``max_attempts``. A round where every record of a batch of two or more fails, or the database
-        or the embedding model fails, is an outage: no attempt is counted.
+        or the embedding model fails, is an outage: no attempt is counted. A round whose records changed while it
+        ran keeps its rows for the next round, without counting an attempt, up to ``max_attempts`` rounds in a row.
+        After that a change counts as a failure of its record.
 
         Raises:
             LeadLostError: the lead was lost before the facts were written. The rows stay.
@@ -205,16 +218,22 @@ class Indexer:
             return 0
         record_ids = list(dict.fromkeys(entry.record_id for entry in entries))
         if not record_ids:
+            self._repeats = 0
             self.report_recovery()
             return 0
 
         try:
             await self._index_records(index, record_ids)
+        except RecordsChangedError as error:
+            if self._repeat_round(error):
+                return 0
+            return await self._index_one_by_one(index, entries, record_ids)
         except OUTAGE_ERRORS as error:
             await self.report_outage(LOG_INDEXING_OUTAGE, error, len(record_ids))
             return 0
         except RecordsFailedError:
             return await self._index_one_by_one(index, entries, record_ids)
+        self._repeats = 0
         await self._remove_queue_rows(entries, record_ids)
         self.report_recovery()
         await self._log_lag()
@@ -235,9 +254,18 @@ class Indexer:
             self._next_report = now + self.settings.report_parked_seconds
 
     async def prune_index(self) -> None:
-        """Deletes hypernodes no fact uses, then vectors no hypernode uses."""
-        nodes: int = await self.graph.prune_nodes()
-        vectors: int = await self.vectors.prune_vectors()
+        """Deletes hypernodes no fact uses, then vectors no hypernode uses, behind the same fence as the facts.
+
+        Raises:
+            LeadLostError: this worker no longer leads. Nothing is pruned.
+        """
+        nodes: int
+        vectors: int
+        # one transaction behind the fence, so a former leader cannot prune what a new leader is writing
+        async with get_transaction(self.queue.sessions, None) as tx:
+            await self._ensure_lead(tx)
+            nodes = await self.graph.prune_nodes(tx)
+            vectors = await self.vectors.prune_vectors(tx)
         if nodes or vectors:
             logger.info(LOG_PRUNED.format(nodes=nodes, vectors=vectors))
 
@@ -283,6 +311,10 @@ class Indexer:
                 )
             )
 
+    def report_repeat(self, condition: str) -> None:
+        """Logs that a round is repeated because its records changed while it ran."""
+        logger.info(LOG_ROUND_REPEATED.format(condition=condition))
+
     def report_recovery(self) -> None:
         """Logs the end of the current outage, if any."""
         if self.outage_since is not None:
@@ -317,10 +349,17 @@ class Indexer:
     ) -> int:
         failures: list[tuple[str, RecordsFailedError]] = []
         indexed: int = 0
+        changed: bool = False
         for record_id in record_ids:
             self.beat()
             try:
                 await self._index_records(index, [record_id])
+            except RecordsChangedError as error:
+                changed = True
+                if self._repeat_round(error):
+                    break
+                failures.append((record_id, _get_record_failure(error)))
+                continue
             except OUTAGE_ERRORS as error:
                 await self.report_outage(LOG_INDEXING_OUTAGE, error, len(record_ids))
                 return indexed
@@ -337,24 +376,40 @@ class Indexer:
             return 0
         for record_id, error in failures:
             await self._count_failure(entries, record_id, error)
+        if indexed and not changed:
+            self._repeats = 0
         if indexed:
             self.report_recovery()
         await self._log_lag()
         return indexed
+
+    def _repeat_round(self, error: RecordsChangedError) -> bool:
+        """Reports a repeat and returns ``True``, or ``False`` once ``max_attempts`` rounds in a row were repeated."""
+        if self._repeats >= self.settings.max_attempts:
+            return False
+        self._repeats += 1
+        self.report_repeat(error.condition)
+        return True
 
     async def _index_records(
         self, index: PgKnowledgeIndex, record_ids: Sequence[str]
     ) -> None:
         """
         Raises:
+            RecordsChangedError: a record changed while it was indexed.
             RecordsFailedError: indexing failed with an error that is not one of the ``OUTAGE_ERRORS``.
             LeadLostError: the lead was lost before the facts were written.
         """
         try:
             await index.index_records(record_ids, fence=self._ensure_lead)
-        except (*OUTAGE_ERRORS, LeadLostError):
+        except LeadLostError:
             raise
         except Exception as error:
+            condition: str | None = get_condition(error, CHANGED_SQLSTATES)
+            if condition is not None:
+                raise RecordsChangedError(condition) from error
+            if isinstance(error, OUTAGE_ERRORS):
+                raise
             raise RecordsFailedError(_describe_error(error)) from error
 
     async def _ensure_lead(self, tx: Tx) -> None:
@@ -363,11 +418,13 @@ class Indexer:
         Raises:
             LeadLostError: this indexer's leader backend no longer holds the lead.
         """
-        # serializes writes, so a former leader still in its round cannot interleave with the new one
-        await tx.execute(select(func.pg_advisory_xact_lock(INDEXER_WRITE_KEY)))
-        if self.leader_pid is None or not await tx.scalar(
-            LEADER_HOLDS_LOCK, {"pid": self.leader_pid}
-        ):
+        if self.leader_pid is None or self._leader_started is None:
+            raise LeadLostError(ERROR_LEAD_LOST)
+        # a new leader takes over only after this transaction, so a former leader cannot interleave with it
+        touched: str | None = await tx.scalar(
+            get_lead_touch(WorkerTask.INDEXER, self.leader_pid, self._leader_started)
+        )
+        if touched is None:
             raise LeadLostError(ERROR_LEAD_LOST)
 
     async def _remove_queue_rows(
@@ -435,8 +492,8 @@ async def run_indexer(
 ) -> None:
     """Runs rounds of ``indexer`` while this worker leads, until ``stopping`` is set.
 
-    The lead is a session advisory lock on a connection of its own, so it ends with that connection. Without the
-    lead the loop retries each poll. Prune and the report of parked records run when due and the queue is empty.
+    The lead names the backend of a connection of its own, so it ends with that connection. Without the lead the
+    loop retries each poll. Prune and the report of parked records run when due and the queue is empty.
     """
     try:
         while not stopping.is_set():
@@ -472,7 +529,7 @@ async def _run_indexer_step(engine: AsyncEngine, indexer: Indexer) -> float:
 
 
 async def _discard_connection(connection: AsyncConnection) -> None:
-    # a pooled connection would keep the lock, so the connection is discarded
+    # a pooled connection would keep the lead, so the connection is discarded
     try:
         await connection.invalidate()
     finally:
@@ -488,6 +545,14 @@ def _get_entry_ids(
     entries: Sequence[QueueEntry], record_ids: Collection[str]
 ) -> list[int]:
     return [entry.id for entry in entries if entry.record_id in record_ids]
+
+
+def _get_record_failure(error: RecordsChangedError) -> RecordsFailedError:
+    """A change that keeps coming back, as a failure of its record with the database error's message."""
+    cause: BaseException | None = error.__cause__
+    return RecordsFailedError(
+        _describe_error(cause) if isinstance(cause, Exception) else error.condition
+    )
 
 
 def _describe_error(error: Exception) -> str:

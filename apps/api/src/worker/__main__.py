@@ -21,6 +21,7 @@ from db.session import (
     create_engine,
     create_knowledge_index,
     create_ograg_service,
+    create_read_committed_sessionmaker,
     create_sessionmaker,
 )
 from logger import logger
@@ -86,7 +87,10 @@ async def run() -> None:
     jobs: int = settings.cad_queue.max_concurrent_jobs
     heartbeat = Heartbeat(HEARTBEAT_FILE, jobs + 2)
     indexer: Indexer = _create_indexer(
-        settings, sessions, ograg, partial(heartbeat.beat, jobs + 1)
+        settings,
+        create_read_committed_sessionmaker(engine),
+        ograg,
+        partial(heartbeat.beat, jobs + 1),
     )
     try:
         async with asyncio.TaskGroup() as tasks:
@@ -147,7 +151,6 @@ async def _run_jobs(
         try:
             processed: bool = await process_next_cad_upload(
                 engine,
-                sessions,
                 catalog,
                 stopping,
                 beat,

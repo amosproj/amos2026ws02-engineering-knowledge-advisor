@@ -12,8 +12,9 @@ from typing import Any
 import numpy as np
 import pytest
 from fakes import FixedEmbeddingService, WaitingEmbeddingService, load_ontology
-from helpers import recreate_tables
-from sqlalchemy import TextClause, delete, select, text
+from helpers import SqlStateError, recreate_tables
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -22,17 +23,20 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from config.settings import IndexerSettings
-from db import FactModel, IndexQueueModel
-from db.session import create_sessionmaker
+from db import FactModel, HypernodeModel, IndexQueueModel, VectorModel, WorkerTask
+from db.session import create_read_committed_sessionmaker, create_sessionmaker
+from services import ConflictError
 from services.graph.graph_store import PgGraphStore
 from services.graph.knowledge_index import PgKnowledgeIndex
 from services.ograg.ontology import Ontology
 from services.ograg.service import OgRagService
 from services.postgres.index_queue import PgIndexQueue
+from services.postgres.owners import get_leader_pid
 from services.postgres.record_store import PgRecordStore
+from services.postgres.transaction import FOREIGN_KEY_VIOLATION
 from services.postgres.vector_store import PgVectorStore
 from worker.indexing.errors import LeadLostError
-from worker.indexing.indexer import INDEXER_LEADER_KEY, Indexer, run_indexer
+from worker.indexing.indexer import Indexer, run_indexer
 
 URL: str = os.environ.get("API_TEST_DATABASE_URL", "")
 pytestmark = pytest.mark.skipif(
@@ -54,6 +58,9 @@ BROKEN: str = "BROKEN"
 ERROR_BROKEN: str = "cannot embed a BROKEN text"
 ERROR_MODEL_DOWN: str = "the embedding model is down"
 ERROR_CONNECTION: str = "connection refused"
+ERROR_MISSING_LINK: str = (
+    "conflict (foreign_key_violation): a fact links a missing record"
+)
 MACHINE: dict[str, Any] = {
     "@type": "Machine",
     "identifier": MACHINE_ID,
@@ -64,16 +71,8 @@ GROUP: dict[str, Any] = {
     "name": "Input tray",
     "definedIn": MACHINE_ID,
 }
-LEADER_KEY_PARTS: dict[str, int] = {
-    "high": INDEXER_LEADER_KEY >> 32,
-    "low": INDEXER_LEADER_KEY & 0xFFFFFFFF,
-}
 # indexers that create_bench made take the lead, dropped by open_fresh_tables
 LEADING_INDEXERS: list[Indexer] = []
-LEADER_PIDS: TextClause = text(
-    "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND granted"
-    " AND classid = :high AND objid = :low AND objsubid = 1"
-)
 
 
 def make_item(statement: str) -> dict[str, Any]:
@@ -171,8 +170,11 @@ async def create_bench(
     indexer_class: type[Indexer] = Indexer,
     lead: bool = True,
 ) -> Bench:
-    """A bench whose indexer takes the lead if ``lead`` is set."""
-    sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
+    """A bench whose indexer takes the lead if ``lead`` is set. The indexer reads committed data, as in the worker."""
+    sessions: async_sessionmaker[AsyncSession] = create_read_committed_sessionmaker(
+        engine
+    )
+    write_sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
     ontology: Ontology = load_ontology()
     records = PgRecordStore(
         sessions, identity_property_names=ontology.get_identity_property_names()
@@ -197,9 +199,15 @@ async def create_bench(
     if lead:
         assert await indexer.take_lead(engine)
         LEADING_INDEXERS.append(indexer)
-    return Bench(
-        sessions, OgRagService(ontology, records, queue), queue, index, indexer
+    service = OgRagService(
+        ontology,
+        PgRecordStore(
+            write_sessions,
+            identity_property_names=ontology.get_identity_property_names(),
+        ),
+        PgIndexQueue(write_sessions),
     )
+    return Bench(sessions, service, queue, index, indexer)
 
 
 async def save_tree(bench: Bench, item: dict[str, Any]) -> None:
@@ -253,7 +261,7 @@ async def wait_until(condition: Callable[[], Coroutine[object, object, bool]]) -
 
 async def get_leader_pids(engine: AsyncEngine) -> list[int]:
     async with engine.connect() as conn:
-        return list(await conn.scalars(LEADER_PIDS, LEADER_KEY_PARTS))
+        return list(await conn.scalars(get_leader_pid(WorkerTask.INDEXER)))
 
 
 def start_leader(engine: AsyncEngine, bench: Bench) -> Leader:
@@ -272,7 +280,7 @@ async def stop_leaders(*leaders: Leader) -> None:
 
 
 async def terminate_leader(engine: AsyncEngine, pid: int | None) -> None:
-    """Ends the leader backend and waits until its lock is gone."""
+    """Ends the leader backend and waits until it is gone."""
     async with engine.connect() as conn:
         await conn.execute(text("SELECT pg_terminate_backend(:pid)"), {"pid": pid})
 
@@ -464,6 +472,39 @@ def test_only_one_indexer_leads():
     run_async(check)
 
 
+def test_a_worker_without_the_lead_does_not_wait_while_the_leader_writes():
+    async def check() -> None:
+        async with open_fresh_tables() as engine:
+            bench: Bench = await create_bench(engine)
+            follower: Bench = await create_bench(engine, lead=False)
+            async with bench.sessions() as session, session.begin():
+                await bench.indexer._ensure_lead(session)
+                assert not await asyncio.wait_for(
+                    follower.indexer.take_lead(engine), FINISH_SECONDS
+                )
+
+    run_async(check)
+
+
+def test_a_takeover_waits_for_the_write_of_the_former_leader():
+    async def check() -> None:
+        async with open_fresh_tables() as engine:
+            bench: Bench = await create_bench(engine)
+            successor: Bench = await create_bench(engine, lead=False)
+            async with bench.sessions() as session, session.begin():
+                await bench.indexer._ensure_lead(session)
+                await terminate_leader(engine, bench.indexer.leader_pid)
+                takeover: asyncio.Task[bool] = asyncio.create_task(
+                    successor.indexer.take_lead(engine)
+                )
+                await asyncio.sleep(3 * POLL_SECONDS)
+                assert not takeover.done()
+            assert await asyncio.wait_for(takeover, FINISH_SECONDS)
+            LEADING_INDEXERS.append(successor.indexer)
+
+    run_async(check)
+
+
 def test_the_indexer_takes_the_lead_again_after_its_connection_drops():
     async def check() -> None:
         async with open_fresh_tables() as engine:
@@ -546,5 +587,113 @@ def test_an_embedding_model_that_cannot_load_is_an_outage():
             assert bench.indexer.outage_since is not None
             assert await bench.indexer.run_round() == 3
             assert bench.indexer.outage_since is None
+
+    run_async(check)
+
+
+async def count_index_rows(bench: Bench) -> tuple[int, int]:
+    """Returns the counts of hypernodes and vectors."""
+    async with bench.sessions() as session:
+        nodes: int = (
+            await session.scalar(select(func.count()).select_from(HypernodeModel)) or 0
+        )
+        vectors: int = (
+            await session.scalar(select(func.count()).select_from(VectorModel)) or 0
+        )
+    return nodes, vectors
+
+
+def test_a_record_deleted_during_a_round_repeats_the_round():
+    async def check() -> None:
+        async with open_fresh_tables() as engine:
+            embeddings = WaitingEmbeddingService()
+            bench: Bench = await create_bench(engine, embeddings)
+            embeddings.released.set()
+            await save_tree(bench, GOOD_ITEM)
+            assert await bench.indexer.run_round() == 3
+            embeddings.started.clear()
+            embeddings.released.clear()
+            await save_tree(bench, make_item("Deburr the nest."))
+
+            round_task: asyncio.Task[int] = asyncio.create_task(
+                bench.indexer.run_round()
+            )
+            try:
+                await asyncio.wait_for(embeddings.started.wait(), FINISH_SECONDS)
+                await bench.service.delete_record(ITEM_ID)
+            finally:
+                embeddings.released.set()
+            assert await round_task == 0
+
+            assert bench.indexer.outage_since is None
+            rows: list[IndexQueueModel] = await get_rows(bench)
+            assert {row.record_id for row in rows} == {MACHINE_ID, GROUP_ID, ITEM_ID}
+            assert all(row.attempts == 0 and row.parked_at is None for row in rows)
+
+            assert await bench.indexer.run_round() == 3
+            assert await get_rows(bench) == []
+            assert await get_fact_record_ids(bench) == {MACHINE_ID, GROUP_ID}
+
+    run_async(check)
+
+
+def test_a_prune_by_an_indexer_that_lost_the_lead_removes_nothing():
+    async def check() -> None:
+        async with open_fresh_tables() as engine:
+            bench: Bench = await create_bench(engine)
+            await save_tree(bench, GOOD_ITEM)
+            await bench.indexer.run_round()
+            # leaves the hypernode of the old statement and its vector unused
+            await save_tree(bench, make_item("Deburr the nest."))
+            await bench.indexer.run_round()
+            before: tuple[int, int] = await count_index_rows(bench)
+
+            await terminate_leader(engine, bench.indexer.leader_pid)
+            with pytest.raises(LeadLostError):
+                await bench.indexer.prune_index()
+            assert await count_index_rows(bench) == before
+
+            new_leader: Bench = await create_bench(engine)
+            await new_leader.indexer.prune_index()
+            after: tuple[int, int] = await count_index_rows(bench)
+            assert after[0] < before[0] and after[1] < before[1]
+
+    run_async(check)
+
+
+def test_a_change_that_keeps_coming_back_parks_its_record(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    async def check() -> None:
+        async with open_fresh_tables() as engine:
+            bench: Bench = await create_bench(engine)
+            await save_tree(bench, GOOD_ITEM)
+            index_records = bench.index.index_records
+
+            async def fail_for_the_item(
+                record_ids: Sequence[str],
+                fence: Callable[[AsyncSession], Coroutine[object, object, None]]
+                | None = None,
+            ) -> None:
+                if ITEM_ID in record_ids:
+                    error = ConflictError(ERROR_MISSING_LINK)
+                    error.__cause__ = DBAPIError(
+                        "INSERT", None, SqlStateError(FOREIGN_KEY_VIOLATION)
+                    )
+                    raise error
+                await index_records(record_ids, fence)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(bench.index, "index_records", fail_for_the_item)
+                for _ in range(SETTINGS.max_attempts):
+                    assert await bench.indexer.run_round() == 0
+                assert all(row.attempts == 0 for row in await get_rows(bench))
+                for _ in range(SETTINGS.max_attempts):
+                    await bench.indexer.run_round()
+
+            rows: list[IndexQueueModel] = await get_rows(bench)
+            assert [(row.record_id, row.parked_at is not None) for row in rows] == [
+                (ITEM_ID, True)
+            ]
 
     run_async(check)

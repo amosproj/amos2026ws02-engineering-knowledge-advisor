@@ -58,8 +58,6 @@ async def update_record(
         RecordError: a key is not a property of the record's class, or the result is invalid.
         StaleVersionError: record has none of ``expected_versions``.
     """
-    # the row lock makes concurrent updates of this record wait instead of overwriting each other
-    await ograg.store.lock_record(record_id, tx)
     record: Record = await get_record(ograg, tx, record_id)
     for field in changes:
         if (record.cls, get_local_name(field)) not in ograg.ontology.properties:
@@ -129,17 +127,17 @@ async def get_children(
     ]
 
 
-async def lock_tree(ograg: OgRagService, tx: Tx, record_id: str) -> list[Record]:
-    """Locks the record and everything deleted with it, top-down. Returns them parents first.
+async def get_tree_to_delete(
+    ograg: OgRagService, tx: Tx, record_id: str
+) -> list[Record]:
+    """Returns the record and everything deleted with it, parents first.
 
-    A parent is locked before its children are listed, so no child can be added meanwhile.
     A record goes with the tree only if all its ``og:deleteWithParent`` links point into it: one with such a parent
     outside the tree stays, and so does what hangs only below it.
 
     Raises:
         NotFoundError: no record ``record_id``.
     """
-    await ograg.store.lock_record(record_id, tx)
     tree: list[Record] = [await get_record(ograg, tx, record_id)]
     seen_ids: set[str] = {record_id}
     position: int = 0
@@ -149,7 +147,6 @@ async def lock_tree(ograg: OgRagService, tx: Tx, record_id: str) -> list[Record]
         for child in await get_children(ograg, tx, [parent.id], dependents_only=True):
             if child.id in seen_ids:
                 continue
-            await ograg.store.lock_record(child.id, tx)
             seen_ids.add(child.id)
             tree.append(child)
     return _drop_records_with_other_parents(ograg.ontology, tree)
@@ -161,7 +158,7 @@ async def delete_tree(
     tree: Sequence[Record],
     delete_orphans: bool = False,
 ) -> DeleteResult:
-    """Deletes the records of ``tree`` (from ``lock_tree``), children first.
+    """Deletes the records of ``tree`` (from ``get_tree_to_delete``), children first.
 
     Records that lose their last parent link otherwise are marked for review, or deleted if
     ``delete_orphans`` is ``True``.

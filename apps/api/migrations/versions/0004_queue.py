@@ -1,4 +1,4 @@
-"""Adds CAD upload queue state, removes the obsolete processing index and adds the index queue.
+"""Adds CAD upload queue state, removes the obsolete processing index, adds the index queue and worker ownership.
 
 Revision ID: 0004
 Revises: 0003
@@ -65,9 +65,24 @@ def upgrade() -> None:
         ["record_id"],
         unique=False,
     )
+    op.add_column("uploads", sa.Column("worker_pid", sa.Integer(), nullable=True))
+    op.add_column(
+        "uploads",
+        sa.Column("worker_started_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.create_table(
+        "worker_leads",
+        sa.Column("task", sa.String(), nullable=False),
+        sa.Column("worker_pid", sa.Integer(), nullable=False),
+        sa.Column("worker_started_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("task"),
+    )
 
 
 def downgrade() -> None:
+    op.drop_table("worker_leads")
+    op.drop_column("uploads", "worker_started_at")
+    op.drop_column("uploads", "worker_pid")
     op.drop_index(
         op.f("ix_ograg_index_queue_record_id"), table_name="ograg_index_queue"
     )

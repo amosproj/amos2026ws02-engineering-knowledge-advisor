@@ -171,7 +171,6 @@ class Worker:
     async def process(self) -> bool:
         return await process_next_cad_upload(
             self.engine,
-            self.sessions,
             self.catalog,
             threading.Event(),
             lambda: None,

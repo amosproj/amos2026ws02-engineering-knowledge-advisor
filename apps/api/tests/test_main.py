@@ -32,6 +32,7 @@ async def test_lifespan_creates_ograg_service_from_settings_and_sessions(
     monkeypatch.setattr(main, "get_settings", lambda: settings)
     monkeypatch.setattr(main, "create_engine", lambda received: FakeEngine())
     monkeypatch.setattr(main, "create_sessionmaker", lambda engine: sessions)
+    monkeypatch.setattr(main, "create_read_only_sessionmaker", lambda engine: object())
     monkeypatch.setattr(main, "create_ograg_service", create_ograg_service)
     monkeypatch.setattr(main, "create_llm_service", lambda received: FakeLLM())
     monkeypatch.setattr(

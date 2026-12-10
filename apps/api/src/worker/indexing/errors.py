@@ -2,6 +2,14 @@ class RecordsFailedError(Exception):
     """Indexing failed with an error that is not one of the ``OUTAGE_ERRORS``, so it may be the records' fault."""
 
 
+class RecordsChangedError(Exception):
+    """A record of the round changed while the round ran. Neither an outage nor the records' fault."""
+
+    def __init__(self, condition: str) -> None:
+        super().__init__(condition)
+        self.condition: str = condition
+
+
 class IndexUnavailableError(Exception):
     """The knowledge index, with its embedding model, cannot be created."""
 

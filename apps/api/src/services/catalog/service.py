@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import (
-    AsyncGenerator,
     Awaitable,
     Callable,
     Collection,
@@ -16,10 +15,10 @@ from collections.abc import (
     Iterable,
     Mapping,
 )
-from contextlib import asynccontextmanager, closing
+from contextlib import closing
 from dataclasses import dataclass
 
-from services import ConflictError, JsonObject, JsonValue, Record, Tx
+from services import JsonObject, JsonValue, Record, Tx
 from services.cad.model import CadModel
 from services.cad.to_records import CadRecords, to_records
 from services.catalog import records
@@ -35,7 +34,6 @@ from services.catalog.records import Fields
 from services.object_storage import ObjectStorage
 from services.ograg.service import DeleteResult, OgRagService, RecordError
 from services.uploads import (
-    LockTimeoutError,
     UpAxis,
     Upload,
     UploadStatus,
@@ -54,9 +52,6 @@ STATUS_PRIORITY: tuple[UploadStatus, ...] = (
 
 ERROR_NO_FILE: str = "a {cls} carries no file"
 ERROR_NO_MACHINE: str = "CAD file {cad_file_id!r} belongs to no machine"
-ERROR_CAD_FILE_MOVED: str = (
-    "CAD file {cad_file_id!r} moved to another machine meanwhile"
-)
 CAD_FILE: str = "CadFile"
 CAD_FILE_MACHINE_LINK: str = "partOf"
 
@@ -386,21 +381,20 @@ class CatalogService:
 
         Raises:
             NotFoundError: no record ``record_id``.
-            BusyError: the worker holds one of the files.
+            BusyError: the worker processes one of the files.
             StaleVersionError: record has none of ``expected_versions``.
         """
-        async with self._busy_after_lock_timeout(session):
-            # locked before their files are listed, so no file can be added meanwhile
-            tree: list[Record] = await records.lock_tree(self.ograg, session, record_id)
-            await self.ograg.check_version(record_id, expected_versions, session)
-            file_ids: list[str] = [rec.id for rec in tree if self.is_file_record(rec)]
-            await self.uploads.lock_uploads_without_waiting(file_ids, session)
-            uploads: dict[str, Upload] = await self.uploads.get_uploads(
-                file_ids, session
-            )
-            result: DeleteResult = await records.delete_tree(
-                self.ograg, session, tree, delete_orphans
-            )
+        tree: list[Record] = await records.get_tree_to_delete(
+            self.ograg, session, record_id
+        )
+        await self.ograg.check_version(record_id, expected_versions, session)
+        file_ids: list[str] = [rec.id for rec in tree if self.is_file_record(rec)]
+        uploads: dict[str, Upload] = await self.uploads.get_uploads(file_ids, session)
+        if any(upload.status == UploadStatus.PROCESSING for upload in uploads.values()):
+            raise BusyError()
+        result: DeleteResult = await records.delete_tree(
+            self.ograg, session, tree, delete_orphans
+        )
         return DeletedRecords(
             deleted_ids=result.deleted_ids,
             marked_ids=result.marked_ids,
@@ -418,16 +412,12 @@ class CatalogService:
             NotFoundError: no record ``file_id``.
             RecordError: the record's class carries no file.
             UploadExistsError: the file is being processed or is ready.
-            BusyError: the worker holds the file.
         """
-        async with self._busy_after_lock_timeout(session):
-            # a deletion of the record waits, so no upload is left without its record
-            await self.ograg.store.lock_record(file_id, session)
-            await self._get_file_record(session, file_id)
-            source_key: str = get_source_key(file_id)
-            started: Upload | None = await self.uploads.start_upload(
-                file_id, source_key, size_bytes, session
-            )
+        await self._get_file_record(session, file_id)
+        source_key: str = get_source_key(file_id)
+        started: Upload | None = await self.uploads.start_upload(
+            file_id, source_key, size_bytes, session
+        )
         if started is None:
             raise UploadExistsError()
         url, fields = self.storage.create_upload_form(source_key, size_bytes)
@@ -443,28 +433,22 @@ class CatalogService:
             RecordError: the record's class carries no file.
             UploadNotFoundError: no upload form was requested, or the file has not been uploaded.
             ImportFailedError: the import failed earlier.
-            BusyError: the worker holds the file.
         """
         await self._get_file_record(session, file_id)
-        async with self._busy_after_lock_timeout(session):
-            upload: Upload = await self._get_upload(session, file_id)
-            if upload.status != UploadStatus.UPLOADING:
-                return _to_completed(upload)
+        upload: Upload = await self._get_upload(session, file_id)
+        if upload.status != UploadStatus.UPLOADING:
+            return _to_completed(upload)
 
-            size: int | None = await asyncio.to_thread(
-                self.storage.get_object_size, upload.source_key
-            )
-            if size is None:
-                # a concurrent request may have completed or failed the upload meanwhile
-                current: Upload = await self._get_upload(session, file_id)
-                if current.status != UploadStatus.UPLOADING:
-                    return _to_completed(current)
-                raise UploadNotFoundError()
+        size: int | None = await asyncio.to_thread(
+            self.storage.get_object_size, upload.source_key
+        )
+        if size is None:
+            raise UploadNotFoundError()
 
-            mismatch: bool = size != upload.size_bytes
-            changed: Upload | None = await self.uploads.finish_upload(
-                file_id, FILE_MISMATCH if mismatch else None, session
-            )
+        mismatch: bool = size != upload.size_bytes
+        changed: Upload | None = await self.uploads.finish_upload(
+            file_id, FILE_MISMATCH if mismatch else None, session
+        )
 
         if changed is None:
             return _to_completed(await self._get_upload(session, file_id))
@@ -509,13 +493,11 @@ class CatalogService:
             NotFoundError: no record ``file_id``.
             RecordError: the record's class carries no file.
             FileNotReadyError: the file is not ready.
-            BusyError: another request holds the file.
         """
         await self._get_file_record(session, file_id)
-        async with self._busy_after_lock_timeout(session):
-            changed: Upload | None = await self.uploads.set_up_axis(
-                file_id, up_axis, session
-            )
+        changed: Upload | None = await self.uploads.set_up_axis(
+            file_id, up_axis, session
+        )
         if changed is None:
             raise FileNotReadyError()
         return changed
@@ -531,15 +513,8 @@ class CatalogService:
             NotFoundError: no CadFile ``cad_file_id``.
             RecordError: the CAD file belongs to no machine, or a record is invalid.
             ParentLimitError: the machine has an assembly tree already, or the model has several roots.
-            ConflictError: the CAD file moved to another machine meanwhile.
         """
         machine_id: str = await self._get_machine_id(session, cad_file_id)
-        # the machine before its CAD file, as deleting the machine locks its tree top-down
-        await self.ograg.store.lock_record(machine_id, session)
-        await self.ograg.store.lock_record(cad_file_id, session)
-        if await self._get_machine_id(session, cad_file_id) != machine_id:
-            raise ConflictError(ERROR_CAD_FILE_MOVED.format(cad_file_id=cad_file_id))
-        # read under lock, so the size does not overwrite a concurrent change of the machine
         machine: Record = await self.get_record(session, machine_id)
         cad_records: CadRecords = to_records(model, machine.id)
         machine_node: JsonObject = records.patch_input(
@@ -696,15 +671,6 @@ class CatalogService:
         ):
             raise FileNotReadyError()
         return _to_completed(upload)
-
-    @asynccontextmanager
-    async def _busy_after_lock_timeout(self, session: Tx) -> AsyncGenerator[None]:
-        """Waits only briefly for a locked row, then raises ``BusyError`` instead of waiting for the worker."""
-        try:
-            async with self.uploads.limit_lock_wait(session):
-                yield
-        except LockTimeoutError as exc:
-            raise BusyError() from exc
 
 
 def _to_completed(upload: Upload) -> Upload:

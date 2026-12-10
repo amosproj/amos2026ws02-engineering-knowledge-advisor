@@ -288,7 +288,7 @@ Skipped if already ready or failed.</bpmn:text>
         <bpmn:condition xsi:type="bpmn:tFormalExpression">an upload is in processing</bpmn:condition>
       </bpmn:conditionalEventDefinition>
     </bpmn:startEvent>
-    <bpmn:serviceTask id="K_lock" name="Lock oldest waiting upload">
+    <bpmn:serviceTask id="K_claim" name="Claim oldest waiting upload">
       <bpmn:incoming>G01</bpmn:incoming>
       <bpmn:outgoing>G02</bpmn:outgoing>
     </bpmn:serviceTask>
@@ -296,8 +296,8 @@ Skipped if already ready or failed.</bpmn:text>
       <bpmn:incoming>G02</bpmn:incoming>
       <bpmn:outgoing>G03</bpmn:outgoing>
     </bpmn:serviceTask>
-    <bpmn:sequenceFlow id="G01" sourceRef="K_start" targetRef="K_lock" />
-    <bpmn:sequenceFlow id="G02" sourceRef="K_lock" targetRef="K_read" />
+    <bpmn:sequenceFlow id="G01" sourceRef="K_start" targetRef="K_claim" />
+    <bpmn:sequenceFlow id="G02" sourceRef="K_claim" targetRef="K_read" />
     <bpmn:sequenceFlow id="G24" sourceRef="K_e4" targetRef="K_failed" />
     <bpmn:sequenceFlow id="G08" sourceRef="K_failed" targetRef="K_delfolder" />
     <bpmn:sequenceFlow id="G09" sourceRef="K_delfolder" targetRef="K_end_failed" />
@@ -921,7 +921,7 @@ Skipped if already ready or failed.</bpmn:text>
           <dc:Bounds x="268" y="1686" width="84" height="27" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="K_lock_di" bpmnElement="K_lock">
+      <bpmndi:BPMNShape id="K_claim_di" bpmnElement="K_claim">
         <dc:Bounds x="410" y="1620" width="120" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="K_read_di" bpmnElement="K_read">

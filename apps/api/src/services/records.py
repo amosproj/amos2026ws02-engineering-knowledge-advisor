@@ -204,25 +204,6 @@ class RecordStore(Protocol):
         ...
 
     @abstractmethod
-    async def lock_record(self, record_id: str, tx: Tx) -> str | None:
-        """Locks the record until ``tx`` ends, before it is read, checked or written.
-        Concurrent writers of this record and other lockers of it wait. Records linking to it can still be written.
-
-        Returns its version, or ``None`` if there is no such record.
-        """
-        ...
-
-    @abstractmethod
-    async def lock_records(self, record_ids: Sequence[str], tx: Tx) -> None:
-        """Locks the rows of ``record_ids`` in id order until ``tx`` ends, like ``lock_record``."""
-        ...
-
-    @abstractmethod
-    async def lock_tree_links(self, cls: str, tx: Tx) -> None:
-        """Locks the tree links of class ``cls`` until ``tx`` ends, so writes that add such links wait for each other."""
-        ...
-
-    @abstractmethod
     async def query_records(
         self,
         query: str,

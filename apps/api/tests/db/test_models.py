@@ -24,12 +24,15 @@ from db import (
     UploadModel,
     VectorColumn,
     VectorModel,
+    WorkerColumn,
+    WorkerLeadColumn,
+    WorkerLeadModel,
 )
 
 COLUMN_NAMES: dict[type[ModelBase], set[str]] = {
     RecordModel: {CommonColumn.ID, *RecordColumn},
     LinkModel: {CommonColumn.RECORD_ID, CommonColumn.POSITION, *LinkColumn},
-    UploadModel: set(UploadColumn),
+    UploadModel: {*UploadColumn, *WorkerColumn},
     VectorModel: {CommonColumn.ID, *VectorColumn},
     HypernodeModel: {CommonColumn.ID, CommonColumn.VALUE, *HypernodeColumn},
     FactModel: {
@@ -40,6 +43,7 @@ COLUMN_NAMES: dict[type[ModelBase], set[str]] = {
         *FactColumn,
     },
     IndexQueueModel: {CommonColumn.ID, CommonColumn.RECORD_ID, *IndexQueueColumn},
+    WorkerLeadModel: {*WorkerLeadColumn, *WorkerColumn},
     FactNodeModel: {
         CommonColumn.LANE,
         CommonColumn.NODE_ID,

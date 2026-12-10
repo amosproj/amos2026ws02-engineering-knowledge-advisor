@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from services.database import ConflictError, Tx
+from services.database import Tx
 
 
 class UploadStatus(StrEnum):
@@ -64,24 +63,8 @@ class Upload:
     up_axis: UpAxis = UpAxis.Z
 
 
-class LockTimeoutError(ConflictError):
-    """A row stayed locked longer than the store waits (``UploadStore.limit_lock_wait``)."""
-
-
 class UploadStore(ABC):
     """Upload state per file record. A file record's upload is deleted with the record."""
-
-    @abstractmethod
-    def limit_lock_wait(self, tx: Tx) -> AbstractAsyncContextManager[None]:
-        """Inside, every lock in ``tx`` is waited for only briefly, then ``LockTimeoutError`` is raised."""
-        ...
-
-    @abstractmethod
-    async def lock_uploads_without_waiting(
-        self, file_ids: Sequence[str], tx: Tx
-    ) -> None:
-        """Locks the uploads of ``file_ids`` in id order until ``tx`` ends. Raises ``LockTimeoutError`` if one is locked."""
-        ...
 
     @abstractmethod
     async def start_upload(
@@ -118,21 +101,14 @@ class UploadStore(ABC):
         ...
 
     @abstractmethod
-    async def lock_next_to_process(self, tx: Tx) -> Upload | None:
-        """Locks the oldest queued upload until ``tx`` ends, skipping locked ones.
-
-        Returns:
-            The locked upload, ``None`` if none is waiting.
-        """
-        ...
-
-    @abstractmethod
     async def claim_next_to_process(
         self, max_concurrent_jobs: int, tx: Tx
     ) -> Upload | None:
-        """Claims the oldest queued upload if capacity allows.
+        """Claims the oldest queued upload for the connection of ``tx`` if capacity allows.
 
-        The caller must keep the database connection checked out until releasing its job lock.
+        Files whose worker connection ended are queued again first. The claim lapses when the connection ends, so
+        the caller keeps it open while it processes the file. ``tx`` must be serializable and retried, as ``run_write``
+        does: concurrent claims conflict instead of waiting for each other.
         """
         ...
 
@@ -144,13 +120,8 @@ class UploadStore(ABC):
         ...
 
     @abstractmethod
-    async def lock_processing(self, file_id: str, tx: Tx) -> Upload | None:
-        """Locks a claimed upload for processing until ``tx`` ends."""
-        ...
-
-    @abstractmethod
-    async def release_job_lock(self, file_id: str, tx: Tx) -> None:
-        """Releases the session-level claim lock held for ``file_id``."""
+    async def get_claimed(self, file_id: str, tx: Tx) -> Upload | None:
+        """Returns the upload of ``file_id`` if the connection of ``tx`` processes it, else ``None``."""
         ...
 
     @abstractmethod
@@ -181,7 +152,7 @@ class UploadStore(ABC):
 
     @abstractmethod
     async def move_to_back(self, file_id: str, tx: Tx) -> None:
-        """Puts a file still queued or processing and not locked at the end of the queue."""
+        """Puts a file still queued or processing at the end of the queue."""
         ...
 
     @abstractmethod
@@ -190,14 +161,10 @@ class UploadStore(ABC):
         ...
 
     @abstractmethod
-    async def lock_abandoned(
+    async def get_abandoned(
         self, file_id: str, max_age: timedelta, tx: Tx
     ) -> Upload | None:
-        """Locks the upload until ``tx`` ends if it is still abandoned and not locked.
-
-        Returns:
-            The locked upload, else ``None``.
-        """
+        """Returns the upload of ``file_id`` if it is still abandoned, else ``None``."""
         ...
 
     @abstractmethod

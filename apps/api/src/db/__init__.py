@@ -7,6 +7,7 @@ from db.models import LinkModel as LinkModel
 from db.models import RecordModel as RecordModel
 from db.models import UploadModel as UploadModel
 from db.models import VectorModel as VectorModel
+from db.models import WorkerLeadModel as WorkerLeadModel
 from db.names import STATUS_CHECK as STATUS_CHECK
 from db.names import UP_AXIS_CHECK as UP_AXIS_CHECK
 from db.names import CommonColumn as CommonColumn
@@ -21,3 +22,6 @@ from db.names import UpAxis as UpAxis
 from db.names import UploadColumn as UploadColumn
 from db.names import UploadStatus as UploadStatus
 from db.names import VectorColumn as VectorColumn
+from db.names import WorkerColumn as WorkerColumn
+from db.names import WorkerLeadColumn as WorkerLeadColumn
+from db.names import WorkerTask as WorkerTask

@@ -170,20 +170,6 @@ class MemoryRecordStore(RecordStore):
         return [rec for rec in await self.get_all_records() if rec.cls == cls]
 
     @override
-    async def lock_record(self, record_id: str, tx: Tx) -> str | None:
-        # nothing runs concurrently in memory
-        found: Record | None = self.rows.get(record_id)
-        return None if found is None else found.version
-
-    @override
-    async def lock_records(self, record_ids: Sequence[str], tx: Tx) -> None:
-        pass
-
-    @override
-    async def lock_tree_links(self, cls: str, tx: Tx) -> None:
-        pass
-
-    @override
     async def find_record_ids(
         self, cls: str, text: str, tx: Tx | None = None
     ) -> list[str]:
@@ -264,17 +250,6 @@ class MemoryUploadStore(UploadStore):
         self.uploads: dict[str, Upload] = {}
 
     @override
-    @asynccontextmanager
-    async def limit_lock_wait(self, tx: Tx) -> AsyncGenerator[None]:
-        yield
-
-    @override
-    async def lock_uploads_without_waiting(
-        self, file_ids: Sequence[str], tx: Tx
-    ) -> None:
-        pass
-
-    @override
     async def start_upload(
         self, file_id: str, source_key: str, size_bytes: int, tx: Tx
     ) -> Upload | None:
@@ -327,10 +302,6 @@ class MemoryUploadStore(UploadStore):
         return self.uploads[file_id]
 
     @override
-    async def lock_next_to_process(self, tx: Tx) -> Upload | None:
-        raise NotImplementedError
-
-    @override
     async def claim_next_to_process(
         self, max_concurrent_jobs: int, tx: Tx
     ) -> Upload | None:
@@ -356,11 +327,7 @@ class MemoryUploadStore(UploadStore):
         }
 
     @override
-    async def lock_processing(self, file_id: str, tx: Tx) -> Upload | None:
-        raise NotImplementedError
-
-    @override
-    async def release_job_lock(self, file_id: str, tx: Tx) -> None:
+    async def get_claimed(self, file_id: str, tx: Tx) -> Upload | None:
         raise NotImplementedError
 
     @override
@@ -395,7 +362,7 @@ class MemoryUploadStore(UploadStore):
         raise NotImplementedError
 
     @override
-    async def lock_abandoned(
+    async def get_abandoned(
         self, file_id: str, max_age: timedelta, tx: Tx
     ) -> Upload | None:
         raise NotImplementedError

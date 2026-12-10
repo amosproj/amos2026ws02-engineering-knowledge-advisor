@@ -1,40 +1,35 @@
-import asyncio
-from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 import pytest
 from fakes import MemoryStorage, load_ontology
-from helpers import assert_mentions
-from sqlalchemy import select
-from sqlalchemy.exc import DBAPIError
+from helpers import assert_mentions, assert_one_refused, run_together
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from test_knowledge_index_pg import create_index
 from test_pg import URL, open_fresh_tables, run_async
 
 from db import FactModel, UploadModel
 from db.session import create_sessionmaker
-from services import ConflictError, Link, Record
+from services import Link, Record
 from services.catalog import CatalogService
 from services.catalog.errors import BusyError
+from services.catalog.service import DeletedRecords
 from services.graph.knowledge_index import PgKnowledgeIndex
 from services.index_queue import QueueEntry
 from services.ograg.ontology import Ontology
 from services.ograg.service import OgRagService, RecordError
 from services.postgres.index_queue import PgIndexQueue
 from services.postgres.record_store import PgRecordStore
-from services.postgres.transaction import DEADLOCK_DETECTED
 from services.postgres.upload_store import PgUploadStore
-from services.uploads import LockTimeoutError
+from services.uploads import UploadStatus
 
 pytestmark = pytest.mark.skipif(
     not URL,
     reason="set API_TEST_DATABASE_URL to a scratch Postgres",
 )
 
-LOCK_WAIT_SECONDS: float = 0.5
-# shorter than the upload store's lock timeout (2 s), longer than a write
-FINISH_SECONDS: float = 1.5
 # more than the records the tests enqueue
 CLAIM_LIMIT: int = 100
 MACHINE_ID: str = "M-1"
@@ -87,10 +82,6 @@ RECORDS: dict[str, dict[str, Any]] = {
 }
 
 
-class DeadlockDetected(Exception):
-    sqlstate: str = DEADLOCK_DETECTED
-
-
 def create_catalog(engine: AsyncEngine) -> CatalogService:
     """Catalog on Postgres stores with the index queue."""
     sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
@@ -115,20 +106,6 @@ async def index_queued_records(engine: AsyncEngine) -> None:
     await index.index_records([entry.record_id for entry in entries])
 
 
-async def run_in_transaction[T](
-    engine: AsyncEngine, write: Callable[[AsyncSession], Awaitable[T]]
-) -> T:
-    async with AsyncSession(engine) as session, session.begin():
-        return await write(session)
-
-
-async def is_waiting[T](task: asyncio.Task[T]) -> bool:
-    finished: tuple[set[asyncio.Task[T]], set[asyncio.Task[T]]] = await asyncio.wait(
-        {task}, timeout=LOCK_WAIT_SECONDS
-    )
-    return not finished[0]
-
-
 async def get_fact_text(engine: AsyncEngine, record_id: str) -> str:
     async with AsyncSession(engine) as session:
         texts = list(
@@ -144,19 +121,15 @@ def test_two_parent_renames_reach_the_child_facts():
         async with open_fresh_tables() as engine:
             catalog: CatalogService = create_catalog(engine)
             await catalog.ograg.upsert_records(RECORDS)
-            async with AsyncSession(engine) as first, first.begin():
-                await catalog.ograg.upsert_record(
-                    GROUP_ID, {**GROUP, "name": "Gripper 2"}, first
-                )
-                await asyncio.wait_for(
-                    run_in_transaction(
-                        engine,
-                        lambda tx: catalog.ograg.upsert_record(
-                            OTHER_GROUP_ID, {**OTHER_GROUP, "name": "Feeder 2"}, tx
-                        ),
-                    ),
-                    FINISH_SECONDS,
-                )
+            assert await run_together(
+                engine,
+                lambda tx: catalog.ograg.upsert_record(
+                    GROUP_ID, {**GROUP, "name": "Gripper 2"}, tx
+                ),
+                lambda tx: catalog.ograg.upsert_record(
+                    OTHER_GROUP_ID, {**OTHER_GROUP, "name": "Feeder 2"}, tx
+                ),
+            ) == [[], []]
             await index_queued_records(engine)
             assert_mentions(
                 await get_fact_text(engine, ITEM_ID), "Gripper 2", "Feeder 2"
@@ -165,40 +138,20 @@ def test_two_parent_renames_reach_the_child_facts():
     run_async(check)
 
 
-def test_a_locked_record_does_not_block_writes_that_link_to_it():
+def test_a_delete_and_a_write_of_a_linking_record_keep_its_changes():
     async def check() -> None:
         async with open_fresh_tables() as engine:
             catalog: CatalogService = create_catalog(engine)
             await catalog.ograg.upsert_records(RECORDS)
-            async with AsyncSession(engine) as first, first.begin():
-                await catalog.ograg.store.lock_record(MACHINE_ID, first)
-                await asyncio.wait_for(
-                    run_in_transaction(
-                        engine,
-                        lambda tx: catalog.ograg.upsert_record(
-                            "AG-3", {**GROUP, "name": "Clamp"}, tx
-                        ),
-                    ),
-                    FINISH_SECONDS,
-                )
-
-    run_async(check)
-
-
-def test_a_delete_waits_for_a_write_of_a_linking_record_and_keeps_its_changes():
-    async def check() -> None:
-        async with open_fresh_tables() as engine:
-            catalog: CatalogService = create_catalog(engine)
-            await catalog.ograg.upsert_records(RECORDS)
-            async with AsyncSession(engine) as first, first.begin():
-                await catalog.update_record(first, ITEM_ID, {"itemType": "requirement"})
-                deletion: asyncio.Task[object] = asyncio.create_task(
-                    run_in_transaction(
-                        engine, lambda tx: catalog.delete_record(tx, OTHER_GROUP_ID)
-                    )
-                )
-                assert await is_waiting(deletion)
-            await deletion
+            written, deleted = await run_together(
+                engine,
+                lambda tx: catalog.update_record(
+                    tx, ITEM_ID, {"itemType": "requirement"}
+                ),
+                lambda tx: catalog.delete_record(tx, OTHER_GROUP_ID),
+            )
+            assert not isinstance(written, Exception)
+            assert not isinstance(deleted, Exception)
             item: Record | None = await catalog.ograg.store.get_record(ITEM_ID)
             assert item is not None
             assert item.graph["itemType"] == "requirement"
@@ -207,89 +160,48 @@ def test_a_delete_waits_for_a_write_of_a_linking_record_and_keeps_its_changes():
     run_async(check)
 
 
-def test_two_writes_that_would_close_a_parent_loop_together_refuse_the_second():
+def test_two_writes_that_would_close_a_parent_loop_together_refuse_one():
     async def check() -> None:
         async with open_fresh_tables() as engine:
             catalog: CatalogService = create_catalog(engine)
             await catalog.ograg.upsert_records(RECORDS)
-            async with AsyncSession(engine) as first, first.begin():
-                await catalog.ograg.upsert_record(
-                    ARM_ID, {**ARM, "partOf": HAND_ID}, first
-                )
-                second: asyncio.Task[list[str]] = asyncio.create_task(
-                    run_in_transaction(
-                        engine,
-                        lambda tx: catalog.ograg.upsert_record(
-                            HAND_ID, {**HAND, "partOf": ARM_ID}, tx
-                        ),
-                    )
-                )
-                assert await is_waiting(second)
-            with pytest.raises(RecordError):
-                await second
-
-    run_async(check)
-
-
-def test_a_write_that_keeps_its_tree_links_does_not_lock_its_ancestors():
-    async def check() -> None:
-        async with open_fresh_tables() as engine:
-            catalog: CatalogService = create_catalog(engine)
-            await catalog.ograg.upsert_records(RECORDS)
-            async with AsyncSession(engine) as first, first.begin():
-                # stand-in for a delete of the tree, which locks it top-down
-                await catalog.ograg.store.lock_record(ROOT_ID, first)
-                await asyncio.wait_for(
-                    run_in_transaction(
-                        engine,
-                        lambda tx: catalog.update_record(tx, ARM_ID, {"name": "Arm 2"}),
-                    ),
-                    FINISH_SECONDS,
-                )
-
-    run_async(check)
-
-
-def test_a_delete_does_not_wait_for_the_upload_the_worker_holds():
-    async def check() -> None:
-        async with open_fresh_tables() as engine:
-            catalog: CatalogService = create_catalog(engine)
-            await catalog.ograg.upsert_records(RECORDS)
-            await run_in_transaction(
+            results: list[object] = await run_together(
                 engine,
-                lambda tx: catalog.uploads.start_upload(
-                    CAD_FILE_ID, "files/CF-1/source/lathe.step", 100, tx
+                lambda tx: catalog.ograg.upsert_record(
+                    ARM_ID, {**ARM, "partOf": HAND_ID}, tx
+                ),
+                lambda tx: catalog.ograg.upsert_record(
+                    HAND_ID, {**HAND, "partOf": ARM_ID}, tx
                 ),
             )
-            async with AsyncSession(engine) as worker, worker.begin():
-                await worker.execute(
-                    select(UploadModel.file_id)
-                    .where(UploadModel.file_id == CAD_FILE_ID)
-                    .with_for_update()
-                )
-                with pytest.raises(BusyError):
-                    await asyncio.wait_for(
-                        run_in_transaction(
-                            engine, lambda tx: catalog.delete_record(tx, CAD_FILE_ID)
-                        ),
-                        FINISH_SECONDS,
-                    )
+            assert_one_refused(results, RecordError)
 
     run_async(check)
 
 
-def test_a_deadlock_while_lock_waits_are_limited_is_a_lock_timeout():
+def test_a_delete_never_removes_a_file_that_is_claimed_meanwhile():
     async def check() -> None:
-        async with (
-            open_fresh_tables() as engine,
-            AsyncSession(engine) as session,
-            session.begin(),
-        ):
-            with pytest.raises(LockTimeoutError):
-                async with PgUploadStore().limit_lock_wait(session):
-                    # what the record store's get_transaction raises for a deadlock
-                    raise ConflictError("conflict") from DBAPIError(
-                        "SELECT 1", None, DeadlockDetected()
-                    )
+        async with open_fresh_tables() as engine:
+            catalog: CatalogService = create_catalog(engine)
+            await catalog.ograg.upsert_records(RECORDS)
+            async with AsyncSession(engine) as session, session.begin():
+                await catalog.uploads.start_upload(
+                    CAD_FILE_ID, "files/CF-1/source/lathe.step", 100, session
+                )
+                await session.execute(
+                    update(UploadModel)
+                    .where(UploadModel.file_id == CAD_FILE_ID)
+                    .values(status=UploadStatus.QUEUED, queued_at=func.now())
+                )
+
+            claimed, deleted = await run_together(
+                engine,
+                partial(catalog.uploads.claim_next_to_process, 1),
+                lambda tx: catalog.delete_record(tx, CAD_FILE_ID),
+            )
+            if claimed is None:
+                assert isinstance(deleted, DeletedRecords)
+            else:
+                assert isinstance(deleted, BusyError)
 
     run_async(check)

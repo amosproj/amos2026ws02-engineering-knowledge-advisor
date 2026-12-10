@@ -176,21 +176,20 @@ class OgRagService:
     async def check_version(
         self, record_id: str, expected_versions: Collection[str] | None, tx: Tx
     ) -> None:
-        """Locks the record and checks its version (``If-Match``).
+        """Checks the record's version (``If-Match``).
 
         Args:
             record_id: record id.
             expected_versions: versions to match, ``ANY_VERSION`` matches any. ``None`` skips the check.
-            tx: transaction, holds the lock.
 
         Raises:
             StaleVersionError: other version, or no such record.
         """
         if expected_versions is None:
             return
-        current: str | None = await self.store.lock_record(record_id, tx)
+        current: Record | None = await self.store.get_record(record_id, tx)
         if current is None or not (
-            ANY_VERSION in expected_versions or current in expected_versions
+            ANY_VERSION in expected_versions or current.version in expected_versions
         ):
             raise StaleVersionError(
                 ERROR_STALE_VERSION.format(
@@ -317,10 +316,10 @@ class OgRagService:
     async def _write_record(
         self, record: Record, tx: Tx, expected_versions: Collection[str] | None
     ) -> None:
-        """Locks, checks, saves and enqueues the ``record``. All in ``tx``.
+        """Checks, saves and enqueues the ``record``. All in ``tx``.
 
-        Shared locks on parents. Do **NOT** lock other link targets, otherwise two items that link each other can
-        deadlock. Parents limited by ``og:maxPerParent`` are locked: parent edges between classes have no cycles.
+        ``tx`` is serializable: when a concurrent write would make a check wrong, one of the two fails with a
+        serialization failure and is retried.
         """
         await self.check_version(record.id, expected_versions, tx)
         await self._check_class_is_kept(record, tx)
@@ -332,18 +331,11 @@ class OgRagService:
         await self.queue.enqueue_records([record.id], tx)
 
     async def _write_records(self, records: list[Record], tx: Tx) -> None:
-        """Locks, checks and saves ``records`` like ``_write_record``, reading the store once per check.
-
-        Locks the stored records of the batch that ``_write_record`` would lock (sorted by id), then the limited
-        parents, then the tree links of the batch's classes, as ``_write_record`` does.
-        """
+        """Checks and saves ``records`` like ``_write_record``, reading the store once per check."""
         batch: dict[str, Record] = {record.id: record for record in records}
         stored: dict[str, Record] = {
             rec.id: rec for rec in await self.store.get_records(sorted(batch), tx)
         }
-        for record_id in sorted(stored):
-            if self._is_locked_on_write(stored[record_id].cls):
-                await self.store.lock_record(record_id, tx)
         for record in records:
             existing: Record | None = stored.get(record.id)
             if existing is not None and existing.cls != record.cls:
@@ -378,19 +370,16 @@ class OgRagService:
     async def _check_max_per_parent_of_batch(
         self, batch: Mapping[str, Record], tx: Tx
     ) -> None:
-        """Like ``_check_max_per_parent``: locks each limited parent, sorted by id, then counts the records that will
-        link to it, from ``batch`` and the store. A parent already over its limit refuses the batch.
+        """Like ``_check_max_per_parent``: counts the records that will link to each limited parent, from ``batch``
+        and the store. A parent over its limit refuses the batch.
         """
         linking: dict[tuple[Link, str], set[str]] = {}
         for record in batch.values():
             for link in record.links:
                 if self._get_max_per_parent(record.cls, link) is not None:
                     linking.setdefault((link, record.cls), set()).add(record.id)
-        for link, cls in sorted(
-            linking, key=lambda key: (key[0].target_id, key[0].property_name, key[1])
-        ):
-            await self.store.lock_record(link.target_id, tx)
-            count: int = len(linking[link, cls]) + sum(
+        for (link, cls), linking_ids in linking.items():
+            count: int = len(linking_ids) + sum(
                 1
                 for rec in await self.store.get_linking_records([link.target_id], tx)
                 if rec.id not in batch and rec.cls == cls and link in rec.links
@@ -411,15 +400,8 @@ class OgRagService:
     ) -> None:
         """Like ``_check_no_parent_loop``, the parents of a record in ``batch`` are the ones it will have.
 
-        Locks the tree links of the classes in ``batch``, then visits each record once.
+        Visits each record once.
         """
-        tree_classes: set[str] = {
-            rec.cls
-            for rec in batch.values()
-            if _get_target_ids(rec, self._get_tree_link_names(rec.cls))
-        }
-        for cls in sorted(tree_classes):
-            await self.store.lock_tree_links(cls, tx)
         read: dict[str, Record | None] = {}
 
         async def get_parent_ids(record_id: str, cls: str) -> list[str]:
@@ -474,31 +456,21 @@ class OgRagService:
     async def _check_max_per_parent(self, record: Record, tx: Tx) -> None:
         """Counts the records of each parent ``record`` newly links to through a link limited by ``og:maxPerParent``.
 
-        Locks the record, then its limited parents sorted by id: two writes to the same parent wait for each other, so
-        the second one counts the first. Links the stored record already holds are not counted again.
+        Links the stored record already holds are not counted again.
 
         Raises:
             ParentLimitError: a parent already has as many records as its link allows.
         """
-        limited: list[Link] = sorted(
-            {
-                link
-                for link in record.links
-                if self._get_max_per_parent(record.cls, link) is not None
-            },
-            key=lambda link: (link.target_id, link.property_name),
-        )
+        limited: set[Link] = {
+            link
+            for link in record.links
+            if self._get_max_per_parent(record.cls, link) is not None
+        }
         if not limited:
             return
-        # a record created meanwhile was not locked: its links are counted like new ones
-        stored: Record | None = None
-        if await self.store.lock_record(record.id, tx) is not None:
-            stored = await self.store.get_record(record.id, tx)
+        stored: Record | None = await self.store.get_record(record.id, tx)
         kept: set[Link] = set(stored.links) if stored is not None else set()
-        for link in limited:
-            if link in kept:
-                continue
-            await self.store.lock_record(link.target_id, tx)
+        for link in limited - kept:
             linking: list[Record] = await self.store.get_linking_records(
                 [link.target_id], tx
             )
@@ -560,8 +532,7 @@ class OgRagService:
     async def _check_no_parent_loop(self, record: Record, tx: Tx) -> None:
         """Walks up the parent links to ``record``'s own class (a tree, e.g. groups in groups).
 
-        Locks the record. Only a new tree link can close a loop: a write that adds one waits for the other writes
-        adding tree links of the class, then reads the ancestors, so two writes can't close a loop together.
+        Only a new tree link can close a loop, so a write that keeps its tree links reads no ancestors.
 
         Raises:
             RecordError: ``record`` would become its own ancestor.
@@ -569,11 +540,9 @@ class OgRagService:
         prop_names: list[str] = self._get_tree_link_names(record.cls)
         if not prop_names:
             return
-        await self.store.lock_record(record.id, tx)
         pending_ids: list[str] = _get_target_ids(record, prop_names)
         if not await self._adds_tree_links(record, pending_ids, prop_names, tx):
             return
-        await self.store.lock_tree_links(record.cls, tx)
         seen_ids: set[str] = set()
         while pending_ids:
             ancestor_id: str = pending_ids.pop()
@@ -600,13 +569,6 @@ class OgRagService:
         )
         return bool(set(parent_ids) - stored_ids)
 
-    def _is_locked_on_write(self, cls: str) -> bool:
-        """Returns whether ``_write_record`` locks a record of ``cls``: it has a limited or a tree link."""
-        return bool(self._get_tree_link_names(cls)) or any(
-            self.ontology.properties[cls, name].max_per_parent is not None
-            for name in self.ontology.get_link_names(cls)
-        )
-
     def _get_tree_link_names(self, cls: str) -> list[str]:
         """Returns the parent links of ``cls`` to its own class, sorted."""
         return sorted(
@@ -629,7 +591,6 @@ class OgRagService:
         """Deletes the record, first unlinking it from everywhere. Deletes orphans if asked to."""
         if await self.store.get_record(record_id, tx) is None:
             return DeleteResult()
-        await self._lock_rewritten_records(record_id, tx)
 
         run = _Deletion(ids_to_delete=[record_id], delete_orphans=delete_orphans)
         while run.ids_to_delete:
@@ -670,22 +631,11 @@ class OgRagService:
         self, target_id: str, deleted_ids: Sequence[str], tx: Tx
     ) -> list[Record]:
         """Returns records still linking to ``target_id``, excluding itself and ``deleted_ids``."""
-        linking: list[Record] = await self.store.get_linking_records([target_id], tx)
-        linking_ids: list[str] = [
-            rec.id
-            for rec in linking
+        return [
+            rec
+            for rec in await self.store.get_linking_records([target_id], tx)
             if rec.id != target_id and rec.id not in deleted_ids
         ]
-        # read again under lock: a concurrent write may have changed them
-        await self.store.lock_records(linking_ids, tx)
-        return await self.store.get_records(linking_ids, tx)
-
-    async def _lock_rewritten_records(self, record_id: str, tx: Tx) -> None:
-        """Locks the records linking to ``record_id`` in one pass in id order."""
-        linking_ids: set[str] = {
-            rec.id for rec in await self.store.get_linking_records([record_id], tx)
-        }
-        await self.store.lock_records(list(linking_ids - {record_id}), tx)
 
     def _has_lost_last_parent(self, before: Record, after: Record) -> bool:
         """Returns whether unlinking deleted the record's last parent link."""

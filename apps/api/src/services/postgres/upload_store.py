@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import override
 
@@ -11,34 +10,21 @@ from sqlalchemy import (
     delete,
     func,
     select,
-    text,
     update,
 )
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.models import UploadModel
-from db.names import UploadColumn
-from services import ConflictError
+from db.names import UploadColumn, WorkerColumn
+from services.postgres.owners import get_own_start, is_alive, is_own
 from services.postgres.shared import Conditions, Statements
-from services.postgres.transaction import get_batches, is_deadlock
 from services.uploads import (
-    LockTimeoutError,
     UpAxis,
     Upload,
     UploadStatus,
     UploadStore,
 )
-
-# Serializes worker claims so the count and claim stay atomic across processes.
-CAD_QUEUE_CLAIM_LOCK: int = 0x454B4151
-# the worker keeps the row of the file it processes locked
-LOCK_TIMEOUT: str = "2s"
-LOCK_NOT_AVAILABLE: str = "55P03"
-SET_LOCK_TIMEOUT: str = f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'"
-ERROR_LOCK_TIMEOUT: str = "a row stayed locked longer than {timeout}"
-ERROR_LOCKED: str = "a row is locked"
 
 
 class PgUploadStore(UploadStore):
@@ -46,45 +32,6 @@ class PgUploadStore(UploadStore):
 
     def __init__(self) -> None:
         self.table: Table = UploadModel.get_table()
-
-    @override
-    @asynccontextmanager
-    async def limit_lock_wait(self, tx: AsyncSession) -> AsyncGenerator[None]:
-        await tx.execute(text(SET_LOCK_TIMEOUT))
-        try:
-            yield
-        except ConflictError as exc:
-            # the record store's get_transaction turns a deadlock into a ConflictError before it gets here
-            if isinstance(exc, LockTimeoutError) or not is_deadlock(exc):
-                raise
-            raise LockTimeoutError(
-                ERROR_LOCK_TIMEOUT.format(timeout=LOCK_TIMEOUT)
-            ) from exc
-        except DBAPIError as exc:
-            if getattr(
-                exc.orig, "sqlstate", None
-            ) != LOCK_NOT_AVAILABLE and not is_deadlock(exc):
-                raise
-            raise LockTimeoutError(
-                ERROR_LOCK_TIMEOUT.format(timeout=LOCK_TIMEOUT)
-            ) from exc
-
-    @override
-    async def lock_uploads_without_waiting(
-        self, file_ids: Sequence[str], tx: AsyncSession
-    ) -> None:
-        try:
-            for batch in get_batches(sorted(set(file_ids))):
-                await tx.execute(
-                    select(UploadModel.file_id)
-                    .where(Conditions.match_any(UploadModel.file_id, batch))
-                    .order_by(UploadModel.file_id)
-                    .with_for_update(nowait=True)
-                )
-        except DBAPIError as exc:
-            if getattr(exc.orig, "sqlstate", None) != LOCK_NOT_AVAILABLE:
-                raise
-            raise LockTimeoutError(ERROR_LOCKED) from exc
 
     @override
     async def start_upload(
@@ -181,25 +128,10 @@ class PgUploadStore(UploadStore):
         return None if row is None else _to_upload(row)
 
     @override
-    async def lock_next_to_process(self, tx: AsyncSession) -> Upload | None:
-        row: UploadModel | None = await tx.scalar(
-            Statements.overwrite_loaded(
-                select(UploadModel)
-                .where(self._has_status(UploadStatus.QUEUED))
-                .order_by(UploadModel.queued_at, UploadModel.file_id)
-                .limit(1)
-                .with_for_update(skip_locked=True)
-            )
-        )
-        return None if row is None else _to_upload(row)
-
-    @override
     async def claim_next_to_process(
         self, max_concurrent_jobs: int, tx: AsyncSession
     ) -> Upload | None:
-        await tx.scalar(select(func.pg_advisory_xact_lock(CAD_QUEUE_CLAIM_LOCK)))
         await self._requeue_interrupted(tx)
-
         active: int = (
             await tx.execute(
                 select(func.count())
@@ -209,55 +141,33 @@ class PgUploadStore(UploadStore):
         ).scalar_one()
         if active >= max_concurrent_jobs:
             return None
-
-        skipped: set[str] = set()
-        while True:
-            conditions: list[ColumnElement[bool]] = [
-                self._has_status(UploadStatus.QUEUED)
-            ]
-            if skipped:
-                conditions.append(UploadModel.file_id.not_in(skipped))
-            statement = (
-                select(UploadModel)
-                .where(*conditions)
-                .order_by(UploadModel.queued_at, UploadModel.file_id)
-                .limit(1)
-                .with_for_update(skip_locked=True)
-            )
-            row: UploadModel | None = await tx.scalar(
-                Statements.overwrite_loaded(statement)
-            )
-            if row is None:
-                return None
-
-            lock_key = func.hashtextextended(row.file_id, 0)
-            acquired: bool = bool(
-                await tx.scalar(select(func.pg_try_advisory_lock(lock_key)))
-            )
-            if not acquired:
-                skipped.add(row.file_id)
-                continue
-
-            claimed: UploadModel | None = await tx.scalar(
-                Statements.overwrite_loaded(
-                    update(UploadModel)
-                    .where(
-                        UploadModel.file_id == row.file_id,
-                        self._has_status(UploadStatus.QUEUED),
-                    )
-                    .values(
-                        {
-                            UploadColumn.STATUS: UploadStatus.PROCESSING,
-                            UploadColumn.UPDATED_AT: func.now(),
-                        }
-                    )
-                    .returning(UploadModel)
+        oldest_id: str | None = await tx.scalar(
+            select(UploadModel.file_id)
+            .where(self._has_status(UploadStatus.QUEUED))
+            .order_by(UploadModel.queued_at, UploadModel.file_id)
+            .limit(1)
+        )
+        if oldest_id is None:
+            return None
+        claimed: UploadModel | None = await tx.scalar(
+            Statements.overwrite_loaded(
+                update(UploadModel)
+                .where(
+                    UploadModel.file_id == oldest_id,
+                    self._has_status(UploadStatus.QUEUED),
                 )
+                .values(
+                    {
+                        UploadColumn.STATUS: UploadStatus.PROCESSING,
+                        UploadColumn.UPDATED_AT: func.now(),
+                        WorkerColumn.WORKER_PID: func.pg_backend_pid(),
+                        WorkerColumn.WORKER_STARTED_AT: get_own_start(),
+                    }
+                )
+                .returning(UploadModel)
             )
-            if claimed is None:
-                await tx.scalar(select(func.pg_advisory_unlock(lock_key)))
-                return None
-            return _to_upload(claimed)
+        )
+        return None if claimed is None else _to_upload(claimed)
 
     @override
     async def get_queue_positions(
@@ -285,24 +195,17 @@ class PgUploadStore(UploadStore):
         }
 
     @override
-    async def lock_processing(self, file_id: str, tx: AsyncSession) -> Upload | None:
+    async def get_claimed(self, file_id: str, tx: AsyncSession) -> Upload | None:
         row: UploadModel | None = await tx.scalar(
             Statements.overwrite_loaded(
-                select(UploadModel)
-                .where(
+                select(UploadModel).where(
                     UploadModel.file_id == file_id,
                     self._has_status(UploadStatus.PROCESSING),
+                    is_own(UploadModel.worker_pid, UploadModel.worker_started_at),
                 )
-                .with_for_update()
             )
         )
         return None if row is None else _to_upload(row)
-
-    @override
-    async def release_job_lock(self, file_id: str, tx: AsyncSession) -> None:
-        await tx.scalar(
-            select(func.pg_advisory_unlock(func.hashtextextended(file_id, 0)))
-        )
 
     @override
     async def set_ready(
@@ -365,24 +268,20 @@ class PgUploadStore(UploadStore):
 
     @override
     async def move_to_back(self, file_id: str, tx: AsyncSession) -> None:
-        locked_id: str | None = await tx.scalar(
-            select(UploadModel.file_id)
+        await tx.execute(
+            update(UploadModel)
             .where(
                 UploadModel.file_id == file_id,
                 UploadModel.status.in_([UploadStatus.QUEUED, UploadStatus.PROCESSING]),
             )
-            .with_for_update(skip_locked=True)
-        )
-        if locked_id is not None:
-            await self._set_values(
-                file_id,
+            .values(
                 {
                     UploadColumn.STATUS: UploadStatus.QUEUED,
                     UploadColumn.QUEUED_AT: func.now(),
                     UploadColumn.UPDATED_AT: func.now(),
-                },
-                tx,
+                }
             )
+        )
 
     @override
     async def get_abandoned_ids(
@@ -395,17 +294,15 @@ class PgUploadStore(UploadStore):
         )
 
     @override
-    async def lock_abandoned(
+    async def get_abandoned(
         self, file_id: str, max_age: timedelta, tx: AsyncSession
     ) -> Upload | None:
         row: UploadModel | None = await tx.scalar(
             Statements.overwrite_loaded(
-                select(UploadModel)
-                .where(
+                select(UploadModel).where(
                     UploadModel.file_id == file_id,
                     *self._is_abandoned(max_age),
                 )
-                .with_for_update(skip_locked=True)
             )
         )
         return None if row is None else _to_upload(row)
@@ -433,37 +330,24 @@ class PgUploadStore(UploadStore):
         )
 
     async def _requeue_interrupted(self, tx: AsyncSession) -> None:
-        processing_ids: Sequence[str] = (
-            await tx.scalars(
-                select(UploadModel.file_id).where(
-                    self._has_status(UploadStatus.PROCESSING)
-                )
+        """Queues the files again whose worker connection ended, at their old place."""
+        await tx.execute(
+            update(UploadModel)
+            .where(
+                self._has_status(UploadStatus.PROCESSING),
+                UploadModel.worker_pid.is_(None)
+                | ~is_alive(UploadModel.worker_pid, UploadModel.worker_started_at),
             )
-        ).all()
-        for file_id in processing_ids:
-            lock_key = func.hashtextextended(file_id, 0)
-            acquired: bool = bool(
-                await tx.scalar(select(func.pg_try_advisory_lock(lock_key)))
+            .values(
+                {
+                    UploadColumn.STATUS: UploadStatus.QUEUED,
+                    UploadColumn.QUEUED_AT: func.coalesce(
+                        UploadModel.queued_at, UploadModel.updated_at
+                    ),
+                    UploadColumn.UPDATED_AT: func.now(),
+                }
             )
-            if not acquired:
-                continue
-            await tx.execute(
-                update(UploadModel)
-                .where(
-                    UploadModel.file_id == file_id,
-                    self._has_status(UploadStatus.PROCESSING),
-                )
-                .values(
-                    {
-                        UploadColumn.STATUS: UploadStatus.QUEUED,
-                        UploadColumn.QUEUED_AT: func.coalesce(
-                            UploadModel.queued_at, UploadModel.updated_at
-                        ),
-                        UploadColumn.UPDATED_AT: func.now(),
-                    }
-                )
-            )
-            await tx.scalar(select(func.pg_advisory_unlock(lock_key)))
+        )
 
     async def _set_values(
         self, file_id: str, values: dict[UploadColumn, object], tx: AsyncSession

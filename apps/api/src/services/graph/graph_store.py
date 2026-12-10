@@ -169,8 +169,8 @@ class PgGraphStore(GraphStore):
         ]
 
     @override
-    async def prune_nodes(self) -> int:
-        async with get_transaction(self.sessions, None) as session:
+    async def prune_nodes(self, tx: Tx | None = None) -> int:
+        async with get_transaction(self.sessions, tx) as session:
             result: CursorResult = cast(
                 CursorResult,
                 await session.execute(

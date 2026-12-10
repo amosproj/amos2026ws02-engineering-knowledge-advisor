@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Collection, Sequence
 from contextlib import asynccontextmanager
 
 from sqlalchemy.exc import DataError, DBAPIError
@@ -11,12 +11,15 @@ from services import ConflictError, Tx, UnstorableValueError
 BATCH_SIZE: int = 10_000
 UNSTORABLE: str = "failed to store"
 DEADLOCK_DETECTED: str = "40P01"
+SERIALIZATION_FAILURE: str = "40001"
+FOREIGN_KEY_VIOLATION: str = "23503"
+RETRIED_SQLSTATES: tuple[str, ...] = (DEADLOCK_DETECTED, SERIALIZATION_FAILURE)
 SQL_STATE: dict[
     str, str
 ] = {  # https://www.postgresql.org/docs/current/errcodes-appendix.html
     DEADLOCK_DETECTED: "deadlock_detected",
-    "40001": "serialization_failure",
-    "23503": "foreign_key_violation",
+    SERIALIZATION_FAILURE: "serialization_failure",
+    FOREIGN_KEY_VIOLATION: "foreign_key_violation",
 }
 ERROR_BROKEN_CHARACTER: str = f"{UNSTORABLE}: text with a broken character"
 ERROR_UNSTORABLE_VALUE: str = f"{UNSTORABLE}: {{detail}}"
@@ -27,12 +30,31 @@ def get_batches(ids: Sequence[str]) -> list[Sequence[str]]:
     return [ids[i : i + BATCH_SIZE] for i in range(0, len(ids), BATCH_SIZE)]
 
 
-def is_deadlock(exc: BaseException) -> bool:
-    """Whether ``exc``, or the database error it was raised from, is a detected deadlock."""
+def create_conflict_error(exc: DBAPIError, condition: str) -> ConflictError:
+    return ConflictError(
+        ERROR_CONFLICT.format(condition=condition, detail=_get_first_line(exc.orig))
+    )
+
+
+def get_retried_condition(exc: BaseException) -> str | None:
+    """Name of the deadlock or serialization failure ``exc``, or the database error it was raised from, reports, else ``None``."""
+    return get_condition(exc, RETRIED_SQLSTATES)
+
+
+def get_condition(exc: BaseException, sqlstates: Collection[str]) -> str | None:
+    """Name of the condition among ``sqlstates`` that ``exc``, or the database error it was raised from, reports, else ``None``."""
+    error: DBAPIError | None = _get_database_error(exc)
+    if error is None:
+        return None
+    code: str | None = _get_sqlstate(error)
+    return SQL_STATE[code] if code is not None and code in sqlstates else None
+
+
+def _get_database_error(exc: BaseException) -> DBAPIError | None:
     error: BaseException | None = (
         exc.__cause__ if isinstance(exc, ConflictError) else exc
     )
-    return isinstance(error, DBAPIError) and _get_sqlstate(error) == DEADLOCK_DETECTED
+    return error if isinstance(error, DBAPIError) else None
 
 
 def _get_sqlstate(exc: DBAPIError) -> str | None:
@@ -79,9 +101,5 @@ async def get_transaction(
     ) as exc:  # keep this under DataError, as DataError is subclass of DBAPIError
         code: str | None = _get_sqlstate(exc)
         if code in SQL_STATE:
-            raise ConflictError(
-                ERROR_CONFLICT.format(
-                    condition=SQL_STATE[code], detail=_get_first_line(exc.orig)
-                )
-            ) from exc
+            raise create_conflict_error(exc, SQL_STATE[code]) from exc
         raise
