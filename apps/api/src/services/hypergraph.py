@@ -97,6 +97,9 @@ class GraphStore(Protocol):
             record_ids: records whose facts are to be dropped, first.
             facts: new fact rows to index, each ``FactRow.record_id`` is in ``record_ids``.
             tx: transaction, or ``None``.
+
+        Raises:
+            ConflictError: detected concurrent write.
         """
         ...
 

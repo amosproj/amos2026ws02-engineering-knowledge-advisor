@@ -54,6 +54,9 @@ class KnowledgeIndex(Protocol):
             records: the records to index.
             deleted_ids: records that were previously deleted, their facts are dropped, facts that copy or anchor to them are rebuilt.
             tx: transaction, or ``None``.
+
+        Raises:
+            ConflictError: detected concurrent write.
         """
         ...
 

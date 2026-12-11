@@ -29,6 +29,7 @@ from logger import logger
 from services import ConflictError
 from services.catalog import CatalogService
 from services.object_storage import ObjectStorageError
+from services.postgres.vector_store import PgVectorStore
 
 PROCESSING_POLL_SECONDS: int = 2
 RETRY_PAUSE_SECONDS: int = 30
@@ -72,7 +73,7 @@ async def run() -> None:
     engine: AsyncEngine = create_engine(settings)
     sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
     catalog: CatalogService = create_catalog_service(
-        settings, create_ograg_service(settings, sessions)
+        settings, create_ograg_service(settings, sessions, PgVectorStore(sessions))
     )
     jobs: int = settings.cad_queue.max_concurrent_jobs
     heartbeat: Heartbeat = Heartbeat(HEARTBEAT_FILE, jobs + 1)

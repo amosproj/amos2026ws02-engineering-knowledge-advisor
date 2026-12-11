@@ -49,6 +49,9 @@ class VectorStore(Protocol):
             ids: one id per vector.
             vectors: ``len(ids)``-many L2-normalised float32 rows / embeddings.
             tx: transaction, or ``None``.
+
+        Raises:
+            ConflictError: detected concurrent write.
         """
         ...
 
