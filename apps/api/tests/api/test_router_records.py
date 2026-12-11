@@ -7,9 +7,8 @@ import pytest
 from fakes import MemoryStorage, MemoryUploadStore, make_catalog, make_service
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from helpers import SqlStateError, assert_mentions
+from helpers import assert_mentions, create_database_error
 from httpx2 import Response
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from api.router_files import v1_files_router
@@ -270,7 +269,7 @@ def test_a_put_that_deadlocks_once_answers_200(
     async def deadlocking_once(records: Sequence[Record], tx: Tx | None = None) -> None:
         seen.append(tx)
         if len(seen) == 1:
-            raise DBAPIError("UPDATE", None, SqlStateError(DEADLOCK_DETECTED))
+            raise create_database_error(DEADLOCK_DETECTED)
         await save(records, tx)
 
     monkeypatch.setattr(service.store, "save_records", deadlocking_once)

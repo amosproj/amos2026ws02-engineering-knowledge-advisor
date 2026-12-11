@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bioc="http://bpmn.io/schema/bpmn/biocolor/1.0" xmlns:color="http://www.omg.org/spec/BPMN/non-normative/color/1.0" id="Defs_cad_import" targetNamespace="https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor" exporter="bpmn-js (https://demo.bpmn.io)" exporterVersion="18.33.0">
-  <bpmn:documentation>Current CAD import (2026-12-11): the web app registers the CadFile record, uploads the CAD file straight to S3 and follows its status; the worker checks the file, converts it in a child process, stores its GLB and a preview image and imports the assembly tree into records; a cleanup removes abandoned uploads. The worker's indexer then adds the imported records to the search index.</bpmn:documentation>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bioc="http://bpmn.io/schema/bpmn/biocolor/1.0" xmlns:color="http://www.omg.org/spec/BPMN/non-normative/color/1.0" id="Defs_cad_import" targetNamespace="https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor" exporter="bpmn-js (https://demo.bpmn.io)" exporterVersion="18.33.1">
+  <bpmn:documentation>Current CAD import (2026-12-11): the web app registers the CadFile record, uploads the CAD file straight to S3 and follows its status; the worker checks the file, converts it in a child process, stores its GLB and a preview image and imports the assembly tree into records; a cleanup removes abandoned uploads. The worker's indexer then adds the imported records to the search index, see indexing.bpmn.</bpmn:documentation>
   <bpmn:error id="Err_storage" name="Storage failed" />
   <bpmn:error id="Err_processing" name="Processing failed" />
   <bpmn:collaboration id="Collab_cad_import">
@@ -10,7 +10,7 @@
     <bpmn:participant id="P_s3" name="Object storage (S3)" />
     <bpmn:participant id="P_worker" name="Worker: CAD file processing" processRef="Proc_worker" />
     <bpmn:participant id="P_cleanup" name="Worker: cleanup" processRef="Proc_cleanup" />
-    <bpmn:participant id="P_indexer" name="Worker: indexer" processRef="Proc_indexer" />
+    <bpmn:participant id="P_indexer" name="Worker: indexer" />
     <bpmn:messageFlow id="M01" name="CAD file" sourceRef="P_engineer" targetRef="W_start" />
     <bpmn:messageFlow id="M02" name="Cancel" sourceRef="P_engineer" targetRef="W_b_cancel" />
     <bpmn:messageFlow id="M26" name="Cancel" sourceRef="P_engineer" targetRef="W_b_cancel_form" />
@@ -40,22 +40,11 @@
     <bpmn:messageFlow id="M23" name="Delete folder" sourceRef="C_expire" targetRef="P_s3" />
     <bpmn:messageFlow id="M24" name="Delete orphan objects" sourceRef="C_orphans" targetRef="P_s3" />
     <bpmn:messageFlow id="M30" name="Upload preview (PNG)" sourceRef="K_preview" targetRef="P_s3" />
-    <bpmn:messageFlow id="M31" name="Records to index" sourceRef="K_import" targetRef="I_start" />
-    <bpmn:textAnnotation id="A_shared_state">
-      <bpmn:text>The Records API sets the upload to processing on complete (uploads table). The worker picks it up from there.</bpmn:text>
-    </bpmn:textAnnotation>
+    <bpmn:messageFlow id="M31" name="Records to index" sourceRef="K_import" targetRef="P_indexer" />
     <bpmn:textAnnotation id="A_page_left">
       <bpmn:text>Leaving after the upload: stops following the import, but server finishes it.
 Leaving during the upload stops the upload.</bpmn:text>
     </bpmn:textAnnotation>
-    <bpmn:textAnnotation id="A_codes">
-      <bpmn:text>Error codes:
-- invalid_step_file
-- processing_timeout
-- parse_error
-- import_error</bpmn:text>
-    </bpmn:textAnnotation>
-    <bpmn:association id="As_codes" sourceRef="A_codes" targetRef="K_end_failed" />
     <bpmn:textAnnotation id="A_complete_tries">
       <bpmn:text>Up to 3 tries if busy (409), offline or 5xx</bpmn:text>
     </bpmn:textAnnotation>
@@ -65,11 +54,23 @@ Leaving during the upload stops the upload.</bpmn:text>
 Skipped if already ready or failed.</bpmn:text>
     </bpmn:textAnnotation>
     <bpmn:association id="As_poll_interval" sourceRef="A_poll_interval" targetRef="W_poll" />
-    <bpmn:association id="As_shared_state" sourceRef="A_shared_state" targetRef="K_start" />
     <bpmn:textAnnotation id="A_indexer">
-      <bpmn:text>About a second after the import. A record that fails 3 times is logged and retried on its next save or after an hour.</bpmn:text>
+      <bpmn:text>Polls the queue every POLL_SECONDS.
+See indexing.bpmn.</bpmn:text>
     </bpmn:textAnnotation>
-    <bpmn:association id="As_indexer" sourceRef="A_indexer" targetRef="I_update" />
+    <bpmn:association id="As_indexer" sourceRef="A_indexer" targetRef="P_indexer" />
+    <bpmn:textAnnotation id="A_claim">
+      <bpmn:text>Up to 10 tries on concurrent write</bpmn:text>
+    </bpmn:textAnnotation>
+    <bpmn:association id="As_claim" sourceRef="A_claim" targetRef="K_claim" />
+    <bpmn:textAnnotation id="A_slots">
+      <bpmn:text>MAX_CONCURRENT_JOBS</bpmn:text>
+    </bpmn:textAnnotation>
+    <bpmn:association id="As_slots" sourceRef="A_slots" targetRef="K_start" />
+    <bpmn:textAnnotation id="A_import_tries">
+      <bpmn:text>Up to 10 tries on concurrent write</bpmn:text>
+    </bpmn:textAnnotation>
+    <bpmn:association id="As_import_tries" sourceRef="A_import_tries" targetRef="K_import" />
   </bpmn:collaboration>
   <bpmn:process id="Proc_web" isExecutable="false">
     <bpmn:startEvent id="W_start" name="CAD file chosen for a machine record">
@@ -272,25 +273,26 @@ Skipped if already ready or failed.</bpmn:text>
   <bpmn:process id="Proc_worker" isExecutable="false">
     <bpmn:sequenceFlow id="G14" sourceRef="K_b_convert" targetRef="K_e2" />
     <bpmn:sequenceFlow id="G22" sourceRef="K_e2" targetRef="K_e3" />
-    <bpmn:sequenceFlow id="G16" name="no" sourceRef="K_parsed" targetRef="K_e3" />
+    <bpmn:sequenceFlow id="G16" name="no (parse_error)" sourceRef="K_parsed" targetRef="K_e3" />
     <bpmn:sequenceFlow id="G23" sourceRef="K_e3" targetRef="K_e4" />
-    <bpmn:sequenceFlow id="G20" name="no" sourceRef="K_imported" targetRef="K_e4" />
+    <bpmn:sequenceFlow id="G20" name="no (import_error)" sourceRef="K_imported" targetRef="K_e4" />
     <bpmn:sequenceFlow id="G06" name="no" sourceRef="K_result" targetRef="K_missing" />
     <bpmn:sequenceFlow id="G29" name="yes" sourceRef="K_result" targetRef="K_valid" />
-    <bpmn:sequenceFlow id="G05" name="no" sourceRef="K_valid" targetRef="K_e2" />
+    <bpmn:sequenceFlow id="G05" name="no (invalid_step_file)" sourceRef="K_valid" targetRef="K_e2" />
     <bpmn:sequenceFlow id="G04" name="yes" sourceRef="K_valid" targetRef="K_convert" />
     <bpmn:sequenceFlow id="G11" sourceRef="K_b_timeout" targetRef="K_end_timeout" />
     <bpmn:sequenceFlow id="G03" sourceRef="K_read" targetRef="K_result" />
     <bpmn:sequenceFlow id="G10" sourceRef="K_missing" targetRef="K_end_missing" />
-    <bpmn:startEvent id="K_start" name="Upload waiting in processing">
+    <bpmn:startEvent id="K_start" name="Upload waiting, job slot free">
       <bpmn:outgoing>G01</bpmn:outgoing>
       <bpmn:conditionalEventDefinition id="K_start_def">
-        <bpmn:condition xsi:type="bpmn:tFormalExpression">an upload is in processing</bpmn:condition>
+        <bpmn:condition xsi:type="bpmn:tFormalExpression">an upload is in processing and fewer than API_CAD_QUEUE__MAX_CONCURRENT_JOBS uploads are being processed</bpmn:condition>
       </bpmn:conditionalEventDefinition>
     </bpmn:startEvent>
     <bpmn:serviceTask id="K_claim" name="Claim oldest waiting upload">
       <bpmn:incoming>G01</bpmn:incoming>
       <bpmn:outgoing>G02</bpmn:outgoing>
+      <bpmn:standardLoopCharacteristics id="K_claim_loop" loopMaximum="10" />
     </bpmn:serviceTask>
     <bpmn:serviceTask id="K_read" name="Read and check STEP file">
       <bpmn:incoming>G02</bpmn:incoming>
@@ -350,6 +352,7 @@ Skipped if already ready or failed.</bpmn:text>
     <bpmn:serviceTask id="K_import" name="Import assembly tree into records">
       <bpmn:incoming>G36</bpmn:incoming>
       <bpmn:outgoing>G18</bpmn:outgoing>
+      <bpmn:standardLoopCharacteristics id="K_import_loop" loopMaximum="10" />
     </bpmn:serviceTask>
     <bpmn:serviceTask id="K_store" name="Store GLB">
       <bpmn:incoming>G25</bpmn:incoming>
@@ -387,7 +390,7 @@ Skipped if already ready or failed.</bpmn:text>
       <bpmn:incoming>G05</bpmn:incoming>
       <bpmn:outgoing>G22</bpmn:outgoing>
     </bpmn:exclusiveGateway>
-    <bpmn:boundaryEvent id="K_b_convert" name="30 min passed" attachedToRef="K_convert">
+    <bpmn:boundaryEvent id="K_b_convert" name="30 min passed&#10;(processing_timeout)" attachedToRef="K_convert">
       <bpmn:outgoing>G14</bpmn:outgoing>
       <bpmn:timerEventDefinition id="K_b_convert_def">
         <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">PT30M</bpmn:timeDuration>
@@ -506,26 +509,6 @@ Skipped if already ready or failed.</bpmn:text>
     <bpmn:sequenceFlow id="H05" sourceRef="C_merge" targetRef="C_expire" />
     <bpmn:sequenceFlow id="H02" sourceRef="C_expire" targetRef="C_orphans" />
     <bpmn:sequenceFlow id="H03" sourceRef="C_orphans" targetRef="C_end" />
-  </bpmn:process>
-  <bpmn:process id="Proc_indexer" isExecutable="false">
-    <bpmn:startEvent id="I_start" name="Records queued for indexing">
-      <bpmn:outgoing>J01</bpmn:outgoing>
-      <bpmn:messageEventDefinition id="I_start_def" />
-    </bpmn:startEvent>
-    <bpmn:serviceTask id="I_load" name="Load queued records">
-      <bpmn:incoming>J01</bpmn:incoming>
-      <bpmn:outgoing>J02</bpmn:outgoing>
-    </bpmn:serviceTask>
-    <bpmn:serviceTask id="I_update" name="Update search index">
-      <bpmn:incoming>J02</bpmn:incoming>
-      <bpmn:outgoing>J03</bpmn:outgoing>
-    </bpmn:serviceTask>
-    <bpmn:endEvent id="I_end" name="Records searchable">
-      <bpmn:incoming>J03</bpmn:incoming>
-    </bpmn:endEvent>
-    <bpmn:sequenceFlow id="J01" sourceRef="I_start" targetRef="I_load" />
-    <bpmn:sequenceFlow id="J02" sourceRef="I_load" targetRef="I_update" />
-    <bpmn:sequenceFlow id="J03" sourceRef="I_update" targetRef="I_end" />
   </bpmn:process>
   <bpmndi:BPMNDiagram id="Diagram_cad_import">
     <bpmndi:BPMNPlane id="Plane_cad_import" bpmnElement="Collab_cad_import">
@@ -1126,7 +1109,7 @@ Skipped if already ready or failed.</bpmn:text>
       <bpmndi:BPMNShape id="K_b_convert_di" bpmnElement="K_b_convert">
         <dc:Bounds x="1102" y="1682" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1138" y="1713" width="72" height="14" />
+          <dc:Bounds x="1125" y="1720" width="105" height="27" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="K_b_store_di" bpmnElement="K_b_store">
@@ -1147,7 +1130,7 @@ Skipped if already ready or failed.</bpmn:text>
         <di:waypoint x="1250" y="1685" />
         <di:waypoint x="1250" y="1775" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1256" y="1743" width="13" height="14" />
+          <dc:Bounds x="1255" y="1753" width="90" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="G23_di" bpmnElement="G23">
@@ -1158,7 +1141,7 @@ Skipped if already ready or failed.</bpmn:text>
         <di:waypoint x="2200" y="1685" />
         <di:waypoint x="2200" y="1775" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="2207" y="1743" width="13" height="14" />
+          <dc:Bounds x="2201" y="1743" width="98" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="G06_di" bpmnElement="G06">
@@ -1181,7 +1164,7 @@ Skipped if already ready or failed.</bpmn:text>
         <di:waypoint x="920" y="1800" />
         <di:waypoint x="1095" y="1800" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="998" y="1801" width="13" height="14" />
+          <dc:Bounds x="960" y="1804" width="89" height="27" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="G04_di" bpmnElement="G04">
@@ -1344,21 +1327,34 @@ Skipped if already ready or failed.</bpmn:text>
         <di:waypoint x="3520" y="1570" />
         <di:waypoint x="3602" y="1570" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNShape id="A_shared_state_di" bpmnElement="A_shared_state">
-        <dc:Bounds x="210" y="1530" width="230" height="57" />
+      <bpmndi:BPMNShape id="P_indexer_di" bpmnElement="P_indexer" isHorizontal="true" bioc:stroke="#0d4372" bioc:fill="#bbdefb" color:background-color="#bbdefb" color:border-color="#0d4372">
+        <dc:Bounds x="1810" y="2440" width="1090" height="60" />
       </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="As_slots_di" bpmnElement="As_slots">
+        <di:waypoint x="310" y="1620" />
+        <di:waypoint x="310" y="1642" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="As_claim_di" bpmnElement="As_claim">
+        <di:waypoint x="470" y="1730" />
+        <di:waypoint x="470" y="1700" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="As_import_tries_di" bpmnElement="As_import_tries">
+        <di:waypoint x="2035" y="1730" />
+        <di:waypoint x="2035" y="1700" />
+      </bpmndi:BPMNEdge>
       <bpmndi:BPMNShape id="A_page_left_di" bpmnElement="A_page_left">
         <dc:Bounds x="210" y="1060" width="251.27632418634334" height="57" />
         <bpmndi:BPMNLabel />
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="A_codes_di" bpmnElement="A_codes">
-        <dc:Bounds x="2738" y="1757" width="152" height="86" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="A_complete_tries_di" bpmnElement="A_complete_tries">
         <dc:Bounds x="2007" y="750" width="125" height="43" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="A_poll_interval_di" bpmnElement="A_poll_interval">
         <dc:Bounds x="2260" y="750" width="162.4783798002861" height="57" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="A_indexer_di" bpmnElement="A_indexer">
+        <dc:Bounds x="2235" y="2530" width="240" height="43" />
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="M01_di" bpmnElement="M01">
@@ -1566,9 +1562,12 @@ Skipped if already ready or failed.</bpmn:text>
           <dc:Bounds x="1787" y="1443" width="110" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="As_codes_di" bpmnElement="As_codes">
-        <di:waypoint x="2738" y="1800" />
-        <di:waypoint x="2678" y="1800" />
+      <bpmndi:BPMNEdge id="M31_di" bpmnElement="M31">
+        <di:waypoint x="2090" y="1700" />
+        <di:waypoint x="2090" y="2440" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2095" y="2353" width="90" height="14" />
+        </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="As_complete_tries_di" bpmnElement="As_complete_tries">
         <di:waypoint x="2070" y="793" />
@@ -1578,61 +1577,22 @@ Skipped if already ready or failed.</bpmn:text>
         <di:waypoint x="2353" y="807" />
         <di:waypoint x="2353" y="820" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="As_shared_state_di" bpmnElement="As_shared_state">
-        <di:waypoint x="310" y="1587" />
-        <di:waypoint x="310" y="1642" />
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNShape id="P_indexer_di" bpmnElement="P_indexer" isHorizontal="true">
-        <dc:Bounds x="2980" y="1810" width="720" height="260" />
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="I_start_di" bpmnElement="I_start">
-        <dc:Bounds x="3052" y="1922" width="36" height="36" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="3025" y="1966" width="90" height="27" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="I_load_di" bpmnElement="I_load">
-        <dc:Bounds x="3240" y="1900" width="120" height="80" />
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="I_update_di" bpmnElement="I_update">
-        <dc:Bounds x="3400" y="1900" width="120" height="80" />
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="I_end_di" bpmnElement="I_end">
-        <dc:Bounds x="3602" y="1922" width="36" height="36" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="3580" y="1966" width="80" height="27" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="A_indexer_di" bpmnElement="A_indexer">
-        <dc:Bounds x="3240" y="2000" width="380" height="44" />
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="J01_di" bpmnElement="J01">
-        <di:waypoint x="3088" y="1940" />
-        <di:waypoint x="3240" y="1940" />
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="J02_di" bpmnElement="J02">
-        <di:waypoint x="3360" y="1940" />
-        <di:waypoint x="3400" y="1940" />
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="J03_di" bpmnElement="J03">
-        <di:waypoint x="3520" y="1940" />
-        <di:waypoint x="3602" y="1940" />
-      </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="As_indexer_di" bpmnElement="As_indexer">
-        <di:waypoint x="3460" y="2000" />
-        <di:waypoint x="3460" y="1980" />
+        <di:waypoint x="2355" y="2530" />
+        <di:waypoint x="2355" y="2500" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="M31_di" bpmnElement="M31">
-        <di:waypoint x="2090" y="1620" />
-        <di:waypoint x="2090" y="1580" />
-        <di:waypoint x="2940" y="1580" />
-        <di:waypoint x="2940" y="1760" />
-        <di:waypoint x="3070" y="1760" />
-        <di:waypoint x="3070" y="1922" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="2400" y="1562" width="90" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="A_slots_di" bpmnElement="A_slots">
+        <dc:Bounds x="212" y="1580" width="195" height="40" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="A_claim_di" bpmnElement="A_claim">
+        <dc:Bounds x="420" y="1730" width="120" height="43" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="A_import_tries_di" bpmnElement="A_import_tries">
+        <dc:Bounds x="1960" y="1730" width="105" height="43" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
     </bpmndi:BPMNPlane>
   </bpmndi:BPMNDiagram>
 </bpmn:definitions>

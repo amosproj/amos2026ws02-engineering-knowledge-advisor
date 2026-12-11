@@ -1,11 +1,19 @@
 from uuid import UUID
 
 import pytest
-from helpers import add_fact, add_hypernode, add_membership, add_record, to_id
+from helpers import (
+    add_fact,
+    add_hypernode,
+    add_membership,
+    add_record,
+    needs_database,
+    open_fresh_tables,
+    run_async,
+    to_id,
+)
 from sqlalchemy import CursorResult, delete, func, insert, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
-from test_pg import URL, open_fresh_tables, run_async
 
 from config.settings import get_schema_settings
 from db import (
@@ -21,10 +29,7 @@ from db import (
 )
 from services import VectorKind
 
-pytestmark = pytest.mark.skipif(
-    not URL,
-    reason="set API_TEST_DATABASE_URL to a scratch Postgres",
-)
+pytestmark = needs_database
 
 RECORD_ID: str = "AG-1"
 OTHER_RECORD_ID: str = "AG-2"

@@ -1,17 +1,20 @@
 import asyncio
-import os
-from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 import pytest
-from helpers import SqlStateError, add_record, recreate_tables
+from helpers import (
+    add_record,
+    create_database_error,
+    needs_database,
+    open_fresh_tables,
+    run_async,
+)
 from sqlalchemy import select, update
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import (
-    AsyncEngine,
+    AsyncConnection,
     AsyncSession,
     async_sessionmaker,
-    create_async_engine,
 )
 
 from db import RecordModel
@@ -24,21 +27,11 @@ from services.postgres.transaction import (
     SERIALIZATION_FAILURE,
 )
 
-URL: str = os.environ.get("API_TEST_DATABASE_URL", "")
-needs_database = pytest.mark.skipif(
-    not URL,
-    reason="set API_TEST_DATABASE_URL to a scratch Postgres",
-)
-
 FIRST_ID: str = "AG-1"
 SECOND_ID: str = "AG-2"
 RESULT: str = "done"
 # bound to no database, the work of these tests never queries
 SESSIONS: async_sessionmaker[AsyncSession] = async_sessionmaker(expire_on_commit=False)
-
-
-def create_database_error(sqlstate: str) -> DBAPIError:
-    return DBAPIError("UPDATE", None, SqlStateError(sqlstate))
 
 
 def create_conflict(sqlstate: str) -> ConflictError:
@@ -48,21 +41,11 @@ def create_conflict(sqlstate: str) -> ConflictError:
     return conflict
 
 
-def run_async(check: Callable[[], Coroutine[object, object, None]]) -> None:
-    # Async psycopg refuses Windows' default ProactorEventLoop.
-    asyncio.run(check(), loop_factory=asyncio.SelectorEventLoop)
-
-
 @asynccontextmanager
 async def open_sessions() -> AsyncGenerator[async_sessionmaker[AsyncSession]]:
     """Sessions on freshly created tables, the engine disposed afterwards."""
-    engine: AsyncEngine = create_async_engine(URL)
-    try:
-        async with engine.begin() as conn:
-            await recreate_tables(conn)
+    async with open_fresh_tables() as engine:
         yield create_sessionmaker(engine)
-    finally:
-        await engine.dispose()
 
 
 async def get_record_ids(sessions: async_sessionmaker[AsyncSession]) -> list[str]:
@@ -73,7 +56,7 @@ async def get_record_ids(sessions: async_sessionmaker[AsyncSession]) -> list[str
 
 
 async def insert_record(session: AsyncSession, record_id: str) -> None:
-    connection = await session.connection()
+    connection: AsyncConnection = await session.connection()
     await add_record(connection, record_id)
 
 
@@ -139,7 +122,6 @@ def test_a_write_failing_three_times_raises():
         assert (
             await count_attempts_failing_with(create_conflict(DEADLOCK_DETECTED))
             == WRITE_ATTEMPTS
-            == 3
         )
 
     asyncio.run(check())

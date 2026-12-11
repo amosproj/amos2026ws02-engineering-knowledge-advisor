@@ -57,7 +57,7 @@ class VectorStore(Protocol):
 
     @abstractmethod
     async def delete_vectors(self, kind: VectorKind, ids: list[UUID]) -> None:
-        """Deletes vectors by id. Ids that are not stored are ignored."""
+        """Deletes vectors by id. Ids that are not stored are ignored. Only the indexer may call it, behind its write fence."""
         ...
 
     @abstractmethod

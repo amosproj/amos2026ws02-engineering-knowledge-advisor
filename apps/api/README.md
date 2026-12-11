@@ -4,25 +4,31 @@ FastAPI backend. Requires Python 3.13 and [uv](https://docs.astral.sh/uv/).
 
 ## Configuration
 
-| Variable                             | Values                                                                            | Default         |
-| ------------------------------------ | --------------------------------------------------------------------------------- | --------------- |
-| `API_PROFILE`                        | `dev`, `prod`                                                                     | `dev`           |
-| `MAX_UPLOAD_SIZE_BYTES`              | Max CAD file size in bytes; browser/API reject larger files, Nginx 1 MiB overhead | `5368709120`    |
-| `API_DATABASE_URL`                   | `postgresql+psycopg://user:pw@host/db`                                            | none (required) |
-| `API_ONTOLOGY_PATH`                  | JSON-LD ontology file                                                             | none (required) |
-| `API_CAD_QUEUE__MAX_CONCURRENT_JOBS` | positive integer; maximum concurrent CAD imports across worker processes          | `1`             |
-| `API_EMBEDDING_DIMENSIONS`           | embedding model vector dimensionality                                             | `768`           |
-| `API_SEARCH__TOP_K`                  | relevant hypernodes: values (from the candidates) + keys closest in meaning, each | `10`            |
-| `API_SEARCH__MAX_EDGES`              | facts given to the LLM as context                                                 | `8`             |
-| `API_SEARCH__CANDIDATE_POOL`         | nearest value embeddings fetched per request, >= `TOP_K`                          | `50`            |
-| `API_SEARCH__MIN_SIMILARITY`         | semantic similarity a request needs (0 to 1)                                      | `0.72`          |
-| `API_SEARCH__LEXICAL_MIN_SIMILARITY` | spelling similarity of a lexical value (0 to 1)                                   | `0.6`           |
-| `API_S3_ENDPOINT_URL`                | S3 endpoint, e.g. `http://minio:9000`                                             | none (required) |
-| `API_S3_BUCKET`                      | bucket of the uploaded files                                                      | none (required) |
-| `API_S3_ACCESS_KEY`                  | S3 access key                                                                     | none (required) |
-| `API_S3_SECRET_KEY`                  | S3 secret key                                                                     | none (required) |
-| `API_S3_REGION`                      | S3 region, e.g. `us-east-1`                                                       | none (required) |
-| `API_S3_PUBLIC_URL`                  | where the browser reaches the storage, e.g. `/storage`                            | none (required) |
+| Variable                              | Values                                                                            | Default         |
+| ------------------------------------- | --------------------------------------------------------------------------------- | --------------- |
+| `API_PROFILE`                         | `dev`, `prod`                                                                     | `dev`           |
+| `MAX_UPLOAD_SIZE_BYTES`               | Max CAD file size in bytes; browser/API reject larger files, Nginx 1 MiB overhead | `5368709120`    |
+| `API_DATABASE_URL`                    | `postgresql+psycopg://user:pw@host/db`                                            | none (required) |
+| `API_ONTOLOGY_PATH`                   | JSON-LD ontology file                                                             | none (required) |
+| `API_CAD_QUEUE__MAX_CONCURRENT_JOBS`  | positive integer; maximum concurrent CAD imports across worker processes          | `1`             |
+| `API_INDEXER__POLL_SECONDS`           | pause between index rounds while the queue is empty                               | `1.0`           |
+| `API_INDEXER__BATCH_SIZE`             | count of records indexed per round                                                | `50`            |
+| `API_INDEXER__MAX_ATTEMPTS`           | failed attempts after which a record is parked                                    | `3`             |
+| `API_INDEXER__RETRY_PARKED_SECONDS`   | a parked record is retried after this time even if not saved again                | `3600`          |
+| `API_INDEXER__PRUNE_INTERVAL_SECONDS` | least time between two prunes of unused hypernodes and vectors                    | `3600`          |
+| `API_INDEXER__REPORT_PARKED_SECONDS`  | time between two logs listing the parked records                                  | `3600`          |
+| `API_EMBEDDING_DIMENSIONS`            | embedding model vector dimensionality                                             | `768`           |
+| `API_SEARCH__TOP_K`                   | relevant hypernodes: values (from the candidates) + keys closest in meaning, each | `10`            |
+| `API_SEARCH__MAX_EDGES`               | facts given to the LLM as context                                                 | `8`             |
+| `API_SEARCH__CANDIDATE_POOL`          | nearest value embeddings fetched per request, >= `TOP_K`                          | `50`            |
+| `API_SEARCH__MIN_SIMILARITY`          | semantic similarity a request needs (0 to 1)                                      | `0.72`          |
+| `API_SEARCH__LEXICAL_MIN_SIMILARITY`  | spelling similarity of a lexical value (0 to 1)                                   | `0.6`           |
+| `API_S3_ENDPOINT_URL`                 | S3 endpoint, e.g. `http://minio:9000`                                             | none (required) |
+| `API_S3_BUCKET`                       | bucket of the uploaded files                                                      | none (required) |
+| `API_S3_ACCESS_KEY`                   | S3 access key                                                                     | none (required) |
+| `API_S3_SECRET_KEY`                   | S3 secret key                                                                     | none (required) |
+| `API_S3_REGION`                       | S3 region, e.g. `us-east-1`                                                       | none (required) |
+| `API_S3_PUBLIC_URL`                   | where the browser reaches the storage, e.g. `/storage`                            | none (required) |
 
 Settings are read in this order:
 
@@ -57,7 +63,7 @@ uv run --project apps/api pytest                  # tests only
 uv run --project apps/api --env-file .env pytest  # tests only (with env vars)
 ```
 
-Postgres tests `tests/services/postgres/test_pg.py` run only when the environment variable `API_TEST_DATABASE_URL` is set. Test database is wiped on test run.
+Tests that need Postgres are skipped unless `API_TEST_DATABASE_URL` is set. The test database is wiped on each run.
 
 ## Database
 
@@ -135,9 +141,11 @@ A record of a class marked `og:file` (CadFile) carries one file, upload state in
 
 Uploaded files are stored in S3 (MinIO in Docker). The `migrate` service applies the migrations, then creates the bucket if it does not exist yet (`python -m services.s3`).
 
-The `worker` service (`python -m worker`, code in `src/worker/`) checks the uploaded STEP files, parses them in a child process and imports their assembly tree under the machine, and, every hour, deletes abandoned uploads and orphan objects, but their records stay. It also runs the indexer, which rebuilds the search facts of saved records from the index queue (`API_INDEXER__*` settings in `.env.example`). It touches `/tmp/worker-heartbeat` every 10 s, and the container is reported unhealthy when the file is older than one minute.
+The `worker` service (`python -m worker`, code in `src/worker/`) checks the uploaded STEP files, parses them in a child process and imports their assembly tree under the machine, and, every hour, deletes abandoned uploads and orphan objects, but their records stay. It also runs the indexer, which rebuilds the search facts of saved records from the index queue. It touches `/tmp/worker-heartbeat` every 10 s, and the container is reported unhealthy when the file is older than one minute.
 
-`API_CAD_QUEUE__MAX_CONCURRENT_JOBS` limits the number of CAD imports running at once. The default `1` processes jobs sequentially; any positive integer greater than `1` permits that many concurrent jobs. PostgreSQL coordinates claims across worker processes and containers, preserves FIFO order, and recovers jobs left `processing` after a worker stops. Set the same value on every worker that uses the database. For resource-constrained hardware, keep the value at `1` (for example, `API_CAD_QUEUE__MAX_CONCURRENT_JOBS=1` in `.env`).
+`API_CAD_QUEUE__MAX_CONCURRENT_JOBS` limits the number of CAD imports running at once. The default `1` processes jobs sequentially; any positive integer greater than `1` permits that many concurrent jobs. PostgreSQL coordinates claims across worker processes and containers, preserves FIFO order, and recovers jobs left `processing` after a worker stops. Set the same value on every worker that uses the database. Workers recognize each other's live connections in `pg_stat_activity`, so all of them must connect as the same database role, or as roles with `pg_read_all_stats`: otherwise a running worker looks gone and its file or indexer lead is taken over. Connect the workers directly, not through a transaction-pooling proxy such as PgBouncer in transaction mode, as a worker's claim lives as long as its connection. For resource-constrained hardware, keep the value at `1` (for example, `API_CAD_QUEUE__MAX_CONCURRENT_JOBS=1` in `.env`).
+
+The indexer logs an ERROR when parking a record and an outage or a stalled leader. Failed attempts are WARNING, the lag, repeated rounds and the recovery INFO.
 
 ## LLM integration
 

@@ -443,18 +443,24 @@ def create_queued_service() -> tuple[OgRagService, MemoryIndexQueue]:
 
 
 async def test_a_save_enqueues_the_record():
+    service: OgRagService
+    queue: MemoryIndexQueue
     service, queue = create_queued_service()
     await service.upsert_record(ITEM_ID, {**ITEM, "appliesTo": []})
     assert queue.enqueued == [ITEM_ID]
 
 
 async def test_a_batch_enqueues_its_records():
+    service: OgRagService
+    queue: MemoryIndexQueue
     service, queue = create_queued_service()
     await service.upsert_records({MACHINE_ID: MACHINE, GROUP_ID: GROUP})
     assert queue.enqueued == [MACHINE_ID, GROUP_ID]
 
 
 async def test_a_delete_enqueues_the_deleted_and_unlinked_records():
+    service: OgRagService
+    queue: MemoryIndexQueue
     service, queue = create_queued_service()
     await service.upsert_records({MACHINE_ID: MACHINE, GROUP_ID: GROUP, ITEM_ID: ITEM})
     queue.enqueued.clear()
@@ -463,6 +469,8 @@ async def test_a_delete_enqueues_the_deleted_and_unlinked_records():
 
 
 async def test_rebuild_index_enqueues_every_record():
+    service: OgRagService
+    queue: MemoryIndexQueue
     service, queue = create_queued_service()
     await service.rebuild_index()
     assert queue.enqueued_all == 1

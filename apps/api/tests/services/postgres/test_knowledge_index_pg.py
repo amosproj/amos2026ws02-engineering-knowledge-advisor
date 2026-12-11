@@ -1,16 +1,15 @@
 import asyncio
 from datetime import UTC, datetime
 
-import pytest
 from fakes import (
     EMBEDDING_MODEL_NAME,
     FixedEmbeddingService,
     WaitingEmbeddingService,
     load_ontology,
 )
+from helpers import get_fact_record_ids, needs_database, open_fresh_tables, run_async
 from sqlalchemy import TextClause, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from test_pg import URL, open_fresh_tables, run_async
 
 from db import FactModel, RecordModel, VectorModel
 from db.session import create_sessionmaker
@@ -22,10 +21,7 @@ from services.postgres.index_queue import PgIndexQueue
 from services.postgres.record_store import PgRecordStore
 from services.postgres.vector_store import PgVectorStore
 
-pytestmark = pytest.mark.skipif(
-    not URL,
-    reason="set API_TEST_DATABASE_URL to a scratch Postgres",
-)
+pytestmark = needs_database
 
 GROUP_ID: str = "AG-graph-index-e2e"
 ITEM_ID: str = "KI-graph-index-e2e"
@@ -83,15 +79,12 @@ def create_index(
     return index, records
 
 
-async def get_fact_record_ids(sessions: async_sessionmaker[AsyncSession]) -> set[str]:
-    async with sessions() as session:
-        return set(await session.scalars(select(FactModel.record_id)))
-
-
 def test_knowledge_index_persists_and_replaces_graph_facts_end_to_end() -> None:
     async def check() -> None:
         async with open_fresh_tables() as engine:
             sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
+            index: PgKnowledgeIndex
+            records: PgRecordStore
             index, records = create_index(sessions)
             graph: GraphStore = index.graph
             version: str = index.ontology.version
@@ -169,6 +162,8 @@ def test_indexing_a_deleted_record_removes_its_facts() -> None:
     async def check() -> None:
         async with open_fresh_tables() as engine:
             sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
+            index: PgKnowledgeIndex
+            records: PgRecordStore
             index, records = create_index(sessions)
             version: str = index.ontology.version
             await records.save_records([make_group(version, "Input tray")])
@@ -189,6 +184,8 @@ def test_embedding_holds_no_transaction_or_lock() -> None:
         async with open_fresh_tables() as engine:
             sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
             embeddings = WaitingEmbeddingService()
+            index: PgKnowledgeIndex
+            records: PgRecordStore
             index, records = create_index(sessions, embeddings)
             version: str = index.ontology.version
             await records.save_records([make_group(version, "Input tray")])
@@ -221,6 +218,7 @@ def test_the_index_is_complete_only_without_pending_rows() -> None:
     async def check() -> None:
         async with open_fresh_tables() as engine:
             sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
+            index: PgKnowledgeIndex
             index, _ = create_index(sessions)
             queue = PgIndexQueue(sessions)
             assert await index.is_index_complete()

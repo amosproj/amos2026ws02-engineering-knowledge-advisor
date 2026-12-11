@@ -2,15 +2,21 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import Any
 
-import pytest
 from fakes import MemoryStorage, load_ontology
-from helpers import assert_mentions, assert_one_refused, run_together
-from sqlalchemy import func, select, update
+from helpers import (
+    assert_mentions,
+    assert_one_refused,
+    get_fact_text,
+    needs_database,
+    open_fresh_tables,
+    run_async,
+    run_together,
+)
+from sqlalchemy import func, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from test_knowledge_index_pg import create_index
-from test_pg import URL, open_fresh_tables, run_async
 
-from db import FactModel, UploadModel
+from db import UploadModel
 from db.session import create_sessionmaker
 from services import Link, Record
 from services.catalog import CatalogService
@@ -25,10 +31,7 @@ from services.postgres.record_store import PgRecordStore
 from services.postgres.upload_store import PgUploadStore
 from services.uploads import UploadStatus
 
-pytestmark = pytest.mark.skipif(
-    not URL,
-    reason="set API_TEST_DATABASE_URL to a scratch Postgres",
-)
+pytestmark = needs_database
 
 # more than the records the tests enqueue
 CLAIM_LIMIT: int = 100
@@ -106,16 +109,6 @@ async def index_queued_records(engine: AsyncEngine) -> None:
     await index.index_records([entry.record_id for entry in entries])
 
 
-async def get_fact_text(engine: AsyncEngine, record_id: str) -> str:
-    async with AsyncSession(engine) as session:
-        texts = list(
-            await session.scalars(
-                select(FactModel.text).where(FactModel.record_id == record_id)
-            )
-        )
-    return "\n".join(texts)
-
-
 def test_two_parent_renames_reach_the_child_facts():
     async def check() -> None:
         async with open_fresh_tables() as engine:
@@ -132,7 +125,9 @@ def test_two_parent_renames_reach_the_child_facts():
             ) == [[], []]
             await index_queued_records(engine)
             assert_mentions(
-                await get_fact_text(engine, ITEM_ID), "Gripper 2", "Feeder 2"
+                await get_fact_text(create_sessionmaker(engine), ITEM_ID),
+                "Gripper 2",
+                "Feeder 2",
             )
 
     run_async(check)

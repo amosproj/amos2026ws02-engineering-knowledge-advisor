@@ -1,21 +1,18 @@
 """The upload store on a scratch Postgres: what the API and the worker rely on."""
 
 import asyncio
-import os
-from collections.abc import AsyncGenerator, Callable, Coroutine
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import partial
 
-import pytest
-from helpers import recreate_tables
+from helpers import needs_database, open_fresh_tables, run_async
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
-    create_async_engine,
 )
 
 from db import CommonColumn, RecordColumn, RecordModel, UploadModel
@@ -25,11 +22,7 @@ from services.postgres.owners import ACTIVITY
 from services.postgres.upload_store import PgUploadStore
 from services.uploads import UpAxis, Upload, UploadStatus
 
-URL: str = os.environ.get("API_TEST_DATABASE_URL", "")
-pytestmark = pytest.mark.skipif(
-    not URL,
-    reason="set API_TEST_DATABASE_URL to a scratch Postgres",
-)
+pytestmark = needs_database
 
 FIRST_ID: str = "file-1"
 MODEL_KEY: str = "files/file-1/model.glb"
@@ -41,10 +34,6 @@ SHA256: str = "a" * 64
 FILE_MISMATCH: str = "file_mismatch"
 
 type Sessions = async_sessionmaker[AsyncSession]
-
-
-def run_async(check: Callable[[], Coroutine[object, object, None]]) -> None:
-    asyncio.run(check(), loop_factory=asyncio.SelectorEventLoop)
 
 
 async def wait_until_gone(engine: AsyncEngine, pid: int) -> None:
@@ -62,12 +51,9 @@ async def wait_until_gone(engine: AsyncEngine, pid: int) -> None:
 @asynccontextmanager
 async def open_store(*file_ids: str) -> AsyncGenerator[tuple[PgUploadStore, Sessions]]:
     """Fresh tables with one record per file id, each upload registered (``uploading``), in this order."""
-    engine: AsyncEngine = create_async_engine(URL)
     store = PgUploadStore()
-    sessions: Sessions = async_sessionmaker(engine, expire_on_commit=False)
-    try:
-        async with engine.begin() as conn:
-            await recreate_tables(conn)
+    async with open_fresh_tables() as engine:
+        sessions: Sessions = async_sessionmaker(engine, expire_on_commit=False)
         for file_id in file_ids:
             async with sessions() as session, session.begin():
                 await session.execute(
@@ -85,8 +71,6 @@ async def open_store(*file_ids: str) -> AsyncGenerator[tuple[PgUploadStore, Sess
                     file_id, f"files/{file_id}/source.step", SIZE, session
                 )
         yield store, sessions
-    finally:
-        await engine.dispose()
 
 
 async def get_upload(store: PgUploadStore, sessions: Sessions, file_id: str) -> Upload:

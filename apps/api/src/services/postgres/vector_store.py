@@ -141,6 +141,7 @@ class PgVectorStore(VectorStore):
 
     @override
     async def delete_vectors(self, kind: VectorKind, ids: list[UUID]) -> None:
+        """Only the indexer may call this."""
         if not ids:
             return
         # Delete in id order, so concurrent deletes lock rows in the same order and can't deadlock.

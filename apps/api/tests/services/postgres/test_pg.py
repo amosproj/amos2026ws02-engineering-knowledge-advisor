@@ -1,6 +1,4 @@
-import asyncio
-import os
-from collections.abc import AsyncGenerator, Callable, Coroutine
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from enum import StrEnum
@@ -11,9 +9,13 @@ from fakes import MemoryIndexQueue, MemoryStorage, load_ontology
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from helpers import (
+    SELECTOR_LOOP,
+    URL,
     assert_mentions,
     assert_one_refused,
+    needs_database,
     recreate_tables,
+    run_async,
     run_together,
 )
 from httpx2 import Response
@@ -48,11 +50,7 @@ from services.postgres.record_store import PgRecordStore
 from services.postgres.upload_store import PgUploadStore
 from services.vectors import VectorKind
 
-URL: str = os.environ.get("API_TEST_DATABASE_URL", "")
-pytestmark = pytest.mark.skipif(
-    not URL,
-    reason="set API_TEST_DATABASE_URL to a scratch Postgres",
-)
+pytestmark = needs_database
 
 PROBLEM_JSON: str = "application/problem+json"
 RECORDS_URL: str = "/api/v1/records"
@@ -85,28 +83,11 @@ ITEM: dict[str, Any] = {
     },
     "appliesTo": [GROUP_ID],
 }
-# Async psycopg refuses Windows' default ProactorEventLoop.
-SELECTOR_LOOP: dict[str, Any] = {"loop_factory": asyncio.SelectorEventLoop}
-
-
-def run_async(check: Callable[[], Coroutine[object, object, None]]) -> None:
-    asyncio.run(check(), loop_factory=asyncio.SelectorEventLoop)
 
 
 async def create_fresh_tables(engine: AsyncEngine) -> None:
     async with engine.begin() as conn:
-        await recreate_tables(conn)
-
-
-@asynccontextmanager
-async def open_fresh_tables() -> AsyncGenerator[AsyncEngine]:
-    """Engine on ``URL`` with freshly created tables, disposed afterwards."""
-    engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
-    try:
-        await create_fresh_tables(engine)
-        yield engine
-    finally:
-        await engine.dispose()
+        await conn.run_sync(recreate_tables)
 
 
 def create_service_on(engine: AsyncEngine) -> OgRagService:

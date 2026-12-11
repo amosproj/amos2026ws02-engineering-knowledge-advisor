@@ -1,20 +1,16 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from helpers import add_record
+from helpers import add_record, needs_database, open_fresh_tables, run_async
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from test_pg import URL, open_fresh_tables, run_async
 
 from db import IndexQueueModel
 from db.session import create_sessionmaker
 from services.index_queue import QueueEntry
 from services.postgres.index_queue import PgIndexQueue
 
-pytestmark = pytest.mark.skipif(
-    not URL,
-    reason="set API_TEST_DATABASE_URL to a scratch Postgres",
-)
+pytestmark = needs_database
 
 BATCH_SIZE: int = 50
 RECORD_COUNT: int = 120
@@ -48,7 +44,7 @@ async def get_parked_at(sessions: async_sessionmaker[AsyncSession]) -> datetime:
 def test_enqueued_ids_are_claimed_in_order():
     async def check() -> None:
         async with open_fresh_tables() as engine:
-            sessions = create_sessionmaker(engine)
+            sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
             queue = PgIndexQueue(sessions)
             await enqueue_records(sessions, queue, [ITEM_ID, GROUP_ID])
             await enqueue_records(sessions, queue, [ITEM_ID])
@@ -63,7 +59,7 @@ def test_enqueued_ids_are_claimed_in_order():
 def test_remove_deletes_only_the_given_rows():
     async def check() -> None:
         async with open_fresh_tables() as engine:
-            sessions = create_sessionmaker(engine)
+            sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
             queue = PgIndexQueue(sessions)
             await enqueue_records(sessions, queue, [ITEM_ID])
             claimed: list[QueueEntry] = await queue.claim_entries(10, datetime.now(UTC))
@@ -81,7 +77,7 @@ def test_remove_deletes_only_the_given_rows():
 def test_claim_takes_at_most_the_batch_size_of_records():
     async def check() -> None:
         async with open_fresh_tables() as engine:
-            sessions = create_sessionmaker(engine)
+            sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
             queue = PgIndexQueue(sessions)
             await enqueue_records(
                 sessions, queue, [f"KI-{number}" for number in range(RECORD_COUNT)]
@@ -97,7 +93,7 @@ def test_claim_takes_at_most_the_batch_size_of_records():
 def test_parked_rows_wait_until_their_retry_time():
     async def check() -> None:
         async with open_fresh_tables() as engine:
-            sessions = create_sessionmaker(engine)
+            sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
             queue = PgIndexQueue(sessions)
             await enqueue_records(sessions, queue, [ITEM_ID])
             claimed: list[QueueEntry] = await queue.claim_entries(10, datetime.now(UTC))
@@ -119,7 +115,7 @@ def test_parked_rows_wait_until_their_retry_time():
 def test_a_new_save_makes_a_parked_record_due():
     async def check() -> None:
         async with open_fresh_tables() as engine:
-            sessions = create_sessionmaker(engine)
+            sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
             queue = PgIndexQueue(sessions)
             await enqueue_records(sessions, queue, [ITEM_ID])
             claimed: list[QueueEntry] = await queue.claim_entries(10, datetime.now(UTC))
@@ -135,7 +131,7 @@ def test_a_new_save_makes_a_parked_record_due():
 def test_record_failure_counts_attempts_and_keeps_the_error():
     async def check() -> None:
         async with open_fresh_tables() as engine:
-            sessions = create_sessionmaker(engine)
+            sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
             queue = PgIndexQueue(sessions)
             await enqueue_records(sessions, queue, [ITEM_ID])
             claimed: list[QueueEntry] = await queue.claim_entries(10, datetime.now(UTC))
@@ -156,7 +152,7 @@ def test_record_failure_counts_attempts_and_keeps_the_error():
 def test_enqueue_all_adds_a_row_per_stored_record():
     async def check() -> None:
         async with open_fresh_tables() as engine:
-            sessions = create_sessionmaker(engine)
+            sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
             queue = PgIndexQueue(sessions)
             async with engine.begin() as conn:
                 for record_id in (ITEM_ID, GROUP_ID):
@@ -172,7 +168,7 @@ def test_enqueue_all_adds_a_row_per_stored_record():
 def test_enqueue_without_ids_does_nothing():
     async def check() -> None:
         async with open_fresh_tables() as engine:
-            sessions = create_sessionmaker(engine)
+            sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
             queue = PgIndexQueue(sessions)
             await enqueue_records(sessions, queue, [])
             assert not await queue.has_pending()

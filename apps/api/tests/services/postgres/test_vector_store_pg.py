@@ -3,7 +3,16 @@ from uuid import UUID
 
 import numpy as np
 import pytest
-from helpers import add_fact, add_hypernode, add_membership, add_record, to_id
+from helpers import (
+    add_fact,
+    add_hypernode,
+    add_membership,
+    add_record,
+    needs_database,
+    open_fresh_tables,
+    run_async,
+    to_id,
+)
 from sqlalchemy import (
     ColumnElement,
     Compiled,
@@ -16,7 +25,6 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.ext.asyncio import AsyncEngine
-from test_pg import URL, open_fresh_tables, run_async
 
 from config.settings import get_schema_settings
 from db import (
@@ -31,10 +39,7 @@ from db.session import create_sessionmaker
 from services import UnstorableValueError, VectorCountMismatchError, VectorKind
 from services.postgres.vector_store import PgVectorStore
 
-pytestmark = pytest.mark.skipif(
-    not URL,
-    reason="set API_TEST_DATABASE_URL to a scratch Postgres",
-)
+pytestmark = needs_database
 
 MODEL: str = "fastembed:intfloat/multilingual-e5-base"
 DIMS: int = get_schema_settings().embedding_dimensions

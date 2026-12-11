@@ -8,6 +8,7 @@ from sqlalchemy import (
     CTE,
     ColumnElement,
     Row,
+    Select,
     Table,
     distinct,
     exists,
@@ -70,7 +71,7 @@ class PgIndexQueue(IndexQueue):
         due: ColumnElement[bool] = self.table.c[IndexQueueColumn.PARKED_AT].is_(
             None
         ) | (self.table.c[IndexQueueColumn.PARKED_AT] < retry_parked_before)
-        oldest_ids = (
+        oldest_ids: Select[str] = (
             select(self.table.c[CommonColumn.RECORD_ID])
             .where(due)
             .group_by(self.table.c[CommonColumn.RECORD_ID])
@@ -160,6 +161,15 @@ class PgIndexQueue(IndexQueue):
                             self.table.c[IndexQueueColumn.PARKED_AT].is_(None)
                         )
                     )
+                )
+            )
+
+    async def get_oldest_pending_id(self) -> int | None:
+        """Returns the id of the oldest unparked row, ``None`` without one."""
+        async with get_transaction(self.sessions, None) as tx:
+            return await tx.scalar(
+                select(func.min(self.table.c[CommonColumn.ID])).where(
+                    self.table.c[IndexQueueColumn.PARKED_AT].is_(None)
                 )
             )
 

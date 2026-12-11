@@ -153,6 +153,9 @@ async def test_index_records_indexes_linked_records_and_parent_identity() -> Non
     ]
     assert records.linking_calls == [([GROUP_ID, DELETED_ID], read_tx)]
     assert len(graph.calls) == 1
+    replaced_ids: list[str]
+    facts: list[FactRow]
+    write_tx: Tx | None
     replaced_ids, facts, write_tx = graph.calls[0]
     assert replaced_ids == [GROUP_ID, ITEM_ID, DELETED_ID]
     assert write_tx is not None and write_tx is not read_tx
