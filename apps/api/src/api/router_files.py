@@ -2,7 +2,15 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from fastapi.responses import RedirectResponse
 
 from api.router_builder import ApiRouterBuilder
@@ -15,6 +23,7 @@ from api.router_records import (
     to_file_upload,
     to_node,
 )
+from config.settings import get_max_upload_size_bytes
 from model import (
     NO_FILE,
     FileStatus,
@@ -48,6 +57,7 @@ RESPONSE_DETAIL_409_PATCH_UPLOAD: str = (
 RESPONSE_DETAIL_422_NO_FILE: str = (
     "Request validation failed, or the record's class carries no file."
 )
+RESPONSE_DETAIL_413_UPLOAD_TOO_LARGE: str = "File exceeds the configured maximum upload size."
 RESPONSE_DETAIL_503: str = "File storage cannot be reached. Please try again."
 ERROR_FILE_MISMATCH: str = "Uploaded file does not match the announced size."
 RESPONSE_DETAIL_307_MODEL: str = (
@@ -121,20 +131,33 @@ async def get_record_ancestors(
 
 @v1_files_router.post(
     "/records/{recordId}/upload-form",
+    response_model=UploadForm,
     responses={
         200: {"model": UploadForm, "description": RESPONSE_DETAIL_200_UPLOAD_FORM},
         404: {"model": Problem, "description": RESPONSE_DETAIL_404},
         409: {"model": Problem, "description": RESPONSE_DETAIL_409_UPLOAD_FORM},
         422: {"model": Problem, "description": RESPONSE_DETAIL_422_NO_FILE},
+        413: {"model": Problem, "description": RESPONSE_DETAIL_413_UPLOAD_TOO_LARGE},
     },
 )
 async def post_upload_form(
-    record_id: RecordId, body: FileToUpload, catalog: Catalog, session: Session
-) -> UploadForm:
+    record_id: RecordId,
+    body: FileToUpload,
+    catalog: Catalog,
+    session: Session,
+    request: Request,
+    max_upload_size_bytes: Annotated[int, Depends(get_max_upload_size_bytes)],
+) -> UploadForm | Response:
     """Returns form to upload the file record's file with (object storage).
 
     Re-upload to replace running or failed upload. Call ``POST /records/{id}/complete`` after completed upload.
     """
+    if body.size > max_upload_size_bytes:
+        return ProblemResponse.from_status(
+            413,
+            RESPONSE_DETAIL_413_UPLOAD_TOO_LARGE,
+            instance=request.url.path,
+        )
     form: PresignedForm = await catalog.create_upload_form(
         session, record_id, body.size
     )
