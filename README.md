@@ -82,6 +82,11 @@ uv run --project apps/api pre-commit uninstall
 
 ## Build & Run
 
+Set `MAX_UPLOAD_SIZE_BYTES` in `.env` to the maximum individual CAD file size in bytes
+(defaults to `5368709120`, or 5 GiB). The browser and API reject larger files before
+upload; Nginx enforces the limit with an extra 1 MiB for multipart request overhead.
+Recreate the services after changing it:
+
 ```sh
 docker compose up --build
 ```

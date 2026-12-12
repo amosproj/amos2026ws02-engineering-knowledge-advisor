@@ -1,5 +1,6 @@
 x-api-environment: &api-environment
   API_PROFILE: ${API_PROFILE:-prod}
+  API_MAX_UPLOAD_SIZE_BYTES: ${MAX_UPLOAD_SIZE_BYTES:-5368709120}
   API_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
   API_CAD_QUEUE__MAX_CONCURRENT_JOBS: ${API_CAD_QUEUE__MAX_CONCURRENT_JOBS:-1}
   API_ONTOLOGY_PATH: ${API_ONTOLOGY_PATH}
@@ -87,6 +88,7 @@ services:
       WEB_API_PROXY_TARGET: http://api:8000
       WEB_STORAGE_PROXY_TARGET: http://minio:9000
       S3_BUCKET: ${S3_BUCKET}
+      MAX_UPLOAD_SIZE_BYTES: ${MAX_UPLOAD_SIZE_BYTES:-5368709120}
     volumes:
       - ./apps/web:/app
       - /app/node_modules

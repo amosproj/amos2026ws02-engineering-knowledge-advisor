@@ -32,5 +32,7 @@ ARG WEB_PROFILE
 RUN test "$WEB_PROFILE" = "prod"
 
 COPY --from=build /app/dist /usr/share/nginx/html
+COPY infra/nginx/10-upload-limit.envsh /docker-entrypoint.d/10-upload-limit.envsh
+RUN chmod +x /docker-entrypoint.d/10-upload-limit.envsh
 # Copied as a template so nginx replaces ${S3_BUCKET} with its env value at startup
 COPY infra/nginx/default.conf /etc/nginx/templates/default.conf.template

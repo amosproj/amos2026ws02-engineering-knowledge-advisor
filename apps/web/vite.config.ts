@@ -25,6 +25,15 @@ export default defineConfig(({ mode }) => {
                     if (server.httpServer && 'requestTimeout' in server.httpServer) {
                         server.httpServer.requestTimeout = 0
                     }
+                    server.middlewares.use('/config.js', (_request, response) => {
+                        const maxUploadSizeBytes = Number(
+                            env.MAX_UPLOAD_SIZE_BYTES || 5 * 1024 * 1024 * 1024,
+                        )
+                        response.setHeader('Content-Type', 'application/javascript')
+                        response.end(
+                            `window.__APP_CONFIG__ = ${JSON.stringify({ maxUploadSizeBytes })};`,
+                        )
+                    })
                 },
             },
         ],

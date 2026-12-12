@@ -1,9 +1,11 @@
 import { z } from 'zod'
 
+import { env } from '@utils/env'
+
 import type { MachineView } from '../query/machine-api'
 
 export const STEP_FILE_ACCEPT = ['.stp', '.step']
-export const STEP_FILE_MAX_SIZE = 5 * 1024 * 1024 * 1024 // 5 GB
+export const STEP_FILE_MAX_SIZE = env.MAX_UPLOAD_SIZE_BYTES
 
 const name = (label: string) =>
     z
