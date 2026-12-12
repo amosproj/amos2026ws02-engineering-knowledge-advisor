@@ -178,9 +178,7 @@ def test_max_upload_size_defaults_and_comes_from_env(
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "invalid"])
-def test_max_upload_size_must_be_positive(
-    monkeypatch: pytest.MonkeyPatch, value: str
-):
+def test_max_upload_size_must_be_positive(monkeypatch: pytest.MonkeyPatch, value: str):
     monkeypatch.setenv("API_MAX_UPLOAD_SIZE_BYTES", value)
     with pytest.raises(ValidationError):
         Settings()  # pyright: ignore[reportCallIssue]

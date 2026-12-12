@@ -57,7 +57,9 @@ RESPONSE_DETAIL_409_PATCH_UPLOAD: str = (
 RESPONSE_DETAIL_422_NO_FILE: str = (
     "Request validation failed, or the record's class carries no file."
 )
-RESPONSE_DETAIL_413_UPLOAD_TOO_LARGE: str = "File exceeds the configured maximum upload size."
+RESPONSE_DETAIL_413_UPLOAD_TOO_LARGE: str = (
+    "File exceeds the configured maximum upload size."
+)
 RESPONSE_DETAIL_503: str = "File storage cannot be reached. Please try again."
 ERROR_FILE_MISMATCH: str = "Uploaded file does not match the announced size."
 RESPONSE_DETAIL_307_MODEL: str = (
