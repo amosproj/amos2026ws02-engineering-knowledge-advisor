@@ -66,7 +66,7 @@ type ChatMessage = Annotated[
 class ChatRequest(BaseModel):
     provider: Annotated[str | None, Field(default=None, min_length=1, max_length=40)]
     model: Annotated[str | None, Field(default=None, min_length=1, max_length=200)]
-    messages: Annotated[list[ChatMessage], Field(min_length=1, max_length=100)]
+    messages: Annotated[list[ChatMessage], Field(min_length=1, max_length=200)]
     temperature: Annotated[float | None, Field(default=None, ge=0, le=2)]
     max_tokens: Annotated[int, Field(default=1024, ge=1, le=32_768)]
     top_p: Annotated[float | None, Field(default=None, ge=0, le=1)]

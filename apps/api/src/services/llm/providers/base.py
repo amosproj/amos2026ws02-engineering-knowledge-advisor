@@ -173,7 +173,14 @@ class HTTPProvider:
         ):
             raise UnsupportedModelError()
         if response.status_code in (400, 413) and any(
-            word in detail for word in ("context", "token limit", "too many tokens")
+            word in detail
+            for word in (
+                "context",
+                "token limit",
+                "too many tokens",
+                "prompt is too long",
+                "maximum number of tokens",
+            )
         ):
             raise ContextLengthError()
         if response.status_code == 413:

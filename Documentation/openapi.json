@@ -1656,11 +1656,34 @@
             "maxLength": 200,
             "minLength": 1,
             "title": "Model"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryMessage"
+            },
+            "type": "array",
+            "maxItems": 40,
+            "title": "History"
           }
         },
         "type": "object",
         "required": ["message", "provider", "model"],
         "title": "HarnessRequest"
+      },
+      "HistoryMessage": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": ["user", "assistant"],
+            "title": "Role"
+          },
+          "content": {
+            "$ref": "#/components/schemas/MessageContent"
+          }
+        },
+        "type": "object",
+        "required": ["role", "content"],
+        "title": "HistoryMessage"
       },
       "JsonObject": {
         "additionalProperties": {
@@ -1704,6 +1727,11 @@
           }
         ],
         "description": "Any JSON value."
+      },
+      "MessageContent": {
+        "type": "string",
+        "maxLength": 32000,
+        "minLength": 1
       },
       "NoAnswerReason": {
         "type": "string",

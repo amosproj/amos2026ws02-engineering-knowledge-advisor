@@ -9,6 +9,7 @@ from services import (
     HarnessEvent,
     HarnessReasoningEvent,
     HarnessRequest,
+    HistoryMessage,
     LLMService,
     ProviderInfo,
     TextEvent,
@@ -18,9 +19,10 @@ from services import (
     ToolDefinition,
     ToolMessage,
     ToolResultEvent,
+    UserMessage,
 )
 from services.harness.registry import Tool, ToolRegistry
-from services.harness.service import MAX_STEPS, AgentHarness
+from services.harness.service import CONVERSATION_SECTION, MAX_STEPS, AgentHarness
 from services.json_types import JsonObject
 
 
@@ -88,12 +90,19 @@ TOOLS: ToolRegistry = ToolRegistry(
 )
 
 
-async def run(llm: ScriptedLLM) -> list[HarnessEvent]:
+async def run(
+    llm: ScriptedLLM, history: list[HistoryMessage] | None = None
+) -> list[HarnessEvent]:
     harness = AgentHarness(llm, TOOLS)
     return [
         event
         async for event in harness.run(
-            HarnessRequest(message="about pump", provider="openai", model="test-model")
+            HarnessRequest(
+                message="about pump",
+                provider="openai",
+                model="test-model",
+                history=history or [],
+            )
         )
     ]
 
@@ -184,3 +193,46 @@ async def test_usage_is_unknown_when_a_step_does_not_report_it() -> None:
 
     assert isinstance(events[-1], DoneEvent)
     assert events[-1].usage is None
+
+
+@pytest.mark.anyio
+async def test_history_goes_between_the_system_prompt_and_the_new_message() -> None:
+    llm = ScriptedLLM([reply("Pump P-100 again.")])
+
+    await run(
+        llm,
+        [
+            HistoryMessage(role="user", content="Which pump?"),
+            HistoryMessage(role="assistant", content="Pump P-100."),
+            HistoryMessage(role="user", content="Thanks"),
+            HistoryMessage(role="user", content="And its valve?"),
+        ],
+    )
+
+    messages = llm.requests[0].messages
+    assert messages[0].role == "system"
+    assert CONVERSATION_SECTION in messages[0].content
+    assert messages[1:] == [
+        UserMessage(content="Which pump?"),
+        AssistantMessage(content="Pump P-100."),
+        UserMessage(content="Thanks"),
+        UserMessage(content="And its valve?"),
+        UserMessage(content="about pump"),
+    ]
+
+
+@pytest.mark.anyio
+async def test_too_large_conversation_history_is_not_sent() -> None:
+    llm = ScriptedLLM([])
+
+    events: list[HarnessEvent] = await run(
+        llm, [HistoryMessage(role="user", content="x" * 32_000)] * 4
+    )
+
+    assert events == [
+        ErrorEvent(
+            code="context_length_exceeded",
+            detail="The request exceeds the model's context limit.",
+        )
+    ]
+    assert llm.requests == []

@@ -17,6 +17,7 @@ from services import (
     HarnessReasoningEvent,
     HarnessRequest,
     HarnessService,
+    HistoryMessage,
     LLMError,
     LLMService,
     SystemMessage,
@@ -40,6 +41,12 @@ TASK_SECTION: str = (
 )
 TOOLS_HEADING: str = "# Tools"
 TOOL_SECTION: str = "## {name}\n{instructions}"
+CONVERSATION_SECTION: str = (
+    "# Conversation\nThe messages before the last user message are the earlier"
+    " conversation: the user's questions and your final answers, without the tool"
+    " calls and results. Answer the last user message. Look records up again"
+    " before relying on details from earlier answers."
+)
 FORMAT_SECTION: str = (
     "# Format\nAnswer concisely, in the language of the user's message. Use"
     " Markdown lists or tables only when they help."
@@ -69,6 +76,7 @@ class AgentHarness(HarnessService):
         provider, model = self._llm.resolve(request.provider, request.model)
         messages: list[ChatMessage] = [
             SystemMessage(content=self._system_prompt),
+            *[_history_message(message) for message in request.history],
             UserMessage(content=request.message),
         ]
         return self._loop(messages, provider, model)
@@ -153,7 +161,15 @@ def _system_prompt(tools: ToolRegistry) -> str:
                 ]
             )
         )
-    return "\n\n".join([*sections, FORMAT_SECTION, CONSTRAINTS_SECTION])
+    return "\n\n".join(
+        [*sections, CONVERSATION_SECTION, FORMAT_SECTION, CONSTRAINTS_SECTION]
+    )
+
+
+def _history_message(message: HistoryMessage) -> ChatMessage:
+    if message.role == "user":
+        return UserMessage(content=message.content)
+    return AssistantMessage(content=message.content)
 
 
 def _total_usage(usages: list[TokenUsage | None]) -> TokenUsage | None:

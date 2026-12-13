@@ -5,16 +5,26 @@ from typing import Annotated, Literal, Protocol
 from pydantic import BaseModel, Field
 
 from services.json_types import JsonObject
-from services.llm_service import TokenUsage
+from services.llm_service import MessageContent, TokenUsage
 
 INTERNAL_ERROR_CODE: str = "harness_failed"
 INTERNAL_ERROR_DETAIL: str = "The answer could not be completed."
+MAX_HISTORY_MESSAGES: int = 40
+
+
+class HistoryMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: MessageContent
 
 
 class HarnessRequest(BaseModel):
     message: Annotated[str, Field(min_length=1, max_length=32_000)]
     provider: Annotated[str, Field(min_length=1, max_length=40)]
     model: Annotated[str, Field(min_length=1, max_length=200)]
+    history: Annotated[
+        list[HistoryMessage],
+        Field(default_factory=list, max_length=MAX_HISTORY_MESSAGES),
+    ]
 
 
 class TextEvent(BaseModel):

@@ -31,6 +31,7 @@ from services.harness_service import HarnessEvent as HarnessEvent
 from services.harness_service import HarnessReasoningEvent as HarnessReasoningEvent
 from services.harness_service import HarnessRequest as HarnessRequest
 from services.harness_service import HarnessService as HarnessService
+from services.harness_service import HistoryMessage as HistoryMessage
 from services.harness_service import TextEvent as TextEvent
 from services.harness_service import ToolCallEvent as ToolCallEvent
 from services.harness_service import ToolResultEvent as ToolResultEvent
