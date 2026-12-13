@@ -84,7 +84,7 @@ def create_read_committed_sessionmaker(
 def create_read_only_sessionmaker(
     engine: AsyncEngine,
 ) -> async_sessionmaker[AsyncSession]:
-    """Read-only sessions on ``engine`` in READ COMMITTED, for GET requests.
+    """Read-only sessions on ``engine`` in READ COMMITTED, for GET requests and the reads of the worker's cleanup.
 
     They take no predicate locks, so a long read neither fails nor makes concurrent writes retry.
     """

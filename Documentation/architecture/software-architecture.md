@@ -250,16 +250,16 @@ folders.
   together, such as a parent loop or a parent limit, PostgreSQL aborts one and
   the API runs it again, up to 3 tries, then answers 409. A deadlock on the
   locks PostgreSQL takes for each write is detected by PostgreSQL and retried
-  the same way. GET requests read committed data in read-only transactions. No
-  code takes explicit row locks. The worker converts a CAD file outside any
-  transaction and imports it in a short one. A file the worker processes can't
-  be deleted (409). Workers take no explicit locks either: a CAD file claim
-  and the indexer lead are rows that name the worker's database connection and
-  lapse when it ends. So the file of a crashed worker is queued again and its
-  lead taken over. Concurrent claims are serializable and retried. Each write
-  of the indexer updates its lead row, so a takeover waits for that write. The
-  indexer reads committed data, as serializable reads over its many records
-  would make most writes retry.
+  the same way. GET requests and the worker's cleanup read committed data in
+  read-only transactions. No code takes explicit row locks. The worker
+  converts a CAD file outside any transaction and imports it in a short one. A
+  file the worker processes can't be deleted (409). Workers take no explicit
+  locks either: a CAD file claim and the indexer lead are rows that name the
+  worker's database connection and lapse when it ends. So the file of a
+  crashed worker is queued again and its lead taken over. Concurrent claims
+  are serializable and retried. Each write of the indexer updates its lead
+  row, so a takeover waits for that write. The indexer reads committed data,
+  as serializable reads over its many records would make most writes retry.
 - **MinIO for files.** CAD files and documents are large binaries and do not
   belong in the database. MinIO speaks the S3 API, so the same code works with
   any S3-compatible storage. All data lives in Docker volumes on disk.

@@ -21,12 +21,16 @@ ORPHAN_OBJECT_AGE: timedelta = timedelta(hours=24)
 
 async def expire_abandoned_uploads(
     sessions: async_sessionmaker[AsyncSession],
+    read_sessions: async_sessionmaker[AsyncSession],
     catalog: CatalogService,
     stopping: threading.Event,
     on_progress: Callable[[], None],
 ) -> None:
-    """Delete the uploads still uploading 24 h after their creation, with their folder. The file records stay."""
-    async with sessions() as session:
+    """Delete the uploads still uploading 24 h after their creation, with their folder. The file records stay.
+
+    Lists them with ``read_sessions`` and deletes each in a write of ``sessions``, which checks it again.
+    """
+    async with read_sessions() as session:
         cad_file_ids: Sequence[str] = await catalog.uploads.get_abandoned_ids(
             ABANDONED_UPLOAD_AGE, session
         )
@@ -68,7 +72,7 @@ async def _expire_upload(
 
 
 async def delete_orphan_objects(
-    sessions: async_sessionmaker[AsyncSession],
+    read_sessions: async_sessionmaker[AsyncSession],
     catalog: CatalogService,
     stopping: threading.Event,
     on_progress: Callable[[], None],
@@ -99,7 +103,7 @@ async def delete_orphan_objects(
             cad_file_ids[obj.key] = cad_file_id
 
         if cad_file_ids:
-            async with sessions() as session:
+            async with read_sessions() as session:
                 kept_ids: set[str] = await catalog.uploads.get_kept_ids(
                     sorted(set(cad_file_ids.values())), session
                 )

@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from step_documents import DocumentBuilder, box
 
+from db.session import create_read_only_sessionmaker
 from logger import logger
 from services import Record
 from services.cad.errors import PreviewError
@@ -464,7 +465,11 @@ def test_abandoned_uploads_are_dropped_and_their_records_kept(
             monkeypatch.setattr(cleanup, "ABANDONED_UPLOAD_AGE", timedelta(0))
 
             await expire_abandoned_uploads(
-                worker.sessions, worker.catalog, threading.Event(), lambda: None
+                worker.sessions,
+                create_read_only_sessionmaker(worker.engine),
+                worker.catalog,
+                threading.Event(),
+                lambda: None,
             )
 
             assert await worker.get_upload(abandoned_id) is None
@@ -500,7 +505,10 @@ def test_old_objects_without_a_kept_upload_are_deleted(
             monkeypatch.setattr(cleanup, "ORPHAN_OBJECT_AGE", timedelta(hours=1))
 
             await delete_orphan_objects(
-                worker.sessions, worker.catalog, threading.Event(), lambda: None
+                create_read_only_sessionmaker(worker.engine),
+                worker.catalog,
+                threading.Event(),
+                lambda: None,
             )
 
             assert sorted(storage.contents) == sorted(

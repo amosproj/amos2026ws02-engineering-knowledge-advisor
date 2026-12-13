@@ -22,6 +22,7 @@ from db.session import (
     create_knowledge_index,
     create_ograg_service,
     create_read_committed_sessionmaker,
+    create_read_only_sessionmaker,
     create_sessionmaker,
 )
 from logger import logger
@@ -95,7 +96,12 @@ async def run() -> None:
     try:
         async with asyncio.TaskGroup() as tasks:
             tasks.create_task(
-                _run_cleanup_loop(sessions, catalog, partial(heartbeat.beat, jobs))
+                _run_cleanup_loop(
+                    sessions,
+                    create_read_only_sessionmaker(engine),
+                    catalog,
+                    partial(heartbeat.beat, jobs),
+                )
             )
             tasks.create_task(run_indexer(engine, indexer, stopping))
             for job in range(jobs):
@@ -168,6 +174,7 @@ async def _run_jobs(
 
 async def _run_cleanup_loop(
     sessions: async_sessionmaker[AsyncSession],
+    read_sessions: async_sessionmaker[AsyncSession],
     catalog: CatalogService,
     beat: Callable[[], None],
 ) -> None:
@@ -175,7 +182,7 @@ async def _run_cleanup_loop(
     while not stopping.is_set():
         beat()
         if time.monotonic() >= next_cleanup:
-            await _run_cleanup(sessions, catalog, beat)
+            await _run_cleanup(sessions, read_sessions, catalog, beat)
             next_cleanup = time.monotonic() + CLEANUP_INTERVAL_SECONDS
         await pause_worker(
             stopping, min(PROCESSING_POLL_SECONDS, next_cleanup - time.monotonic())
@@ -184,12 +191,13 @@ async def _run_cleanup_loop(
 
 async def _run_cleanup(
     sessions: async_sessionmaker[AsyncSession],
+    read_sessions: async_sessionmaker[AsyncSession],
     catalog: CatalogService,
     beat: Callable[[], None],
 ) -> None:
     try:
-        await expire_abandoned_uploads(sessions, catalog, stopping, beat)
-        await delete_orphan_objects(sessions, catalog, stopping, beat)
+        await expire_abandoned_uploads(sessions, read_sessions, catalog, stopping, beat)
+        await delete_orphan_objects(read_sessions, catalog, stopping, beat)
     except TRANSIENT_ERRORS:
         logger.exception("Cleanup failed, retrying at the next interval")
 
