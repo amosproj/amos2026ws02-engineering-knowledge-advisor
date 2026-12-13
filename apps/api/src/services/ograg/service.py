@@ -5,7 +5,6 @@ from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from services import (
-    ConflictError,
     JsonObject,
     JsonValue,
     Link,
@@ -28,11 +27,8 @@ from services.ograg.ontology import (
 from services.records import ANY_VERSION, ERROR_STALE_VERSION
 
 log = logging.getLogger(__name__)
-# write in service's transaction is retried after a ConflictError
-WRITE_ATTEMPTS: int = 3
 LINK_NOT_FOUND: str = "does not exist"
 LINK_WRONG_CLASS: str = "is a {cls}"
-ERROR_UNREACHABLE: str = "unreachable"
 ERROR_NOT_RECORD_CLASS: str = "a record must be one of {classes}, not {cls!r}"
 ERROR_NO_PROPERTIES: str = "record has no {cls} properties"
 ERROR_IDENTITY_REQUIRED: str = "a {cls} needs a non-blank value in one of {prop_names}"
@@ -134,13 +130,13 @@ class OgRagService:
                 - or a link points to a missing record or one of the wrong class.
             ParentLimitError: a parent the record newly links to is full (``og:maxPerParent``).
             UnstorableValueError: store cannot store given value.
-            ConflictError: detected concurrent write. If ``tx`` wasn't ``None``, raises immediately without retry.
+            ConflictError: detected concurrent write.
             StaleVersionError: record has none of ``expected_versions``.
         """
         cls: str = self._get_record_class(node)
         submitted: JsonObject = self._get_submitted(record_id, cls, node)
         record, warnings = self._validate_record(record_id, cls, submitted)
-        await self._run_with_retries(
+        await self._run_in_transaction(
             lambda own: self._write_record(record, own, expected_versions), tx
         )
         return warnings
@@ -170,7 +166,9 @@ class OgRagService:
             record, record_warnings = self._validate_record(record_id, cls, submitted)
             records.append(record)
             warnings += record_warnings
-        await self._run_with_retries(lambda own: self._write_records(records, own), tx)
+        await self._run_in_transaction(
+            lambda own: self._write_many_records(records, own), tx
+        )
         return warnings
 
     async def check_version(
@@ -213,9 +211,9 @@ class OgRagService:
             Deleted ids (or empty) and ids marked for review.
 
         Raises:
-            ConflictError: detected concurrent write. If ``tx`` wasn't ``None``, raises immediately without retry.
+            ConflictError: detected concurrent write.
         """
-        return await self._run_with_retries(
+        return await self._run_in_transaction(
             lambda own: self._delete_with_links(record_id, delete_orphans, own), tx
         )
 
@@ -243,18 +241,12 @@ class OgRagService:
         async with self.store.open_transaction(tx) as own:
             await self.queue.enqueue_all_records(own)
 
-    async def _run_with_retries[T](
+    async def _run_in_transaction[T](
         self, write: Callable[[Tx], Awaitable[T]], tx: Tx | None
     ) -> T:
-        """Runs a ``write`` in ``tx``. Or in store's transaction, retried after a ``ConflictError``."""
-        for attempt in range(WRITE_ATTEMPTS):
-            try:
-                async with self.store.open_transaction(tx) as own:
-                    return await write(own)
-            except ConflictError:
-                if tx is not None or attempt == WRITE_ATTEMPTS - 1:
-                    raise
-        raise AssertionError(ERROR_UNREACHABLE)
+        """Raises: ConflictError: detected concurrent write."""
+        async with self.store.open_transaction(tx) as own:
+            return await write(own)
 
     def _get_record_class(self, node: Mapping[str, JsonValue]) -> str:
         """Returns ``node``'s record class (defaults to anchor class).
@@ -316,11 +308,6 @@ class OgRagService:
     async def _write_record(
         self, record: Record, tx: Tx, expected_versions: Collection[str] | None
     ) -> None:
-        """Checks, saves and enqueues the ``record``. All in ``tx``.
-
-        ``tx`` is serializable: when a concurrent write would make a check wrong, one of the two fails with a
-        serialization failure and is retried.
-        """
         await self.check_version(record.id, expected_versions, tx)
         await self._check_class_is_kept(record, tx)
         for link in record.links:
@@ -330,7 +317,7 @@ class OgRagService:
         await self.store.save_records([record], tx)
         await self.queue.enqueue_records([record.id], tx)
 
-    async def _write_records(self, records: list[Record], tx: Tx) -> None:
+    async def _write_many_records(self, records: list[Record], tx: Tx) -> None:
         """Checks and saves ``records`` like ``_write_record``, reading the store once per check."""
         batch: dict[str, Record] = {record.id: record for record in records}
         stored: dict[str, Record] = {

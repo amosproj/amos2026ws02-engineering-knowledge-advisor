@@ -75,8 +75,8 @@ def create_read_committed_sessionmaker(
 ) -> async_sessionmaker[AsyncSession]:
     """Sessions on ``engine`` in READ COMMITTED, for the indexer.
 
-    A round reads many records, so serializable reads would make most concurrent writes retry. The round needs no
-    such check: a record written meanwhile is queued again, and a record deleted meanwhile fails a foreign key.
+    A round reads many records, so serializable reads would make most concurrent writes retry.
+    The round needs no such check: a record written meanwhile is queued again, and a record deleted meanwhile fails a foreign key.
     """
     return create_sessionmaker(engine.execution_options(isolation_level=READ_COMMITTED))
 

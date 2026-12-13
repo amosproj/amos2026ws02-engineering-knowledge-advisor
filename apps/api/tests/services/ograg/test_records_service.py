@@ -10,7 +10,6 @@ from fakes import (
     make_service,
 )
 from helpers import assert_mentions
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from services import ConflictError, JsonValue, Record, Tx, UnstorableValueError
 from services.ograg.ontology import Ontology
@@ -423,16 +422,10 @@ class FlakyStore(MemoryRecordStore):
         await super().save_records(records, tx)
 
 
-async def test_a_conflict_is_retried_in_the_services_own_transaction():
-    service = OgRagService(load_ontology(), FlakyStore(failures=2), MemoryIndexQueue())
-    await service.upsert_record(MACHINE_ID, MACHINE)
-    assert MACHINE_ID in await get_all_record_ids(service)
-
-
-async def test_a_conflict_in_the_callers_transaction_is_raised_at_once():
+async def test_a_conflict_is_raised_to_the_caller():
     service = OgRagService(load_ontology(), FlakyStore(failures=1), MemoryIndexQueue())
     with pytest.raises(ConflictError):
-        await service.upsert_record(MACHINE_ID, MACHINE, tx=AsyncSession())
+        await service.upsert_record(MACHINE_ID, MACHINE)
 
 
 def create_queued_service() -> tuple[OgRagService, MemoryIndexQueue]:
