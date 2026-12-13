@@ -5,17 +5,15 @@ import pytest
 from pydantic import SecretStr, ValidationError
 
 from config.settings import LLMProviderSettings, Settings
-from services.llm.errors import (
+from services import (
+    ChatRequest,
+    ChatResponse,
     InvalidLLMRequestError,
     InvalidProviderError,
     ProviderDisabledError,
-    UnsupportedModelError,
-)
-from services.llm.models import (
-    ChatRequest,
-    ChatResponse,
     ProviderInfo,
     SystemMessage,
+    UnsupportedModelError,
     UserMessage,
 )
 from services.llm.service import ConfiguredLLMService

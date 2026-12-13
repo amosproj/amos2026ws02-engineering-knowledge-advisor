@@ -1,9 +1,8 @@
 import pytest
 
-from services.harness.models import ToolResultEvent
-from services.harness.tools import Tool, ToolError, ToolRegistry
+from services import ToolCall, ToolDefinition, ToolResultEvent
+from services.harness.registry import Tool, ToolError, ToolRegistry
 from services.json_types import JsonObject
-from services.llm.models import ToolCall, ToolDefinition
 
 
 async def echo(arguments: JsonObject) -> str:
@@ -16,6 +15,12 @@ async def fail(arguments: JsonObject) -> str:
 
 async def crash(arguments: JsonObject) -> str:
     raise RuntimeError("bug")
+
+
+async def huge(arguments: JsonObject) -> str:
+    if arguments.get("fail"):
+        raise ToolError("x" * 40_000)
+    return "x" * 40_000
 
 
 SCHEMA: JsonObject = {"type": "object"}
@@ -36,6 +41,10 @@ REGISTRY: ToolRegistry = ToolRegistry(
         Tool(
             ToolDefinition(name="crash", description="Crashes.", input_schema=SCHEMA),
             crash,
+        ),
+        Tool(
+            ToolDefinition(name="huge", description="Too long.", input_schema=SCHEMA),
+            huge,
         ),
     ]
 )
@@ -81,4 +90,17 @@ def test_registry_lists_tool_definitions() -> None:
         "echo",
         "fail",
         "crash",
+        "huge",
     ]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("fail", [False, True])
+async def test_registry_truncates_long_results_and_errors(fail: bool) -> None:
+    result: ToolResultEvent = await REGISTRY.run(
+        ToolCall(id="call-1", name="huge", arguments={"fail": fail})
+    )
+
+    assert result.is_error == fail
+    assert len(result.content) == 32_000
+    assert result.content.endswith("[truncated]")

@@ -7,24 +7,22 @@ import httpx2
 from pydantic import ConfigDict, TypeAdapter, ValidationError
 
 from config.settings import LLMProviderSettings
-from services.json_types import JsonObject
-from services.llm.errors import (
+from services import (
+    ChatMessage,
+    ChatRequest,
+    ChatResponse,
     ContextLengthError,
     InvalidLLMRequestError,
     ProviderAuthenticationError,
     ProviderRateLimitError,
     ProviderTimeoutError,
     ProviderUnavailableError,
-    UnsupportedModelError,
-)
-from services.llm.models import (
-    ChatMessage,
-    ChatRequest,
-    ChatResponse,
     TokenUsage,
     ToolCall,
     ToolDefinition,
+    UnsupportedModelError,
 )
+from services.json_types import JsonObject
 
 ProviderName = str
 INVALID_RESPONSE: str = "The LLM provider returned an invalid response."

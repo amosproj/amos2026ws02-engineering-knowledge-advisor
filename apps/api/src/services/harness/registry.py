@@ -1,12 +1,13 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-from services.harness.models import ToolResultEvent
+from services import MAX_MESSAGE_CHARACTERS, ToolCall, ToolDefinition, ToolResultEvent
 from services.json_types import JsonObject
-from services.llm.models import ToolCall, ToolDefinition
 
 UNKNOWN_TOOL: str = "Unknown tool: {name}"
 TOOL_FAILED: str = "Tool {name} failed: {error}"
+EMPTY_RESULT: str = "No result."
+TRUNCATED: str = "\n[truncated]"
 
 
 class ToolError(Exception):
@@ -33,7 +34,7 @@ class ToolRegistry:
         if tool is None:
             return ToolResultEvent(
                 call_id=call.id,
-                content=UNKNOWN_TOOL.format(name=call.name),
+                content=_fit(UNKNOWN_TOOL.format(name=call.name)),
                 is_error=True,
             )
         try:
@@ -41,7 +42,15 @@ class ToolRegistry:
         except ToolError as exc:
             return ToolResultEvent(
                 call_id=call.id,
-                content=TOOL_FAILED.format(name=call.name, error=exc),
+                content=_fit(TOOL_FAILED.format(name=call.name, error=exc)),
                 is_error=True,
             )
-        return ToolResultEvent(call_id=call.id, content=content)
+        return ToolResultEvent(call_id=call.id, content=_fit(content))
+
+
+def _fit(content: str) -> str:
+    if not content:
+        return EMPTY_RESULT
+    if len(content) <= MAX_MESSAGE_CHARACTERS:
+        return content
+    return content[: MAX_MESSAGE_CHARACTERS - len(TRUNCATED)] + TRUNCATED

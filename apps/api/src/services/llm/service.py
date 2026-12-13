@@ -1,18 +1,16 @@
 import httpx2
 
 from config.settings import LLMProviderSettings, Settings
-from services import LLMService as LLMServiceProtocol
-from services.llm.errors import (
+from services import (
+    ChatRequest,
+    ChatResponse,
     InvalidLLMRequestError,
     InvalidProviderError,
     ProviderDisabledError,
+    ProviderInfo,
     UnsupportedModelError,
 )
-from services.llm.models import (
-    ChatRequest,
-    ChatResponse,
-    ProviderInfo,
-)
+from services import LLMService as LLMServiceProtocol
 from services.llm.providers import (
     AnthropicProvider,
     AzureOpenAIProvider,

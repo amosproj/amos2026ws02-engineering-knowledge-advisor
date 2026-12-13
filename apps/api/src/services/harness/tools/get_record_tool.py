@@ -1,0 +1,45 @@
+from collections.abc import Awaitable, Callable
+
+from pydantic_core import to_json
+
+from services import ToolDefinition
+from services.harness.registry import Tool, ToolError
+from services.json_types import JsonObject
+from services.ograg.ontology.names import JSONLD_ID
+from services.records import Record
+
+INVALID_RECORD_ID: str = "record_id must be a non-empty string"
+RECORD_NOT_FOUND: str = "Record {record_id} not found"
+
+GET_RECORD: ToolDefinition = ToolDefinition(
+    name="get_record",
+    description=(
+        "Returns a stored record as JSON-LD by its exact id: a machine, an assembly"
+        " group, a part or a knowledge item, with the ids of the records it links"
+        " to. Use ids the user mentions or ids linked from another record."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "record_id": {
+                "type": "string",
+                "description": "Exact record id, for example AG-IT-003.",
+            }
+        },
+        "required": ["record_id"],
+        "additionalProperties": False,
+    },
+)
+
+
+def get_record_tool(get_record: Callable[[str], Awaitable[Record | None]]) -> Tool:
+    async def run_get_record(arguments: JsonObject) -> str:
+        record_id = arguments.get("record_id")
+        if not isinstance(record_id, str) or not record_id:
+            raise ToolError(INVALID_RECORD_ID)
+        record: Record | None = await get_record(record_id)
+        if record is None:
+            raise ToolError(RECORD_NOT_FOUND.format(record_id=record_id))
+        return to_json({**record.graph, JSONLD_ID: record.id}).decode()
+
+    return Tool(GET_RECORD, run_get_record)

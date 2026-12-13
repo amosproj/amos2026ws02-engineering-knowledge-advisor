@@ -3,14 +3,24 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 from fastapi.responses import StreamingResponse
+from pydantic_core import PydanticSerializationError
 
 from api.router_builder import ApiRouterBuilder
+from logger import logger
 from model.problem import Problem
-from services import HarnessService, LLMService
-from services.harness import HarnessEvent, HarnessRequest
-from services.llm import ProviderInfo
+from services import (
+    INTERNAL_ERROR_CODE,
+    INTERNAL_ERROR_DETAIL,
+    ErrorEvent,
+    HarnessEvent,
+    HarnessRequest,
+    HarnessService,
+    LLMService,
+    ProviderInfo,
+)
 
 RESPONSE_DETAIL_422: str = "Request validation failed."
+LOG_EVENT_NOT_SERIALIZABLE: str = "A harness event could not be serialized"
 PROBLEM_CONTENT: dict[str, object] = {
     "application/json": {"schema": {"$ref": "#/components/schemas/Problem"}}
 }
@@ -40,8 +50,8 @@ Harness = Annotated[HarnessService, Depends(get_harness_service)]
     responses={
         200: {
             "description": (
-                "Server-sent events. Each event is named after its type: text,"
-                " tool_call, tool_result, done or error."
+                "Server-sent events. Each event is named after its type:"
+                " harness_reasoning, tool_call, tool_result, text, done or error."
             ),
         },
         400: {"description": "Invalid provider or model.", "content": PROBLEM_CONTENT},
@@ -55,7 +65,16 @@ async def answers(body: HarnessRequest, harness: Harness) -> ServerSentEventResp
 
     async def events() -> AsyncGenerator[str]:
         async for event in stream:
-            yield f"event: {event.type}\ndata: {event.model_dump_json()}\n\n"
+            try:
+                line: str = _encode(event)
+            except PydanticSerializationError:
+                logger.exception(LOG_EVENT_NOT_SERIALIZABLE)
+                await stream.aclose()
+                yield _encode(
+                    ErrorEvent(code=INTERNAL_ERROR_CODE, detail=INTERNAL_ERROR_DETAIL)
+                )
+                return
+            yield line
 
     return ServerSentEventResponse(
         events(),
@@ -64,6 +83,10 @@ async def answers(body: HarnessRequest, harness: Harness) -> ServerSentEventResp
             "X-Accel-Buffering": "no",
         },
     )
+
+
+def _encode(event: HarnessEvent) -> str:
+    return f"event: {event.type}\ndata: {event.model_dump_json()}\n\n"
 
 
 @llm_router.get(

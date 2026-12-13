@@ -5,20 +5,18 @@ from httpx2 import Response
 
 from api.router_llm import llm_router
 from handler import exception_handler, service_exception_handler
-from services import LLMService
-from services.harness.service import AgentHarness
-from services.harness.tools import ToolRegistry
-from services.llm.errors import (
-    InvalidProviderError,
-    ProviderRateLimitError,
-    UnsupportedModelError,
-)
-from services.llm.models import (
+from services import (
     ChatRequest,
     ChatResponse,
+    InvalidProviderError,
+    LLMService,
     ProviderInfo,
+    ProviderRateLimitError,
     TokenUsage,
+    UnsupportedModelError,
 )
+from services.harness.registry import ToolRegistry
+from services.harness.service import AgentHarness
 
 
 class FakeLLMService(LLMService):
@@ -28,7 +26,7 @@ class FakeLLMService(LLMService):
     def resolve(self, provider: str | None, model: str | None) -> tuple[str, str]:
         if provider != "openai":
             raise InvalidProviderError()
-        if model not in ("test-model", "rate-limited", "crashing"):
+        if model not in ("test-model", "rate-limited", "crashing", "surrogate"):
             raise UnsupportedModelError()
         return provider, model
 
@@ -40,7 +38,7 @@ class FakeLLMService(LLMService):
         return ChatResponse(
             provider="openai",
             model=request.model or "",
-            content="Hello",
+            content="bad \ud800" if request.model == "surrogate" else "Hello",
             finish_reason="stop",
             usage=TokenUsage(prompt_tokens=21, completion_tokens=9, total_tokens=30),
             request_id="request-1",
@@ -118,7 +116,11 @@ def test_answers_rejects_provider_and_model_before_streaming(
 
 @pytest.mark.parametrize(
     ("model", "error_code"),
-    [("rate-limited", "provider_rate_limited"), ("crashing", "harness_failed")],
+    [
+        ("rate-limited", "provider_rate_limited"),
+        ("crashing", "harness_failed"),
+        ("surrogate", "harness_failed"),
+    ],
 )
 def test_answers_sends_failures_as_one_error_event(model: str, error_code: str) -> None:
     with build_client() as client:

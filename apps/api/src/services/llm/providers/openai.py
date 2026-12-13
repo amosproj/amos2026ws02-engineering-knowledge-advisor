@@ -1,12 +1,12 @@
 import json
 from uuid import uuid4
 
-from services.llm.errors import ProviderUnavailableError
-from services.llm.models import (
+from services import (
     AssistantMessage,
     ChatMessage,
     ChatRequest,
     ChatResponse,
+    ProviderUnavailableError,
     ToolCall,
     ToolMessage,
 )

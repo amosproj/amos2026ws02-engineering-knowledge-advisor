@@ -1224,7 +1224,7 @@
         },
         "responses": {
           "200": {
-            "description": "Server-sent events. Each event is named after its type: text, tool_call, tool_result, done or error.",
+            "description": "Server-sent events. Each event is named after its type: harness_reasoning, tool_call, tool_result, text, done or error.",
             "content": {
               "text/event-stream": {
                 "schema": {

@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from services.llm.models import (
+from services import (
     AssistantMessage,
     ChatRequest,
     ToolCall,

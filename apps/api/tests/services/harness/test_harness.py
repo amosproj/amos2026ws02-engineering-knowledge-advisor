@@ -1,0 +1,182 @@
+import pytest
+
+from services import (
+    AssistantMessage,
+    ChatRequest,
+    ChatResponse,
+    DoneEvent,
+    ErrorEvent,
+    HarnessEvent,
+    HarnessReasoningEvent,
+    HarnessRequest,
+    LLMService,
+    ProviderInfo,
+    TextEvent,
+    TokenUsage,
+    ToolCall,
+    ToolCallEvent,
+    ToolDefinition,
+    ToolMessage,
+    ToolResultEvent,
+)
+from services.harness.registry import Tool, ToolRegistry
+from services.harness.service import MAX_STEPS, AgentHarness
+from services.json_types import JsonObject
+
+
+class ScriptedLLM(LLMService):
+    def __init__(self, responses: list[ChatResponse | Exception]) -> None:
+        self.responses = responses
+        self.requests: list[ChatRequest] = []
+
+    async def close(self) -> None:
+        pass
+
+    def resolve(self, provider: str | None, model: str | None) -> tuple[str, str]:
+        return provider or "openai", model or "test-model"
+
+    async def complete(self, request: ChatRequest) -> ChatResponse:
+        self.requests.append(request)
+        response: ChatResponse | Exception = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    async def list_providers(self) -> list[ProviderInfo]:
+        return []
+
+
+USAGE: TokenUsage = TokenUsage(prompt_tokens=10, completion_tokens=2, total_tokens=12)
+
+
+def reply(
+    content: str = "",
+    calls: list[ToolCall] | None = None,
+    finish_reason: str | None = None,
+    usage: TokenUsage | None = USAGE,
+) -> ChatResponse:
+    return ChatResponse(
+        provider="openai",
+        model="test-model",
+        content=content,
+        tool_calls=calls or [],
+        finish_reason=finish_reason or ("tool_calls" if calls else "stop"),
+        usage=usage,
+        request_id="request",
+    )
+
+
+def call(call_id: str, name: str = "lookup", query: str = "pump") -> ToolCall:
+    return ToolCall(id=call_id, name=name, arguments={"query": query})
+
+
+async def lookup(arguments: JsonObject) -> str:
+    if arguments["query"] == "huge":
+        return "x" * 40_000
+    return f"found {arguments['query']}"
+
+
+SCHEMA: JsonObject = {"type": "object"}
+TOOLS: ToolRegistry = ToolRegistry(
+    [
+        Tool(
+            ToolDefinition(name="lookup", description="Finds.", input_schema=SCHEMA),
+            lookup,
+        ),
+    ]
+)
+
+
+async def run(llm: ScriptedLLM) -> list[HarnessEvent]:
+    harness = AgentHarness(llm, TOOLS)
+    return [
+        event
+        async for event in harness.run(
+            HarnessRequest(message="about pump", provider="openai", model="test-model")
+        )
+    ]
+
+
+@pytest.mark.anyio
+async def test_tool_calls_run_in_order_and_feed_the_next_step() -> None:
+    llm = ScriptedLLM(
+        [
+            reply("Looking.", [call("call-1"), call("call-2", query="valve")]),
+            reply("Pump and valve found."),
+        ]
+    )
+
+    events: list[HarnessEvent] = await run(llm)
+
+    assert events == [
+        HarnessReasoningEvent(content="Looking."),
+        ToolCallEvent(call_id="call-1", name="lookup", arguments={"query": "pump"}),
+        ToolResultEvent(call_id="call-1", content="found pump"),
+        ToolCallEvent(call_id="call-2", name="lookup", arguments={"query": "valve"}),
+        ToolResultEvent(call_id="call-2", content="found valve"),
+        TextEvent(content="Pump and valve found."),
+        DoneEvent(
+            provider="openai",
+            model="test-model",
+            finish_reason="stop",
+            usage=TokenUsage(prompt_tokens=20, completion_tokens=4, total_tokens=24),
+        ),
+    ]
+    assert [tool.name for tool in llm.requests[0].tools] == ["lookup"]
+    assert llm.requests[1].messages[2:] == [
+        AssistantMessage(
+            content="Looking.",
+            tool_calls=[call("call-1"), call("call-2", query="valve")],
+        ),
+        ToolMessage(call_id="call-1", name="lookup", content="found pump"),
+        ToolMessage(call_id="call-2", name="lookup", content="found valve"),
+    ]
+
+
+@pytest.mark.anyio
+async def test_truncated_tool_calls_are_not_run() -> None:
+    llm = ScriptedLLM([reply("Partial", [call("call-1")], finish_reason="length")])
+
+    events: list[HarnessEvent] = await run(llm)
+
+    assert [event.type for event in events] == ["text", "done"]
+    assert isinstance(events[-1], DoneEvent)
+    assert events[-1].finish_reason == "length"
+
+
+@pytest.mark.anyio
+async def test_too_many_steps_end_with_an_error() -> None:
+    llm = ScriptedLLM(
+        [reply(calls=[call(f"call-{step}")]) for step in range(MAX_STEPS)]
+    )
+
+    events: list[HarnessEvent] = await run(llm)
+
+    assert len(llm.requests) == MAX_STEPS
+    assert events[-1] == ErrorEvent(
+        code="max_steps_exceeded", detail="The answer needed too many tool calls."
+    )
+
+
+@pytest.mark.anyio
+async def test_oversized_history_ends_with_context_length_error() -> None:
+    llm = ScriptedLLM(
+        [reply(calls=[call(f"call-{index}", query="huge") for index in range(5)])]
+    )
+
+    events: list[HarnessEvent] = await run(llm)
+
+    assert events[-1] == ErrorEvent(
+        code="context_length_exceeded",
+        detail="The request exceeds the model's context limit.",
+    )
+
+
+@pytest.mark.anyio
+async def test_usage_is_unknown_when_a_step_does_not_report_it() -> None:
+    llm = ScriptedLLM([reply(calls=[call("call-1")]), reply("Done.", usage=None)])
+
+    events: list[HarnessEvent] = await run(llm)
+
+    assert isinstance(events[-1], DoneEvent)
+    assert events[-1].usage is None

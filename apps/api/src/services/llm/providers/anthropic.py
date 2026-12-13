@@ -1,6 +1,6 @@
 from uuid import uuid4
 
-from services.llm.models import (
+from services import (
     AssistantMessage,
     ChatMessage,
     ChatRequest,
