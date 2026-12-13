@@ -8,6 +8,9 @@ from services.json_types import JsonObject
 from services.ograg.ontology.names import JSONLD_ID
 from services.records import Record
 
+GET_RECORD_INSTRUCTIONS: str = (
+    "Follow the ids of linked records when they matter to the question."
+)
 INVALID_RECORD_ID: str = "record_id must be a non-empty string"
 RECORD_NOT_FOUND: str = "Record {record_id} not found"
 
@@ -42,4 +45,4 @@ def get_record_tool(get_record: Callable[[str], Awaitable[Record | None]]) -> To
             raise ToolError(RECORD_NOT_FOUND.format(record_id=record_id))
         return to_json({**record.graph, JSONLD_ID: record.id}).decode()
 
-    return Tool(GET_RECORD, run_get_record)
+    return Tool(GET_RECORD, run_get_record, GET_RECORD_INSTRUCTIONS)

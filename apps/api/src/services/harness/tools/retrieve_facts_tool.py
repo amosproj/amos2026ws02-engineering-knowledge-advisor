@@ -6,6 +6,11 @@ from services import Retrieval, ToolDefinition
 from services.harness.registry import Tool, ToolError
 from services.json_types import JsonObject
 
+RETRIEVE_FACTS_INSTRUCTIONS: str = (
+    "Cite every fact you use with <fact-cite>id</fact-cite> right after the"
+    " sentence that uses it, one tag per fact. Only cite ids returned by"
+    " retrieve_facts."
+)
 INVALID_QUERY: str = "query must be a non-empty string"
 
 RETRIEVE_FACTS: ToolDefinition = ToolDefinition(
@@ -15,8 +20,8 @@ RETRIEVE_FACTS: ToolDefinition = ToolDefinition(
         " knowledge items by meaning and by spelling. Returns facts, each with its"
         " id, the id of the record it comes from and of the record it is about,"
         " and whether the index is complete. An empty list means nothing stored"
-        " is close to the query. Cite facts as [id]. Use it for any question about"
-        " stored knowledge, then get_record for the details of a record."
+        " is close to the query. Use it for any question about stored knowledge,"
+        " then get_record for the details of a record."
     ),
     input_schema={
         "type": "object",
@@ -33,6 +38,7 @@ RETRIEVE_FACTS: ToolDefinition = ToolDefinition(
 
 
 # TODO: register in create_harness_service once PgKnowledgeIndex.retrieve_facts is implemented and the API creates a KnowledgeIndex, then set index_complete from KnowledgeIndex.is_index_complete
+# TODO: the harness could emit a citations event with the facts cited by <fact-cite> tags, keeping only ids a tool returned, I'm not sure about this r.n.
 def retrieve_facts_tool(retrieve: Callable[[str], Awaitable[Retrieval]]) -> Tool:
     async def run_retrieve_facts(arguments: JsonObject) -> str:
         query = arguments.get("query")
@@ -54,4 +60,4 @@ def retrieve_facts_tool(retrieve: Callable[[str], Awaitable[Retrieval]]) -> Tool
             }
         ).decode()
 
-    return Tool(RETRIEVE_FACTS, run_retrieve_facts)
+    return Tool(RETRIEVE_FACTS, run_retrieve_facts, RETRIEVE_FACTS_INSTRUCTIONS)

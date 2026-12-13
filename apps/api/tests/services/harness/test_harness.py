@@ -82,6 +82,7 @@ TOOLS: ToolRegistry = ToolRegistry(
         Tool(
             ToolDefinition(name="lookup", description="Finds.", input_schema=SCHEMA),
             lookup,
+            "Cite what you found.",
         ),
     ]
 )
@@ -123,6 +124,9 @@ async def test_tool_calls_run_in_order_and_feed_the_next_step() -> None:
         ),
     ]
     assert [tool.name for tool in llm.requests[0].tools] == ["lookup"]
+    assert "# Tools\n## lookup\nCite what you found." in (
+        llm.requests[0].messages[0].content
+    )
     assert llm.requests[1].messages[2:] == [
         AssistantMessage(
             content="Looking.",

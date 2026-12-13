@@ -18,6 +18,7 @@ class ToolError(Exception):
 class Tool:
     definition: ToolDefinition
     run: Callable[[JsonObject], Awaitable[str]]
+    instructions: str | None = None
 
 
 class ToolRegistry:
@@ -28,6 +29,13 @@ class ToolRegistry:
 
     def definitions(self) -> list[ToolDefinition]:
         return [tool.definition for tool in self._tools.values()]
+
+    def instructions(self) -> dict[str, str]:
+        return {
+            name: tool.instructions
+            for name, tool in self._tools.items()
+            if tool.instructions
+        }
 
     async def run(self, call: ToolCall) -> ToolResultEvent:
         tool: Tool | None = self._tools.get(call.name)
