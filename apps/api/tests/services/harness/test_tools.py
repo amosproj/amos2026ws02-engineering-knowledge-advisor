@@ -1,8 +1,9 @@
 import pytest
 
-from services.harness.models import ToolCall, ToolResultEvent
+from services.harness.models import ToolResultEvent
 from services.harness.tools import Tool, ToolError, ToolRegistry
 from services.json_types import JsonObject
+from services.llm.models import ToolCall, ToolDefinition
 
 
 async def echo(arguments: JsonObject) -> str:
@@ -17,11 +18,25 @@ async def crash(arguments: JsonObject) -> str:
     raise RuntimeError("bug")
 
 
+SCHEMA: JsonObject = {"type": "object"}
 REGISTRY: ToolRegistry = ToolRegistry(
     [
-        Tool("echo", "Repeats the text.", {"type": "object"}, echo),
-        Tool("fail", "Always fails.", {"type": "object"}, fail),
-        Tool("crash", "Crashes.", {"type": "object"}, crash),
+        Tool(
+            ToolDefinition(
+                name="echo", description="Repeats the text.", input_schema=SCHEMA
+            ),
+            echo,
+        ),
+        Tool(
+            ToolDefinition(
+                name="fail", description="Always fails.", input_schema=SCHEMA
+            ),
+            fail,
+        ),
+        Tool(
+            ToolDefinition(name="crash", description="Crashes.", input_schema=SCHEMA),
+            crash,
+        ),
     ]
 )
 
@@ -59,3 +74,11 @@ async def test_registry_returns_tool_failure_as_error_result() -> None:
 async def test_registry_lets_unexpected_failures_propagate() -> None:
     with pytest.raises(RuntimeError):
         await REGISTRY.run(ToolCall(id="call-1", name="crash", arguments={}))
+
+
+def test_registry_lists_tool_definitions() -> None:
+    assert [definition.name for definition in REGISTRY.definitions()] == [
+        "echo",
+        "fail",
+        "crash",
+    ]

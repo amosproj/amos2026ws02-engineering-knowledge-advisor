@@ -12,12 +12,6 @@ class HarnessRequest(BaseModel):
     model: Annotated[str, Field(min_length=1, max_length=200)]
 
 
-class ToolCall(BaseModel):
-    id: str
-    name: str
-    arguments: JsonObject
-
-
 class TextEvent(BaseModel):
     type: Literal["text"] = "text"
     content: str
@@ -25,7 +19,9 @@ class TextEvent(BaseModel):
 
 class ToolCallEvent(BaseModel):
     type: Literal["tool_call"] = "tool_call"
-    call: ToolCall
+    call_id: str
+    name: str
+    arguments: JsonObject
 
 
 class ToolResultEvent(BaseModel):

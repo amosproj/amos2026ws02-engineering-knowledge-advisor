@@ -1,8 +1,9 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-from services.harness.models import ToolCall, ToolResultEvent
+from services.harness.models import ToolResultEvent
 from services.json_types import JsonObject
+from services.llm.models import ToolCall, ToolDefinition
 
 UNKNOWN_TOOL: str = "Unknown tool: {name}"
 TOOL_FAILED: str = "Tool {name} failed: {error}"
@@ -14,18 +15,18 @@ class ToolError(Exception):
 
 @dataclass(frozen=True)
 class Tool:
-    name: str
-    description: str
-    input_schema: JsonObject
+    definition: ToolDefinition
     run: Callable[[JsonObject], Awaitable[str]]
 
 
 class ToolRegistry:
     def __init__(self, tools: list[Tool] | None = None) -> None:
-        self._tools: dict[str, Tool] = {tool.name: tool for tool in tools or []}
+        self._tools: dict[str, Tool] = {
+            tool.definition.name: tool for tool in tools or []
+        }
 
-    def definitions(self) -> list[Tool]:
-        return list(self._tools.values())
+    def definitions(self) -> list[ToolDefinition]:
+        return [tool.definition for tool in self._tools.values()]
 
     async def run(self, call: ToolCall) -> ToolResultEvent:
         tool: Tool | None = self._tools.get(call.name)

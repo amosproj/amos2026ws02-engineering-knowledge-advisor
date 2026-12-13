@@ -2,14 +2,64 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
-MessageRole = Literal["system", "user", "assistant"]
+from services.json_types import JsonObject
+
 ResponseFormat = Literal["text", "json_object"]
 MAX_PROMPT_CHARACTERS: int = 128_000
+MAX_MESSAGE_CHARACTERS: int = 32_000
+
+type MessageContent = Annotated[
+    str, Field(min_length=1, max_length=MAX_MESSAGE_CHARACTERS)
+]
 
 
-class ChatMessage(BaseModel):
-    role: MessageRole
-    content: Annotated[str, Field(min_length=1, max_length=32_000)]
+class ToolDefinition(BaseModel):
+    name: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
+    description: Annotated[str, Field(min_length=1, max_length=1_024)]
+    input_schema: JsonObject
+
+
+class ToolCall(BaseModel):
+    id: Annotated[str, Field(min_length=1)]
+    name: Annotated[str, Field(min_length=1)]
+    arguments: JsonObject
+    signature: str | None = None
+
+
+class SystemMessage(BaseModel):
+    role: Literal["system"] = "system"
+    content: MessageContent
+
+
+class UserMessage(BaseModel):
+    role: Literal["user"] = "user"
+    content: MessageContent
+
+
+class AssistantMessage(BaseModel):
+    role: Literal["assistant"] = "assistant"
+    content: Annotated[str, Field(max_length=MAX_MESSAGE_CHARACTERS)] = ""
+    tool_calls: list[ToolCall] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_reply(self) -> Self:
+        if not self.content and not self.tool_calls:
+            raise ValueError("An assistant message needs content or tool calls")
+        return self
+
+
+class ToolMessage(BaseModel):
+    role: Literal["tool"] = "tool"
+    call_id: Annotated[str, Field(min_length=1)]
+    name: Annotated[str, Field(min_length=1)]
+    content: MessageContent
+    is_error: bool = False
+
+
+type ChatMessage = Annotated[
+    SystemMessage | UserMessage | AssistantMessage | ToolMessage,
+    Field(discriminator="role"),
+]
 
 
 class ChatRequest(BaseModel):
@@ -20,6 +70,7 @@ class ChatRequest(BaseModel):
     max_tokens: Annotated[int, Field(default=1024, ge=1, le=32_768)]
     top_p: Annotated[float | None, Field(default=None, ge=0, le=1)]
     response_format: ResponseFormat = "text"
+    tools: list[ToolDefinition] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_prompt(self) -> Self:
@@ -48,6 +99,7 @@ class ChatResponse(BaseModel):
     provider: str
     model: str
     content: str
+    tool_calls: list[ToolCall] = Field(default_factory=list)
     finish_reason: str | None = None
     usage: TokenUsage | None = None
     request_id: str

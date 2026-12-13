@@ -11,7 +11,13 @@ from services.harness.models import (
 )
 from services.harness.tools import ToolRegistry
 from services.llm.errors import LLMError
-from services.llm.models import ChatMessage, ChatRequest, ChatResponse
+from services.llm.models import (
+    ChatMessage,
+    ChatRequest,
+    ChatResponse,
+    SystemMessage,
+    UserMessage,
+)
 
 SYSTEM_PROMPT: str = (
     "You are the Engineering Knowledge Advisor. You help engineers with questions"
@@ -31,8 +37,8 @@ class AgentHarness(HarnessService):
     def run(self, request: HarnessRequest) -> AsyncGenerator[HarnessEvent]:
         provider, model = self._llm.resolve(request.provider, request.model)
         messages: list[ChatMessage] = [
-            ChatMessage(role="system", content=SYSTEM_PROMPT),
-            ChatMessage(role="user", content=request.message),
+            SystemMessage(content=SYSTEM_PROMPT),
+            UserMessage(content=request.message),
         ]
         return self._loop(messages, provider, model)
 

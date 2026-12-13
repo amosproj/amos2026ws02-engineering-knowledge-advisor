@@ -1,6 +1,14 @@
 from uuid import uuid4
 
-from services.llm.models import ChatRequest, ChatResponse
+from services.llm.models import (
+    AssistantMessage,
+    ChatMessage,
+    ChatRequest,
+    ChatResponse,
+    SystemMessage,
+    ToolCall,
+    ToolMessage,
+)
 from services.llm.providers.base import HTTPProvider
 
 
@@ -19,17 +27,19 @@ class AnthropicProvider(HTTPProvider):
         return headers
 
     def _request_payload(self, request: ChatRequest, model: str) -> dict[str, object]:
-        messages: list[dict[str, str]] = []
+        messages: list[dict[str, object]] = []
+        blocks: list[dict[str, object]] = []
         system: list[str] = []
         for message in request.messages:
-            if message.role == "system":
+            if isinstance(message, SystemMessage):
                 system.append(message.content)
-            else:
-                role: str = "assistant" if message.role == "assistant" else "user"
-                if messages and messages[-1]["role"] == role:
-                    messages[-1]["content"] += f"\n\n{message.content}"
-                else:
-                    messages.append({"role": role, "content": message.content})
+                continue
+            role: str = "assistant" if message.role == "assistant" else "user"
+            if not messages or messages[-1]["role"] != role:
+                blocks = []
+                messages.append({"role": role, "content": blocks})
+            blocks.extend(self._blocks(message))
+            blocks.sort(key=lambda block: block["type"] != "tool_result")
         payload: dict[str, object] = {
             "model": model,
             "messages": messages,
@@ -45,17 +55,63 @@ class AnthropicProvider(HTTPProvider):
             payload["top_p"] = request.top_p
         if request.response_format == "json_object":
             payload["output_config"] = {"format": {"type": "json"}}
+        if request.tools:
+            payload["tools"] = [
+                {
+                    "name": tool.name,
+                    "description": tool.description,
+                    "input_schema": tool.input_schema,
+                }
+                for tool in request.tools
+            ]
         return payload
+
+    @staticmethod
+    def _blocks(message: ChatMessage) -> list[dict[str, object]]:
+        if isinstance(message, ToolMessage):
+            return [
+                {
+                    "type": "tool_result",
+                    "tool_use_id": message.call_id,
+                    "content": message.content,
+                    "is_error": message.is_error,
+                }
+            ]
+        blocks: list[dict[str, object]] = (
+            [{"type": "text", "text": message.content}] if message.content else []
+        )
+        if isinstance(message, AssistantMessage):
+            blocks.extend(
+                {
+                    "type": "tool_use",
+                    "id": call.id,
+                    "name": call.name,
+                    "input": call.arguments,
+                }
+                for call in message.tool_calls
+            )
+        return blocks
 
     def _normalized_response(
         self, data: dict[str, object], request: ChatRequest, model: str
     ) -> ChatResponse:
         del request
+        content: object = data.get("content")
+        tool_calls: list[ToolCall] = (
+            [
+                self._tool_call(block.get("id"), block.get("name"), block.get("input"))
+                for block in content
+                if isinstance(block, dict) and block.get("type") == "tool_use"
+            ]
+            if isinstance(content, list)
+            else []
+        )
         return ChatResponse(
             provider=self.name,
             model=model,
-            content=self._content(data.get("content")),
-            finish_reason=self._finish_reason(data.get("stop_reason")),
+            content=self._content(content),
+            tool_calls=tool_calls,
+            finish_reason=self._call_finish_reason(data.get("stop_reason"), tool_calls),
             usage=self._usage(data.get("usage")),
             request_id=self._string(data.get("id")) or uuid4().hex,
         )

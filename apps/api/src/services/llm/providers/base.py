@@ -1,10 +1,13 @@
 import json
 from collections.abc import Mapping
 from typing import Protocol
+from uuid import uuid4
 
 import httpx2
+from pydantic import ConfigDict, TypeAdapter, ValidationError
 
 from config.settings import LLMProviderSettings
+from services.json_types import JsonObject
 from services.llm.errors import (
     ContextLengthError,
     InvalidLLMRequestError,
@@ -14,9 +17,20 @@ from services.llm.errors import (
     ProviderUnavailableError,
     UnsupportedModelError,
 )
-from services.llm.models import ChatRequest, ChatResponse, TokenUsage
+from services.llm.models import (
+    ChatMessage,
+    ChatRequest,
+    ChatResponse,
+    TokenUsage,
+    ToolCall,
+    ToolDefinition,
+)
 
 ProviderName = str
+INVALID_RESPONSE: str = "The LLM provider returned an invalid response."
+_ARGUMENTS: TypeAdapter[JsonObject] = TypeAdapter(
+    JsonObject, config=ConfigDict(allow_inf_nan=False)
+)
 _RESERVED_OPTIONS: frozenset[str] = frozenset(
     {
         "model",
@@ -27,6 +41,7 @@ _RESERVED_OPTIONS: frozenset[str] = frozenset(
         "max_completion_tokens",
         "top_p",
         "response_format",
+        "tools",
     }
 )
 
@@ -76,7 +91,7 @@ class HTTPProvider:
         )
         payload: dict[str, object] = {
             "model": model,
-            "messages": [message.model_dump() for message in request.messages],
+            "messages": [self._message(message) for message in request.messages],
             "stream": False,
             "max_tokens": max_tokens,
             **self._options(),
@@ -88,6 +103,9 @@ class HTTPProvider:
         if request.response_format == "json_object":
             payload["response_format"] = {"type": "json_object"}
         return payload
+
+    def _message(self, message: ChatMessage) -> dict[str, object]:
+        raise NotImplementedError
 
     async def _post(
         self,
@@ -173,14 +191,64 @@ class HTTPProvider:
         try:
             data: object = response.json()
         except (json.JSONDecodeError, ValueError) as exc:
-            raise ProviderUnavailableError(
-                "The LLM provider returned an invalid response."
-            ) from exc
+            raise ProviderUnavailableError(INVALID_RESPONSE) from exc
         if not isinstance(data, dict):
-            raise ProviderUnavailableError(
-                "The LLM provider returned an invalid response."
-            )
+            raise ProviderUnavailableError(INVALID_RESPONSE)
         return data
+
+    @staticmethod
+    def _function_tools(tools: list[ToolDefinition]) -> list[dict[str, object]]:
+        return [
+            {
+                "type": "function",
+                "function": {
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": tool.input_schema,
+                },
+            }
+            for tool in tools
+        ]
+
+    @classmethod
+    def _function_calls(cls, value: object) -> list[ToolCall]:
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise ProviderUnavailableError(INVALID_RESPONSE)
+        calls: list[ToolCall] = []
+        for item in value:
+            function: object = item.get("function") if isinstance(item, dict) else None
+            if not isinstance(item, dict) or not isinstance(function, dict):
+                raise ProviderUnavailableError(INVALID_RESPONSE)
+            calls.append(
+                cls._tool_call(
+                    item.get("id"), function.get("name"), function.get("arguments")
+                )
+            )
+        return calls
+
+    @staticmethod
+    def _tool_call(
+        call_id: object, name: object, arguments: object, signature: object = None
+    ) -> ToolCall:
+        if not isinstance(name, str) or not name:
+            raise ProviderUnavailableError(INVALID_RESPONSE)
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments)
+            except ValueError as exc:
+                raise ProviderUnavailableError(INVALID_RESPONSE) from exc
+        try:
+            parsed: JsonObject = _ARGUMENTS.validate_python(arguments)
+        except ValidationError as exc:
+            raise ProviderUnavailableError(INVALID_RESPONSE) from exc
+        return ToolCall(
+            id=call_id if isinstance(call_id, str) and call_id else uuid4().hex,
+            name=name,
+            arguments=parsed,
+            signature=signature if isinstance(signature, str) else None,
+        )
 
     @staticmethod
     def _string(value: object) -> str | None:
@@ -201,6 +269,13 @@ class HTTPProvider:
             "recitation": "content_filter",
             "tool_use": "tool_calls",
         }.get(normalized, normalized)
+
+    @classmethod
+    def _call_finish_reason(
+        cls, value: object, tool_calls: list[ToolCall]
+    ) -> str | None:
+        reason: str | None = cls._finish_reason(value)
+        return "tool_calls" if tool_calls and reason != "length" else reason
 
     @staticmethod
     def _content(value: object) -> str:

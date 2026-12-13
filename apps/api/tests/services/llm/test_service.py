@@ -11,7 +11,13 @@ from services.llm.errors import (
     ProviderDisabledError,
     UnsupportedModelError,
 )
-from services.llm.models import ChatMessage, ChatRequest, ChatResponse, ProviderInfo
+from services.llm.models import (
+    ChatRequest,
+    ChatResponse,
+    ProviderInfo,
+    SystemMessage,
+    UserMessage,
+)
 from services.llm.service import ConfiguredLLMService
 
 
@@ -38,7 +44,7 @@ def build_settings(
 
 def chat_request(**values: object) -> ChatRequest:
     request: dict[str, object] = {
-        "messages": [ChatMessage(role="user", content="Hello")],
+        "messages": [UserMessage(content="Hello")],
     }
     request.update(values)
     return ChatRequest.model_validate(request)
@@ -48,8 +54,8 @@ def test_system_messages_must_precede_conversation_history() -> None:
     with pytest.raises(ValidationError):
         chat_request(
             messages=[
-                ChatMessage(role="user", content="Hello"),
-                ChatMessage(role="system", content="Be brief"),
+                UserMessage(content="Hello"),
+                SystemMessage(content="Be brief"),
             ]
         )
 

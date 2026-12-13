@@ -2,7 +2,16 @@ from uuid import uuid4
 
 import httpx2
 
-from services.llm.models import ChatRequest, ChatResponse, TokenUsage
+from services.llm.models import (
+    AssistantMessage,
+    ChatMessage,
+    ChatRequest,
+    ChatResponse,
+    SystemMessage,
+    TokenUsage,
+    ToolCall,
+    ToolMessage,
+)
 from services.llm.providers.base import HTTPProvider
 from services.llm.providers.utils import model_path, supports_google_generate
 
@@ -25,16 +34,16 @@ class GoogleProvider(HTTPProvider):
         del model
         contents: list[dict[str, object]] = []
         system: list[str] = []
+        parts: list[dict[str, object]] = []
         for message in request.messages:
-            if message.role == "system":
+            if isinstance(message, SystemMessage):
                 system.append(message.content)
-            else:
-                contents.append(
-                    {
-                        "role": "model" if message.role == "assistant" else "user",
-                        "parts": [{"text": message.content}],
-                    }
-                )
+                continue
+            role: str = "model" if message.role == "assistant" else "user"
+            if not contents or contents[-1]["role"] != role:
+                parts = []
+                contents.append({"role": role, "parts": parts})
+            parts.extend(self._parts(message))
         generation: dict[str, object] = {
             "maxOutputTokens": request.max_tokens,
             **self._options(
@@ -47,6 +56,7 @@ class GoogleProvider(HTTPProvider):
                         "max_tokens",
                         "top_p",
                         "response_format",
+                        "tools",
                     }
                 )
             ),
@@ -63,7 +73,51 @@ class GoogleProvider(HTTPProvider):
         }
         if system:
             payload["systemInstruction"] = {"parts": [{"text": "\n\n".join(system)}]}
+        if request.tools:
+            payload["tools"] = [
+                {
+                    "functionDeclarations": [
+                        {
+                            "name": tool.name,
+                            "description": tool.description,
+                            "parametersJsonSchema": tool.input_schema,
+                        }
+                        for tool in request.tools
+                    ]
+                }
+            ]
         return payload
+
+    @staticmethod
+    def _parts(message: ChatMessage) -> list[dict[str, object]]:
+        if isinstance(message, ToolMessage):
+            return [
+                {
+                    "functionResponse": {
+                        "id": message.call_id,
+                        "name": message.name,
+                        "response": {
+                            "error" if message.is_error else "result": message.content
+                        },
+                    }
+                }
+            ]
+        parts: list[dict[str, object]] = (
+            [{"text": message.content}] if message.content else []
+        )
+        if isinstance(message, AssistantMessage):
+            for call in message.tool_calls:
+                part: dict[str, object] = {
+                    "functionCall": {
+                        "id": call.id,
+                        "name": call.name,
+                        "args": call.arguments,
+                    }
+                }
+                if call.signature is not None:
+                    part["thoughtSignature"] = call.signature
+                parts.append(part)
+        return parts
 
     def completion_headers(self) -> dict[str, str]:
         return {}
@@ -94,13 +148,29 @@ class GoogleProvider(HTTPProvider):
             candidate.get("content") if isinstance(candidate, dict) else None
         )
         parts: object = content.get("parts") if isinstance(content, dict) else None
+        tool_calls: list[ToolCall] = (
+            [
+                self._tool_call(
+                    part["functionCall"].get("id"),
+                    part["functionCall"].get("name"),
+                    part["functionCall"].get("args", {}),
+                    part.get("thoughtSignature"),
+                )
+                for part in parts
+                if isinstance(part, dict) and isinstance(part.get("functionCall"), dict)
+            ]
+            if isinstance(parts, list)
+            else []
+        )
         return ChatResponse(
             provider=self.name,
             model=model,
             content=self._content(parts),
-            finish_reason=self._finish_reason(candidate.get("finishReason"))
-            if isinstance(candidate, dict)
-            else None,
+            tool_calls=tool_calls,
+            finish_reason=self._call_finish_reason(
+                candidate.get("finishReason") if isinstance(candidate, dict) else None,
+                tool_calls,
+            ),
             usage=self._google_usage(data.get("usageMetadata")),
             request_id=uuid4().hex,
         )

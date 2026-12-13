@@ -1,8 +1,16 @@
+import json
 from uuid import uuid4
 
 from services.llm.errors import ProviderUnavailableError
-from services.llm.models import ChatRequest, ChatResponse
-from services.llm.providers.base import HTTPProvider
+from services.llm.models import (
+    AssistantMessage,
+    ChatMessage,
+    ChatRequest,
+    ChatResponse,
+    ToolCall,
+    ToolMessage,
+)
+from services.llm.providers.base import INVALID_RESPONSE, HTTPProvider
 
 
 class OpenAIProvider(HTTPProvider):
@@ -17,7 +25,34 @@ class OpenAIProvider(HTTPProvider):
         payload: dict[str, object] = super()._request_payload(request, model)
         if self.name == "openai":
             payload["max_completion_tokens"] = payload.pop("max_tokens")
+        if request.tools:
+            payload["tools"] = self._function_tools(request.tools)
         return payload
+
+    def _message(self, message: ChatMessage) -> dict[str, object]:
+        if isinstance(message, ToolMessage):
+            return {
+                "role": "tool",
+                "tool_call_id": message.call_id,
+                "content": message.content,
+            }
+        if isinstance(message, AssistantMessage) and message.tool_calls:
+            return {
+                "role": "assistant",
+                "content": message.content or None,
+                "tool_calls": [
+                    {
+                        "id": call.id,
+                        "type": "function",
+                        "function": {
+                            "name": call.name,
+                            "arguments": json.dumps(call.arguments),
+                        },
+                    }
+                    for call in message.tool_calls
+                ],
+            }
+        return {"role": message.role, "content": message.content}
 
     def _normalized_response(
         self, data: dict[str, object], request: ChatRequest, model: str
@@ -26,15 +61,17 @@ class OpenAIProvider(HTTPProvider):
         choices: object = data.get("choices")
         choice: object = choices[0] if isinstance(choices, list) and choices else None
         if not isinstance(choice, dict) or not isinstance(choice.get("message"), dict):
-            raise ProviderUnavailableError(
-                "The LLM provider returned an invalid response."
-            )
+            raise ProviderUnavailableError(INVALID_RESPONSE)
         message: dict[str, object] = choice["message"]
+        tool_calls: list[ToolCall] = self._function_calls(message.get("tool_calls"))
         return ChatResponse(
             provider=self.name,
             model=model,
             content=self._content(message.get("content")),
-            finish_reason=self._finish_reason(choice.get("finish_reason")),
+            tool_calls=tool_calls,
+            finish_reason=self._call_finish_reason(
+                choice.get("finish_reason"), tool_calls
+            ),
             usage=self._usage(data.get("usage")),
             request_id=self._string(data.get("id")) or uuid4().hex,
         )

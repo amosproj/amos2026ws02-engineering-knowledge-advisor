@@ -4,7 +4,6 @@ from services.harness.models import (
     HarnessEvent,
     HarnessRequest,
     TextEvent,
-    ToolCall,
     ToolCallEvent,
     ToolResultEvent,
 )
@@ -15,7 +14,6 @@ __all__ = [
     "HarnessEvent",
     "HarnessRequest",
     "TextEvent",
-    "ToolCall",
     "ToolCallEvent",
     "ToolResultEvent",
 ]
