@@ -62,7 +62,7 @@ def create_engine(settings: Settings) -> AsyncEngine:
         ValueError: ``API_DATABASE_URL`` is not set.
     """
     return create_async_engine(
-        get_database_url(settings), pool_pre_ping=True, isolation_level=SERIALIZABLE
+        get_database_url(settings), pool_pre_ping=True, isolation_level=READ_COMMITTED
     )
 
 
