@@ -60,9 +60,3 @@ class ProviderUnavailableError(LLMError):
     status_code = 503
     error_code = "provider_unavailable"
     detail = "The LLM provider is temporarily unavailable."
-
-
-class StreamingInterruptedError(LLMError):
-    status_code = 502
-    error_code = "stream_interrupted"
-    detail = "The LLM provider stream was interrupted."

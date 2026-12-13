@@ -13,11 +13,13 @@ from sqlalchemy.ext.asyncio import (
 
 from config.settings import Settings
 from logger import logger
-from services import LLMService
+from services import HarnessService, LLMService
 from services.catalog import CatalogService
 from services.embedding.service import FastEmbedService
 from services.graph.graph_store import PgGraphStore
 from services.graph.knowledge_index import PgKnowledgeIndex
+from services.harness.service import AgentHarness
+from services.harness.tools import ToolRegistry
 from services.llm.service import ConfiguredLLMService
 from services.ograg.ontology import Ontology
 from services.ograg.service import OgRagService
@@ -195,3 +197,8 @@ def create_catalog_service(settings: Settings, ograg: OgRagService) -> CatalogSe
 def create_llm_service(settings: Settings) -> LLMService:
     """The LLM service. One per process."""
     return ConfiguredLLMService(settings)
+
+
+def create_harness_service(llm: LLMService) -> HarnessService:
+    """The agent harness for chat answers, with its tools. One per process."""
+    return AgentHarness(llm, ToolRegistry())

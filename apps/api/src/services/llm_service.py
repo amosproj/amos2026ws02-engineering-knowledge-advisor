@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
     from services.llm.models import (
         ChatRequest,
         ChatResponse,
-        ChatStreamChunk,
         ProviderInfo,
     )
 
@@ -22,13 +20,13 @@ class LLMService(Protocol):
         ...
 
     @abstractmethod
-    async def complete(self, request: ChatRequest) -> ChatResponse:
-        """Returns the whole answer. Uses the default provider and model when the ``request`` names none."""
+    def resolve(self, provider: str | None, model: str | None) -> tuple[str, str]:
+        """Returns the enabled provider and model to use. Falls back to the defaults when ``provider`` or ``model`` is ``None``."""
         ...
 
     @abstractmethod
-    def stream(self, request: ChatRequest) -> AsyncGenerator[ChatStreamChunk]:
-        """Yields the answer in chunks as the provider sends them."""
+    async def complete(self, request: ChatRequest) -> ChatResponse:
+        """Returns the whole answer. Uses the default provider and model when the ``request`` names none."""
         ...
 
     @abstractmethod

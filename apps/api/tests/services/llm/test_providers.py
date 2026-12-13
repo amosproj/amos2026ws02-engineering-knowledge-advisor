@@ -1,6 +1,5 @@
 import asyncio
 import json
-from collections.abc import AsyncGenerator, AsyncIterator
 from typing import Any
 
 import httpx2
@@ -15,10 +14,9 @@ from services.llm.errors import (
     ProviderRateLimitError,
     ProviderTimeoutError,
     ProviderUnavailableError,
-    StreamingInterruptedError,
     UnsupportedModelError,
 )
-from services.llm.models import ChatMessage, ChatRequest, ChatResponse, ChatStreamChunk
+from services.llm.models import ChatMessage, ChatRequest, ChatResponse
 from services.llm.providers import (
     AnthropicProvider,
     AzureOpenAIProvider,
@@ -314,138 +312,6 @@ async def test_azure_model_list_uses_configured_deployment() -> None:
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("provider_type", "body", "expected_content"),
-    [
-        (
-            HetznerProvider,
-            'data: {"choices":[{"delta":{"content":"hi"},"finish_reason":null}]}\n\n',
-            "hi",
-        ),
-        (
-            OpenAIProvider,
-            'data: {"choices":[{"delta":{"content":"hi"},"finish_reason":null}]}\n\n',
-            "hi",
-        ),
-        (
-            AnthropicProvider,
-            'data: {"type":"content_block_delta","delta":{"text":"hi"}}\n\n',
-            "hi",
-        ),
-        (
-            GoogleProvider,
-            'data: {"candidates":[{"content":{"parts":[{"text":"hi"}]}}]}\n\n',
-            "hi",
-        ),
-        (
-            OllamaProvider,
-            '{"message":{"content":"hi"},"done":false}\n',
-            "hi",
-        ),
-    ],
-)
-async def test_provider_stream_chunks_are_normalized(
-    provider_type: type[HTTPProvider],
-    body: str,
-    expected_content: str,
-) -> None:
-    client = httpx2.AsyncClient(
-        transport=httpx2.MockTransport(lambda request: httpx2.Response(200, text=body))
-    )
-    provider: HTTPProvider = provider_type(build_config(), client)
-    try:
-        chunks: list[ChatStreamChunk] = [
-            chunk async for chunk in provider.stream(build_request(), "model")
-        ]
-    finally:
-        await client.aclose()
-
-    assert len(chunks) == 1
-    assert chunks[0].content == expected_content
-    assert chunks[0].model == "model"
-
-
-@pytest.mark.anyio
-async def test_mistral_stream_omits_empty_chunks_but_keeps_answer_and_finish() -> None:
-    body: str = (
-        'data: {"choices":[{"delta":{"role":"assistant","content":""},'
-        '"finish_reason":null}]}\n\n'
-        'data: {"choices":[{"delta":{"content":""},"finish_reason":null}]}\n\n'
-        'data: {"choices":[{"delta":{"content":"Hello"},"finish_reason":null}]}\n\n'
-        'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
-        "data: [DONE]\n\n"
-    )
-    client = httpx2.AsyncClient(
-        transport=httpx2.MockTransport(lambda request: httpx2.Response(200, text=body))
-    )
-    provider = MistralProvider(build_config(), client)
-    try:
-        chunks: list[ChatStreamChunk] = [
-            chunk async for chunk in provider.stream(build_request(), "model")
-        ]
-    finally:
-        await client.aclose()
-
-    assert [chunk.content for chunk in chunks] == ["Hello", ""]
-    assert chunks[-1].finish_reason == "stop"
-
-
-@pytest.mark.parametrize("reasoning_field", ["reasoning", "reasoning_content"])
-def test_hetzner_stream_omits_private_reasoning_chunks(
-    reasoning_field: str,
-) -> None:
-    provider = HetznerProvider(build_config(), httpx2.AsyncClient())
-    try:
-        reasoning_chunk: ChatStreamChunk | None = provider._parse_stream_data(
-            json.dumps(
-                {
-                    "choices": [
-                        {
-                            "delta": {reasoning_field: "private reasoning"},
-                            "finish_reason": None,
-                        }
-                    ],
-                    "usage": {"prompt_tokens": 2, "completion_tokens": 1},
-                }
-            ),
-            build_request(),
-            "model",
-        )
-        initial_chunk: ChatStreamChunk | None = provider._parse_stream_data(
-            '{"choices":[{"delta":{"role":"assistant","content":""},"finish_reason":null}]}',
-            build_request(),
-            "model",
-        )
-        usage_only_chunk: ChatStreamChunk | None = provider._parse_stream_data(
-            '{"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}',
-            build_request(),
-            "model",
-        )
-        answer_chunk: ChatStreamChunk | None = provider._parse_stream_data(
-            '{"choices":[{"delta":{"content":"Answer"},"finish_reason":null}]}',
-            build_request(),
-            "model",
-        )
-        finish_chunk: ChatStreamChunk | None = provider._parse_stream_data(
-            '{"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}',
-            build_request(),
-            "model",
-        )
-    finally:
-        asyncio.run(provider.client.aclose())
-
-    assert reasoning_chunk is None
-    assert initial_chunk is None
-    assert usage_only_chunk is None
-    assert answer_chunk is not None
-    assert answer_chunk.content == "Answer"
-    assert finish_chunk is not None
-    assert finish_chunk.finish_reason == "stop"
-    assert finish_chunk.usage is not None
-    assert finish_chunk.usage.total_tokens == 5
-
-
-@pytest.mark.anyio
-@pytest.mark.parametrize(
     ("status_code", "message", "error"),
     [
         (401, "unauthorized", ProviderAuthenticationError),
@@ -509,22 +375,7 @@ async def test_generation_errors_are_not_retried() -> None:
 
 
 @pytest.mark.anyio
-async def test_malformed_stream_events_are_normalized() -> None:
-    client = httpx2.AsyncClient(
-        transport=httpx2.MockTransport(
-            lambda request: httpx2.Response(200, text="data: {invalid}\n\n")
-        )
-    )
-    provider = OpenAIProvider(build_config(), client)
-    try:
-        with pytest.raises(StreamingInterruptedError):
-            _ = [chunk async for chunk in provider.stream(build_request(), "model")]
-    finally:
-        await client.aclose()
-
-
-@pytest.mark.anyio
-async def test_stream_connection_failure_is_provider_unavailable() -> None:
+async def test_connection_failure_is_provider_unavailable() -> None:
     def unavailable(request: httpx2.Request) -> httpx2.Response:
         raise httpx2.ConnectError("unreachable", request=request)
 
@@ -532,39 +383,6 @@ async def test_stream_connection_failure_is_provider_unavailable() -> None:
     provider = OpenAIProvider(build_config(), client)
     try:
         with pytest.raises(ProviderUnavailableError):
-            _ = [chunk async for chunk in provider.stream(build_request(), "model")]
-    finally:
-        await client.aclose()
-
-
-class BlockingStream(httpx2.AsyncByteStream):
-    def __init__(self) -> None:
-        self.closed = False
-
-    async def __aiter__(self) -> AsyncIterator[bytes]:
-        yield b'data: {"choices":[{"delta":{"content":"first"}}]}\n\n'
-        await asyncio.Event().wait()
-
-    async def aclose(self) -> None:
-        self.closed = True
-
-
-@pytest.mark.anyio
-async def test_closing_stream_cancels_the_upstream_request() -> None:
-    upstream = BlockingStream()
-    client = httpx2.AsyncClient(
-        transport=httpx2.MockTransport(
-            lambda request: httpx2.Response(200, stream=upstream)
-        )
-    )
-    provider = OpenAIProvider(build_config(), client)
-    iterator: AsyncGenerator[ChatStreamChunk] = provider.stream(
-        build_request(), "model"
-    )
-    try:
-        first: ChatStreamChunk = await anext(iterator)
-        assert first.content == "first"
-        await iterator.aclose()
-        assert upstream.closed
+            await provider.complete(build_request(), "model")
     finally:
         await client.aclose()

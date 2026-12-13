@@ -1,9 +1,6 @@
-import json
 from uuid import uuid4
 
-from services.llm.constants import STREAM_DONE
-from services.llm.errors import StreamingInterruptedError
-from services.llm.models import ChatRequest, ChatResponse, ChatStreamChunk
+from services.llm.models import ChatRequest, ChatResponse
 from services.llm.providers.base import HTTPProvider
 
 
@@ -81,46 +78,3 @@ class AnthropicProvider(HTTPProvider):
             if isinstance(models, list)
             else []
         )
-
-    def _parse_stream_line(
-        self, line: str, request: ChatRequest, model: str
-    ) -> ChatStreamChunk | None:
-        if not line.startswith("data:"):
-            return None
-        data: str = line[5:].strip()
-        if data == STREAM_DONE:
-            return None
-        try:
-            payload: object = json.loads(data)
-        except json.JSONDecodeError as exc:
-            raise StreamingInterruptedError() from exc
-        if not isinstance(payload, dict):
-            return None
-        event_type: str | None = self._string(payload.get("type"))
-        if event_type == "content_block_delta":
-            delta: object = payload.get("delta")
-            if isinstance(delta, dict):
-                return self._chunk(self._string(delta.get("text")) or "", model=model)
-        if event_type == "message_delta":
-            delta = payload.get("delta")
-            return self._chunk(
-                finish_reason=self._finish_reason(delta.get("stop_reason"))
-                if isinstance(delta, dict)
-                else None,
-                usage=self._usage(payload.get("usage")),
-                model=model,
-            )
-        if event_type == "message_start":
-            message: object = payload.get("message")
-            return self._chunk(
-                usage=self._usage(message.get("usage"))
-                if isinstance(message, dict)
-                else None,
-                model=model,
-            )
-        return None
-
-    def _parse_stream_data(
-        self, data: str, request: ChatRequest, model: str
-    ) -> ChatStreamChunk | None:
-        return self._parse_stream_line(f"data: {data}", request, model)

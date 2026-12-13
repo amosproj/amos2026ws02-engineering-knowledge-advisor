@@ -1,4 +1,3 @@
-import json
 from collections.abc import AsyncGenerator
 from typing import Annotated
 
@@ -7,16 +6,14 @@ from fastapi.responses import StreamingResponse
 
 from api.router_builder import ApiRouterBuilder
 from model.problem import Problem
-from services import LLMService
-from services.llm import (
-    ChatRequest,
-    ChatResponse,
-    ProviderInfo,
-)
-from services.llm.constants import STREAM_DONE
-from services.llm.errors import LLMError
+from services import HarnessService, LLMService
+from services.harness import HarnessEvent, HarnessRequest
+from services.llm import ProviderInfo
 
 RESPONSE_DETAIL_422: str = "Request validation failed."
+PROBLEM_CONTENT: dict[str, object] = {
+    "application/json": {"schema": {"$ref": "#/components/schemas/Problem"}}
+}
 
 llm_router = ApiRouterBuilder().version("v1").add_tags(["llm"]).build()
 
@@ -29,51 +26,36 @@ def get_llm_service(request: Request) -> LLMService:
     return request.app.state.llm
 
 
+def get_harness_service(request: Request) -> HarnessService:
+    return request.app.state.harness
+
+
 LLM = Annotated[LLMService, Depends(get_llm_service)]
+Harness = Annotated[HarnessService, Depends(get_harness_service)]
 
 
 @llm_router.post(
-    "/llm/chat",
-    responses={
-        400: {"model": Problem, "description": "Invalid provider or model."},
-        422: {"model": Problem, "description": RESPONSE_DETAIL_422},
-        429: {"model": Problem, "description": "Provider rate limit reached."},
-        502: {"model": Problem, "description": "Provider request failed."},
-        503: {"model": Problem, "description": "Provider is unavailable."},
-        504: {"model": Problem, "description": "Provider request timed out."},
-    },
-)
-async def chat(body: ChatRequest, llm: LLM) -> ChatResponse:
-    """Sends a chat request to an LLM provider and returns the completed response."""
-    return await llm.complete(body)
-
-
-@llm_router.post(
-    "/llm/chat/stream",
+    "/llm/answers",
     response_class=ServerSentEventResponse,
     responses={
-        400: {"model": Problem, "description": "Invalid provider or model."},
-        422: {"model": Problem, "description": RESPONSE_DETAIL_422},
-        429: {"model": Problem, "description": "Provider rate limit reached."},
-        502: {"model": Problem, "description": "Provider request failed."},
-        503: {"model": Problem, "description": "Provider is unavailable."},
-        504: {"model": Problem, "description": "Provider request timed out."},
+        200: {
+            "description": (
+                "Server-sent events. Each event is named after its type: text,"
+                " tool_call, tool_result, done or error."
+            ),
+        },
+        400: {"description": "Invalid provider or model.", "content": PROBLEM_CONTENT},
+        422: {"description": RESPONSE_DETAIL_422, "content": PROBLEM_CONTENT},
+        503: {"description": "Provider is not enabled.", "content": PROBLEM_CONTENT},
     },
 )
-async def chat_stream(body: ChatRequest, llm: LLM) -> ServerSentEventResponse:
-    """Streams a chat completion from an LLM provider as server-sent events."""
-    stream = llm.stream(body)
+async def answers(body: HarnessRequest, harness: Harness) -> ServerSentEventResponse:
+    """Answers a chat message with the agent harness and streams its events as server-sent events."""
+    stream: AsyncGenerator[HarnessEvent] = harness.run(body)
 
     async def events() -> AsyncGenerator[str]:
-        try:
-            async for chunk in stream:
-                yield f"data: {chunk.model_dump_json()}\n\n"
-            yield f"data: {STREAM_DONE}\n\n"
-        except LLMError as exc:
-            payload: str = json.dumps(
-                {"error": {"code": exc.error_code, "detail": exc.detail}}
-            )
-            yield f"event: error\ndata: {payload}\n\n"
+        async for event in stream:
+            yield f"event: {event.type}\ndata: {event.model_dump_json()}\n\n"
 
     return ServerSentEventResponse(
         events(),

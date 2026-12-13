@@ -1,5 +1,3 @@
-from collections.abc import AsyncGenerator
-
 import httpx2
 
 from config.settings import LLMProviderSettings, Settings
@@ -13,7 +11,6 @@ from services.llm.errors import (
 from services.llm.models import (
     ChatRequest,
     ChatResponse,
-    ChatStreamChunk,
     ProviderInfo,
 )
 from services.llm.providers import (
@@ -83,17 +80,14 @@ class ConfiguredLLMService(LLMServiceProtocol):
             )
         return providers
 
-    async def complete(self, request: ChatRequest) -> ChatResponse:
-        provider_name: str = self._resolve_provider_name(request.provider)
-        provider: LLMProvider = self._get_provider(provider_name)
-        model: str = self._resolve_model(request.model, provider_name)
-        return await provider.complete(request, model)
+    def resolve(self, provider: str | None, model: str | None) -> tuple[str, str]:
+        provider_name: str = self._resolve_provider_name(provider)
+        self._get_provider(provider_name)
+        return provider_name, self._resolve_model(model, provider_name)
 
-    def stream(self, request: ChatRequest) -> AsyncGenerator[ChatStreamChunk]:
-        provider_name: str = self._resolve_provider_name(request.provider)
-        provider: LLMProvider = self._get_provider(provider_name)
-        model: str = self._resolve_model(request.model, provider_name)
-        return provider.stream(request, model)
+    async def complete(self, request: ChatRequest) -> ChatResponse:
+        provider_name, model = self.resolve(request.provider, request.model)
+        return await self._providers[provider_name].complete(request, model)
 
     def _resolve_provider_name(self, requested: str | None) -> str:
         provider: str | None = requested or self._settings.llm_default_provider

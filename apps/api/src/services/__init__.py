@@ -12,6 +12,7 @@ Import interfaces from here (``from services import RecordStore``). They are def
 | ``services.vectors``           | ``VectorStore``, ``VectorCountMismatchError``                              |
 | ``services.embedding_service`` | ``EmbeddingService``                                                       |
 | ``services.llm_service``       | ``LLMService``                                                             |
+| ``services.harness_service``   | ``HarnessService``                                                         |
 
 The interface modules import each other by module (``from services.database import Tx``): they are loaded while
 this file runs. Implementations live in subpackages and inherit from their interface. ``tests/fakes.py``
@@ -22,6 +23,7 @@ from services.database import ConflictError as ConflictError
 from services.database import Tx as Tx
 from services.database import UnstorableValueError as UnstorableValueError
 from services.embedding_service import EmbeddingService as EmbeddingService
+from services.harness_service import HarnessService as HarnessService
 from services.hypergraph import FactRow as FactRow
 from services.hypergraph import FactView as FactView
 from services.hypergraph import GraphStore as GraphStore

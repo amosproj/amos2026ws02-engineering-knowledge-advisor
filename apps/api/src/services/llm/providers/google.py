@@ -1,15 +1,8 @@
-import json
-from collections.abc import AsyncGenerator
 from uuid import uuid4
 
 import httpx2
 
-from services.llm.errors import (
-    ProviderTimeoutError,
-    ProviderUnavailableError,
-    StreamingInterruptedError,
-)
-from services.llm.models import ChatRequest, ChatResponse, ChatStreamChunk, TokenUsage
+from services.llm.models import ChatRequest, ChatResponse, TokenUsage
 from services.llm.providers.base import HTTPProvider
 from services.llm.providers.utils import model_path, supports_google_generate
 
@@ -143,59 +136,3 @@ class GoogleProvider(HTTPProvider):
             if isinstance(models, list)
             else []
         )
-
-    def _parse_stream_data(
-        self, data: str, request: ChatRequest, model: str
-    ) -> ChatStreamChunk | None:
-        try:
-            payload: object = json.loads(data)
-        except json.JSONDecodeError as exc:
-            raise StreamingInterruptedError() from exc
-        if not isinstance(payload, dict):
-            return None
-        candidates: object = payload.get("candidates")
-        candidate: object = (
-            candidates[0] if isinstance(candidates, list) and candidates else None
-        )
-        content: object = (
-            candidate.get("content") if isinstance(candidate, dict) else None
-        )
-        parts: object = content.get("parts") if isinstance(content, dict) else None
-        return self._chunk(
-            self._content(parts),
-            self._finish_reason(candidate.get("finishReason"))
-            if isinstance(candidate, dict)
-            else None,
-            self._google_usage(payload.get("usageMetadata")),
-            model,
-        )
-
-    async def _stream(
-        self, request: ChatRequest, model: str
-    ) -> AsyncGenerator[ChatStreamChunk]:
-        response_received: bool = False
-        try:
-            async with self.client.stream(
-                "POST",
-                self._url(model, "streamGenerateContent"),
-                json=self._request_payload(request, model),
-                headers=self.completion_headers(),
-                params={"alt": "sse", **self._api_key_params()},
-                timeout=self.config.timeout_seconds,
-            ) as response:
-                response_received = True
-                if not response.is_success:
-                    await response.aread()
-                    self._raise_for_status(response)
-                async for line in response.aiter_lines():
-                    chunk: ChatStreamChunk | None = self._parse_stream_line(
-                        line, request, model
-                    )
-                    if chunk is not None:
-                        yield chunk
-        except httpx2.TimeoutException as exc:
-            raise ProviderTimeoutError() from exc
-        except httpx2.RequestError as exc:
-            if not response_received:
-                raise ProviderUnavailableError() from exc
-            raise StreamingInterruptedError() from exc

@@ -53,14 +53,6 @@ class ChatResponse(BaseModel):
     request_id: str
 
 
-class ChatStreamChunk(BaseModel):
-    provider: str
-    model: str
-    content: str = ""
-    finish_reason: str | None = None
-    usage: TokenUsage | None = None
-
-
 class ProviderInfo(BaseModel):
     provider: str
     default_model: str

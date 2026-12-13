@@ -1,8 +1,7 @@
-import json
 from uuid import uuid4
 
-from services.llm.errors import ProviderUnavailableError, StreamingInterruptedError
-from services.llm.models import ChatRequest, ChatResponse, ChatStreamChunk
+from services.llm.errors import ProviderUnavailableError
+from services.llm.models import ChatRequest, ChatResponse
 from services.llm.providers.base import HTTPProvider
 
 
@@ -57,31 +56,3 @@ class OpenAIProvider(HTTPProvider):
             if isinstance(models, list)
             else []
         )
-
-    def _parse_stream_data(
-        self, data: str, request: ChatRequest, model: str
-    ) -> ChatStreamChunk | None:
-        del request
-        try:
-            payload: object = json.loads(data)
-        except json.JSONDecodeError as exc:
-            raise StreamingInterruptedError() from exc
-        if not isinstance(payload, dict):
-            return None
-        choices: object = payload.get("choices")
-        choice: object = choices[0] if isinstance(choices, list) and choices else None
-        if not isinstance(choice, dict):
-            return None
-        delta: object = choice.get("delta")
-        content: str = (
-            self._content(delta.get("content")) if isinstance(delta, dict) else ""
-        )
-        chunk: ChatStreamChunk = self._chunk(
-            content,
-            self._finish_reason(choice.get("finish_reason")),
-            self._usage(payload.get("usage")),
-            model,
-        )
-        if not chunk.content and chunk.finish_reason is None:
-            return None
-        return chunk

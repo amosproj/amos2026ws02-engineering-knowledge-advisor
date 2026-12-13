@@ -1,8 +1,10 @@
 # LLM integration
 
-The backend exposes a single provider-independent chat interface at `/api/v1/llm`.
-Application code uses `LLMService` and normalized Pydantic models; provider SDK
-types are not part of the API. Provider communication uses the provider HTTP APIs
+The backend talks to LLM providers through one provider-independent internal
+service, `LLMService`. It is not exposed as a chat endpoint: the agent harness
+(`services/harness`) uses it in process and streams its answers at
+`/api/v1/llm/answers`. Application code uses `LLMService` and normalized Pydantic
+models; provider SDK types are not part of the API. Provider communication uses the provider HTTP APIs
 through the backend's shared async HTTP client.
 
 ## Architecture
@@ -13,17 +15,22 @@ through the backend's shared async HTTP client.
   Ollama, Azure OpenAI, and Hetzner Inference HTTP APIs to the `LLMProvider`
   protocol.
 - `services/llm/service.py` resolves enabled providers and models and provides
-  completion, streaming, and model-list operations.
-- `api/router_llm.py` exposes the service through FastAPI and encodes stream events
-  as Server-Sent Events (SSE).
+  resolve, completion, and model-list operations. Provider requests are not
+  streamed: the harness streams its own events instead.
+- `services/harness` is the agent harness: it builds the conversation, calls
+  `LLMService`, and yields typed events. Its `ToolRegistry` holds the tools the
+  model will be able to call; tool calling is not wired to the providers yet, so
+  the harness does not emit `tool_call` or `tool_result` events yet.
+- `api/router_llm.py` exposes the harness and the provider list through FastAPI
+  and encodes harness events as Server-Sent Events (SSE).
 - Provider settings use `SecretStr`, and credentials are only used by the backend.
   Prompts and credentials are not logged.
 - Docker Compose passes LLM credentials only to the API service, not migration or
   CAD-worker containers.
 
 Provider adapters are enabled individually and can be used simultaneously. The
-API does not silently select a model: send one in the request or configure that
-provider's `DEFAULT_MODEL`. `LLM_DEFAULT_PROVIDER` is optional.
+answers endpoint always takes the provider and the model from the request.
+`LLM_DEFAULT_PROVIDER` is optional.
 
 ## Configuration
 
@@ -40,9 +47,10 @@ are nested with `__`:
 | Azure OpenAI      | `API_LLM_AZURE_OPENAI__ENABLED`, `API_LLM_AZURE_OPENAI__API_KEY`, `API_LLM_AZURE_OPENAI__BASE_URL`, `API_LLM_AZURE_OPENAI__DEFAULT_MODEL`, `API_LLM_AZURE_OPENAI__MODELS`, `API_LLM_AZURE_OPENAI__TIMEOUT_SECONDS`, `API_LLM_AZURE_OPENAI__OPTIONS` |
 | Hetzner Inference | `API_LLM_HETZNER__ENABLED`, `API_LLM_HETZNER__API_KEY`, `API_LLM_HETZNER__BASE_URL`, `API_LLM_HETZNER__DEFAULT_MODEL`, `API_LLM_HETZNER__MODELS`, `API_LLM_HETZNER__TIMEOUT_SECONDS`, `API_LLM_HETZNER__OPTIONS`                               |
 
-Set `API_LLM_DEFAULT_PROVIDER` to a supported, enabled provider to use it when the
-request omits `provider`. The provider `DEFAULT_MODEL` is the fallback when the
-request omits `model`. Standard provider base URLs are used if `BASE_URL` is
+Set `API_LLM_DEFAULT_PROVIDER` to a supported, enabled provider to use it when
+internal code calls `LLMService` without a provider. The provider
+`DEFAULT_MODEL` is the fallback when internal code omits the model, and it marks
+the default in `GET /llm/providers`. Standard provider base URLs are used if `BASE_URL` is
 omitted, except Azure OpenAI, which requires its resource URL. Ollama does not
 require an API key. `OPTIONS` accepts a JSON object of provider-specific options;
 Azure's `api_version` option defaults to `2024-10-21`.
@@ -105,16 +113,15 @@ configuration. Use deployment secrets and inject them as environment variables.
 
 All routes are under `/api/v1`:
 
-| Method and path                   | Behavior                                                       |
-| --------------------------------- | -------------------------------------------------------------- |
-| `POST /llm/chat`                  | Generate a normalized chat completion                          |
-| `POST /llm/chat/stream`           | Stream normalized chunks as SSE                                |
-| `GET /llm/providers`              | Return enabled providers with default and enabled models, plus default-provider status |
+| Method and path      | Behavior                                                                                |
+| -------------------- | --------------------------------------------------------------------------------------- |
+| `POST /llm/answers`  | Answer a chat message with the agent harness and stream its events as SSE               |
+| `GET /llm/providers` | Return enabled providers with default and enabled models, plus default-provider status |
 
-The endpoint only lists providers that have a configured `DEFAULT_MODEL` and
-at least one enabled model. It returns models configured through `DEFAULT_MODEL`
-and `MODELS` without querying provider catalogs. Each entry includes
-`default_model` and `is_default_provider`.
+The providers endpoint only lists providers that have a configured
+`DEFAULT_MODEL` and at least one enabled model. It returns models configured
+through `DEFAULT_MODEL` and `MODELS` without querying provider catalogs. Each
+entry includes `default_model` and `is_default_provider`.
 
 ```json
 [
@@ -127,100 +134,67 @@ and `MODELS` without querying provider catalogs. Each entry includes
 ]
 ```
 
-Chat requests accept `system`, `user`, and `assistant` messages; optional
-`provider`, `model`, `temperature` (`0`–`2`), `max_tokens`, `top_p` (`0`–`1`),
-and `response_format` (`text` or `json_object`). System messages must precede
-conversation history. The service limits requests to 100 messages, 32,000
-characters per message, 128,000 combined prompt characters, and 32,768 requested
-output tokens. Only enabled providers and their configured enabled models are
-accepted. If omitted, `provider` and `model` use the configured defaults.
+An answer request has a `message` (up to 32,000 characters), a `provider` and a
+`model`. All three are required. The provider must be enabled and the model must
+be one of its enabled models: otherwise the request fails with a problem response
+before the stream starts.
 
 ```sh
-curl http://localhost:8000/api/v1/llm/chat \
+curl -N http://localhost:8080/api/v1/llm/answers \
   -H "Content-Type: application/json" \
   -d '{
-    "provider": "openai",
-    "model": "gpt-4o-mini",
-    "messages": [
-      {"role": "system", "content": "Answer concisely."},
-      {"role": "user", "content": "What is a bearing?"}
-    ],
-    "temperature": 0.2,
-    "max_tokens": 300
-  }'
-```
-
-With Hetzner enabled and configured, the same request contract applies:
-
-```sh
-curl http://localhost:8080/api/v1/llm/chat \
-  -H "Content-Type: application/json" \
-  -d '{
-    "provider": "hetzner",
-    "model": "Qwen/Qwen3.6-35B-A3B-FP8",
-    "messages": [{"role": "user", "content": "Explain a gear train."}]
-  }'
-```
-
-Google Gemini uses the same provider-neutral chat endpoint:
-
-```sh
-curl http://localhost:8080/api/v1/llm/chat \
-  -H "Content-Type: application/json" \
-  -d '{
-    "provider": "google",
-    "model": "gemini-3.6-flash",
-    "messages": [{"role": "user", "content": "Explain a gear train."}]
-  }'
-```
-
-Ollama uses the same provider-neutral chat endpoint:
-
-```sh
-curl -N http://localhost:8080/api/v1/llm/chat/stream \
-  -H "Content-Type: application/json" \
-  -d '{
+    "message": "Explain a gear train.",
     "provider": "ollama",
-    "model": "llama3.1:latest",
-    "messages": [{"role": "user", "content": "Explain a gear train."}]
+    "model": "llama3.1:latest"
   }'
 ```
 
-Make sure the model is installed in Ollama first, for example with
-`ollama pull llama3.2`. The requested model must match an installed Ollama model
-tag.
+For Ollama, make sure the model is installed first, for example with
+`ollama pull llama3.1`.
 
-Each stream event is `data: <JSON>\n\n` with `provider`, `model`, `content`, and
-optional `finish_reason` and `usage`. The normal end marker is
-`data: [DONE]\n\n`. An upstream failure after streaming starts is sent as an
-`event: error` with a safe application error code and detail. Disconnecting the
-client cancels the upstream stream. Finish reasons are normalized to `stop`,
-`length`, `content_filter`, or `tool_calls` when recognized; unknown values are
-lowercased and preserved.
+Each stream event is named after its type, and its data is a JSON object with
+the same `type`:
+
+| Event         | Data                                                                    |
+| ------------- | ----------------------------------------------------------------------- |
+| `text`        | `content`: the text the model answered in one step                      |
+| `tool_call`   | `call`: `id`, `name` and `arguments` of a tool the model runs           |
+| `tool_result` | `call_id`, `content` and `is_error` of a finished tool call             |
+| `done`        | `provider`, `model`, `finish_reason` and `usage`: the answer is complete |
+| `error`       | `code` and `detail`: the answer failed after the stream started         |
+
+A stream ends with exactly one `done` or `error` event. Disconnecting the client
+cancels the running provider request. Finish reasons are normalized to `stop`, `length`,
+`content_filter`, or `tool_calls` when recognized; unknown values are lowercased
+and preserved.
 
 ## Errors and reliability
 
-Non-streaming errors follow the application's RFC 9457 `application/problem+json`
-format and include an `errorCode` extension. Common codes include
-`invalid_provider`, `provider_disabled`, `unsupported_model`,
-`provider_authentication_failed`, `provider_rate_limited`, `provider_timeout`,
-`provider_unavailable`, `invalid_llm_request`, and `context_length_exceeded`.
-Upstream messages and credentials are not returned.
+Errors before the stream starts follow the application's RFC 9457
+`application/problem+json` format and include an `errorCode` extension:
+`invalid_provider`, `provider_disabled`, `unsupported_model`, or a request
+validation error.
+
+Failures after the stream starts are sent as an `error` event. Its `code` is one
+of `provider_authentication_failed`, `provider_rate_limited`, `provider_timeout`,
+`provider_unavailable`, `invalid_llm_request`,
+`context_length_exceeded`, or `harness_failed` for an unexpected failure, which is
+logged. Upstream messages and credentials are not returned.
 
 Provider timeouts are configurable. Automatic retries are intentionally not
 performed for generation requests: replaying a timed-out request can generate
 duplicate work and charges. The application currently has no authentication or
-rate-limiting middleware; the LLM endpoints inherit that existing API behavior.
+rate-limiting middleware; the LLM routes inherit that existing API behavior.
 Deploy behind the application's trusted access boundary and apply rate limits
 before exposing these routes to untrusted clients.
 
 ## Adding a provider
 
 1. Implement `LLMProvider` in `services/llm/providers.py`, normalizing completion,
-   model-list, stream chunks, and upstream errors to the existing LLM models.
+   model-list, and upstream errors to the existing LLM models.
 2. Add its `LLMProviderSettings` field and name mapping in `Settings`.
 3. Register its adapter in `_PROVIDER_TYPES` in `services/llm/service.py`.
-4. Add mocked HTTP tests for request mapping, normalization, errors, streaming,
+4. Add mocked HTTP tests for request mapping, normalization, errors,
    and model listing. Do not call provider services in automated tests.
 
 The application depends only on `LLMService` and normalized model types; endpoint

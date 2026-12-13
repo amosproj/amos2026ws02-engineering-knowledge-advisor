@@ -1,11 +1,10 @@
 import json
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import Mapping
 from typing import Protocol
 
 import httpx2
 
 from config.settings import LLMProviderSettings
-from services.llm.constants import STREAM_DONE
 from services.llm.errors import (
     ContextLengthError,
     InvalidLLMRequestError,
@@ -13,10 +12,9 @@ from services.llm.errors import (
     ProviderRateLimitError,
     ProviderTimeoutError,
     ProviderUnavailableError,
-    StreamingInterruptedError,
     UnsupportedModelError,
 )
-from services.llm.models import ChatRequest, ChatResponse, ChatStreamChunk, TokenUsage
+from services.llm.models import ChatRequest, ChatResponse, TokenUsage
 
 ProviderName = str
 _RESERVED_OPTIONS: frozenset[str] = frozenset(
@@ -37,10 +35,6 @@ class LLMProvider(Protocol):
     name: ProviderName
 
     async def complete(self, request: ChatRequest, model: str) -> ChatResponse: ...
-
-    def stream(
-        self, request: ChatRequest, model: str
-    ) -> AsyncGenerator[ChatStreamChunk]: ...
 
     async def list_models(self) -> list[str]: ...
 
@@ -255,67 +249,3 @@ class HTTPProvider:
 
     async def list_models(self) -> list[str]:
         return []
-
-    def stream(
-        self, request: ChatRequest, model: str
-    ) -> AsyncGenerator[ChatStreamChunk]:
-        return self._stream(request, model)
-
-    async def _stream(
-        self, request: ChatRequest, model: str
-    ) -> AsyncGenerator[ChatStreamChunk]:
-        response_received: bool = False
-        try:
-            async with self.client.stream(
-                "POST",
-                self.completions_url(model),
-                json={**self._request_payload(request, model), "stream": True},
-                headers=self.completion_headers(),
-                timeout=self.config.timeout_seconds,
-            ) as response:
-                response_received = True
-                if not response.is_success:
-                    await response.aread()
-                    self._raise_for_status(response)
-                async for line in response.aiter_lines():
-                    chunk: ChatStreamChunk | None = self._parse_stream_line(
-                        line, request, model
-                    )
-                    if chunk is not None:
-                        yield chunk
-        except httpx2.TimeoutException as exc:
-            raise ProviderTimeoutError() from exc
-        except httpx2.RequestError as exc:
-            if not response_received:
-                raise ProviderUnavailableError() from exc
-            raise StreamingInterruptedError() from exc
-
-    def _parse_stream_line(
-        self, line: str, request: ChatRequest, model: str
-    ) -> ChatStreamChunk | None:
-        if not line.startswith("data:"):
-            return None
-        data: str = line[5:].strip()
-        if data == STREAM_DONE:
-            return None
-        return self._parse_stream_data(data, request, model)
-
-    def _parse_stream_data(
-        self, data: str, request: ChatRequest, model: str
-    ) -> ChatStreamChunk | None:
-        raise NotImplementedError
-
-    def _chunk(
-        self,
-        content: str = "",
-        finish_reason: str | None = None,
-        usage: TokenUsage | None = None,
-        model: str = "",
-    ) -> ChatStreamChunk:
-        return ChatStreamChunk(
-            provider=self.name,
-            model=model,
-            content=content,
-            finish_reason=finish_reason,
-            usage=usage,
-        )
