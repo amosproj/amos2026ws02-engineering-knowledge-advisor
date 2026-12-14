@@ -3,6 +3,7 @@ import { ArrowUp02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { cn } from 'cn'
 
+import { Markdown } from '../markdown'
 import { Bubble, BubbleContent, BubbleGroup } from '../../molecules/bubble'
 import {
     InputGroup,
@@ -63,23 +64,24 @@ export function Chat({
                     </div>
                 ) : (
                     <BubbleGroup>
-                        {messages.map((message) => {
-                            const own = message.role === 'user'
-                            return (
-                                <Bubble
-                                    key={message.id}
-                                    align={own ? 'end' : 'start'}
-                                    variant={own ? 'default' : 'muted'}
-                                >
+                        {messages.map((message) =>
+                            message.role === 'user' ? (
+                                <Bubble key={message.id} align="end">
                                     <BubbleContent className="wrap-anywhere whitespace-pre-wrap">
-                                        <span className="sr-only">
-                                            {own ? 'You: ' : 'Assistant: '}
-                                        </span>
+                                        <span className="sr-only">You: </span>
                                         {message.content}
                                     </BubbleContent>
                                 </Bubble>
-                            )
-                        })}
+                            ) : (
+                                <div
+                                    key={message.id}
+                                    className="max-w-[80%] min-w-0 self-start py-2.5 text-sm"
+                                >
+                                    <span className="sr-only">Assistant: </span>
+                                    <Markdown>{message.content}</Markdown>
+                                </div>
+                            ),
+                        )}
                     </BubbleGroup>
                 )}
             </div>
