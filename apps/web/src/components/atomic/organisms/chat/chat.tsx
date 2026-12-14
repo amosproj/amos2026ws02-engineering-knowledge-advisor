@@ -1,10 +1,18 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
-import { ArrowUp02Icon, Delete02Icon, RepeatIcon, SquareIcon } from '@hugeicons/core-free-icons'
+import {
+    Alert02Icon,
+    ArrowUp02Icon,
+    Delete02Icon,
+    RepeatIcon,
+    SquareIcon,
+} from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { cn } from 'cn'
 
 import { Button } from '../../atoms/button'
+import { CopyButton } from '../../atoms/copy-button'
 import { Spinner } from '../../atoms/spinner'
+import { Alert, AlertDescription, AlertTitle } from '../../molecules/alert'
 import { Bubble, BubbleContent, BubbleGroup } from '../../molecules/bubble'
 import {
     InputGroup,
@@ -14,6 +22,8 @@ import {
 } from '../../molecules/input-group'
 import { ConfirmationPopup } from '../confirmation-popup'
 import { Markdown } from '../markdown'
+import { ChatActivities } from './activities/chat-activities'
+import { visibleActivities } from './activities/registry'
 import type { ChatTurn } from './chat-model'
 import { ChatModelSelect } from './chat-model-select'
 import type { UseChatResult } from './use-chat'
@@ -37,12 +47,18 @@ export function Chat({
 }: ChatProps) {
     const { turns, draft } = chat.conversation
     const logRef = useRef<HTMLDivElement>(null)
+    const atBottomRef = useRef(true)
+    const composingRef = useRef(false)
     const last = turns.at(-1)
+    const lastIdRef = useRef(last?.id)
 
     useLayoutEffect(() => {
         const log = logRef.current
-        if (log) log.scrollTop = log.scrollHeight
-    }, [turns.length, last?.status])
+        const sent = last?.id !== lastIdRef.current && last?.status === 'pending'
+        lastIdRef.current = last?.id
+        if (sent) atBottomRef.current = true
+        if (log && atBottomRef.current) log.scrollTop = log.scrollHeight
+    }, [turns, last])
 
     return (
         <div className={cn('flex min-h-0 flex-1 flex-col', className)}>
@@ -51,6 +67,11 @@ export function Chat({
                 role="log"
                 aria-label={label}
                 className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3"
+                onScroll={(event) => {
+                    const log = event.currentTarget
+                    atBottomRef.current =
+                        log.scrollHeight - log.scrollTop - log.clientHeight < SCROLL_THRESHOLD
+                }}
             >
                 {turns.length === 0 ? (
                     <div className="text-muted-foreground flex min-h-full items-center justify-center p-4 text-center text-sm text-balance wrap-anywhere">
@@ -102,9 +123,11 @@ export function Chat({
                         maxLength={chat.maxLength}
                         className="max-h-48 min-h-14 px-4 pt-3.5 pb-0"
                         onChange={(event) => chat.setDraft(event.target.value)}
+                        onCompositionStart={() => (composingRef.current = true)}
+                        onCompositionEnd={() => setTimeout(() => (composingRef.current = false))}
                         onKeyDown={(event) => {
                             if (event.key !== 'Enter' || event.shiftKey) return
-                            if (event.nativeEvent.isComposing || event.keyCode === 229) return
+                            if (event.nativeEvent.isComposing || composingRef.current) return
                             event.preventDefault()
                             chat.send()
                         }}
@@ -160,13 +183,45 @@ export function Chat({
     )
 }
 
-const STOPPED_MESSAGES: Partial<Record<ChatTurn['status'], string>> = {
-    cancelled: 'Stopped.',
-    interrupted: 'The connection was interrupted.',
+const SCROLL_THRESHOLD = 24
+const tokenFormat = new Intl.NumberFormat('en')
+
+const ERROR_TITLES: Partial<Record<ChatTurn['status'], string>> = {
+    failed: "Couldn't generate an answer",
+    interrupted: 'Connection interrupted',
+}
+
+function turnError(turn: ChatTurn) {
+    if (turn.status === 'interrupted') return 'The answer stopped before it was complete.'
+    return turn.status === 'failed' ? turn.error?.message : undefined
+}
+
+function AnswerDetails({ turn }: { turn: ChatTurn }) {
+    const tokens = turn.result?.usage?.total_tokens
+    const details = [
+        turn.result?.model,
+        tokens != null && `${tokenFormat.format(tokens)} ${tokens === 1 ? 'token' : 'tokens'}`,
+    ].filter(Boolean)
+    return (
+        <div className="text-muted-foreground flex min-w-0 items-center gap-1 text-xs">
+            {details.length > 0 ? (
+                <span title={details.join(' · ')} className="min-w-0 truncate">
+                    {details.join(' · ')}
+                </span>
+            ) : null}
+            <CopyButton
+                value={turn.answer}
+                label="Copy answer"
+                copiedLabel="Answer copied"
+                className="shrink-0"
+            />
+        </div>
+    )
 }
 
 function Turn({ turn, retry }: { turn: ChatTurn; retry: ReactNode }) {
-    const notice = turn.status === 'failed' ? turn.error?.message : STOPPED_MESSAGES[turn.status]
+    const errorTitle = ERROR_TITLES[turn.status]
+    const isCompleted = turn.status === 'completed'
     return (
         <>
             <Bubble align="end">
@@ -175,28 +230,42 @@ function Turn({ turn, retry }: { turn: ChatTurn; retry: ReactNode }) {
                     {turn.question}
                 </BubbleContent>
             </Bubble>
-            <div className="grid max-w-[80%] min-w-0 gap-2 self-start py-2.5 text-sm">
+            <div className="grid min-w-0 gap-2 py-2.5 text-sm">
                 <span className="sr-only">Assistant: </span>
+                <ChatActivities turn={turn} />
                 {turn.answer.trim() ? <Markdown>{turn.answer}</Markdown> : null}
-                {turn.status === 'pending' ? (
+                {turn.status === 'pending' && visibleActivities(turn.activities).length === 0 ? (
                     <p className="text-muted-foreground flex items-center gap-2">
                         <Spinner aria-hidden />
                         Generating the answer…
                     </p>
                 ) : null}
-                {notice ? (
-                    <p
-                        className={cn(
-                            'wrap-anywhere',
-                            turn.status === 'cancelled'
-                                ? 'text-muted-foreground'
-                                : 'text-destructive',
-                        )}
-                    >
-                        {notice}
-                    </p>
+                {errorTitle ? (
+                    <Alert variant="destructive">
+                        <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} />
+                        <AlertTitle className="wrap-anywhere">{errorTitle}</AlertTitle>
+                        <AlertDescription className="wrap-anywhere">
+                            {turnError(turn)}
+                        </AlertDescription>
+                        {retry ? <div className="col-start-2 mt-2">{retry}</div> : null}
+                    </Alert>
                 ) : null}
-                {retry ? <div>{retry}</div> : null}
+                {turn.status === 'cancelled' ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-muted-foreground">Stopped.</p>
+                        {retry}
+                    </div>
+                ) : null}
+                {isCompleted && turn.result?.finishReason === 'length' ? (
+                    <Alert>
+                        <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} />
+                        <AlertTitle>Answer truncated</AlertTitle>
+                        <AlertDescription>
+                            The answer reached the model's length limit.
+                        </AlertDescription>
+                    </Alert>
+                ) : null}
+                {isCompleted ? <AnswerDetails turn={turn} /> : null}
             </div>
         </>
     )
