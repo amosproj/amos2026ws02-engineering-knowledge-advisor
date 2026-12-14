@@ -1,4 +1,5 @@
 import json
+import re
 from uuid import uuid4
 
 from services import (
@@ -11,6 +12,9 @@ from services import (
     ToolMessage,
 )
 from services.llm.providers.base import INVALID_RESPONSE, HTTPProvider
+
+# These models reject function tools on chat completions unless reasoning is off.
+_NO_REASONING_FOR_TOOLS: re.Pattern[str] = re.compile(r"gpt-(5\.\d|[6-9])")
 
 
 class OpenAIProvider(HTTPProvider):
@@ -27,6 +31,8 @@ class OpenAIProvider(HTTPProvider):
             payload["max_completion_tokens"] = payload.pop("max_tokens")
         if request.tools:
             payload["tools"] = self._function_tools(request.tools)
+            if self.name == "openai" and _NO_REASONING_FOR_TOOLS.match(model):
+                payload["reasoning_effort"] = "none"
         return payload
 
     def _message(self, message: ChatMessage) -> dict[str, object]:
