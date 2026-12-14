@@ -19,8 +19,10 @@ CONVERSATION_SECTION: str = (
     " before relying on details from earlier answers."
 )
 FORMAT_SECTION: str = (
-    "# Format\nAnswer concisely, in the language of the user's message. Use"
-    " Markdown lists or tables only when they help."
+    "# Format\nYour answer is rendered as GitHub-flavored Markdown. Answer"
+    " concisely, in the language of the user's message. Use short headings,"
+    " lists and tables when they help."
+    " DO NOT use HTML or LaTeX"
 )
 CONSTRAINTS_SECTION: str = (
     "# Constraints\n"
