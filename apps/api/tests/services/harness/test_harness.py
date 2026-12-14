@@ -22,7 +22,8 @@ from services import (
     UserMessage,
 )
 from services.harness.registry import Tool, ToolRegistry
-from services.harness.service import CONVERSATION_SECTION, MAX_STEPS, AgentHarness
+from services.harness.service import MAX_STEPS, AgentHarness
+from services.harness.system_prompt import CONVERSATION_SECTION
 from services.json_types import JsonObject
 
 
