@@ -1,4 +1,13 @@
-import { createContext, use, useEffect, useMemo, useReducer, useState, type ReactNode } from 'react'
+import {
+    createContext,
+    use,
+    useEffect,
+    useMemo,
+    useReducer,
+    useRef,
+    useState,
+    type ReactNode,
+} from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { providersQueryOptions } from '@queries/rest/providers-api'
 
@@ -21,6 +30,7 @@ import {
     type ModelChoice,
 } from './chat-model'
 import { createChatRunner, type ChatRunner } from './chat-runner'
+import { loadConversations, saveConversations } from './chat-storage'
 
 type ChatActions = ChatRunner & { dispatch: (action: ChatAction) => void }
 type ChatPartKeys = { dirty: readonly string[]; started: readonly string[] }
@@ -34,7 +44,8 @@ const isStarted = (conversation: Conversation) =>
     hasDraft(conversation) || conversation.turns.length > 0
 
 export function ChatProvider({ children }: { children: ReactNode }) {
-    const [state, dispatch] = useReducer(chatReducer, {})
+    const [state, dispatch] = useReducer(chatReducer, undefined, loadConversations)
+    const saved = useRef(state)
     const [actions] = useState<ChatActions>(() => ({ ...createChatRunner(dispatch), dispatch }))
     const dirty = partKeysOf(state, hasDraft).join('\n')
     const started = partKeysOf(state, isStarted).join('\n')
@@ -46,7 +57,23 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         [dirty, started],
     )
 
+    const isPending = Object.values(state).some(
+        (conversation) => conversation.turns.at(-1)?.status === 'pending',
+    )
+
     useEffect(() => actions.cancelAll, [actions])
+
+    useEffect(() => {
+        saveConversations(saved.current, state)
+        saved.current = state
+    }, [state])
+
+    useEffect(() => {
+        if (!isPending) return
+        const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault()
+        window.addEventListener('beforeunload', onBeforeUnload)
+        return () => window.removeEventListener('beforeunload', onBeforeUnload)
+    }, [isPending])
 
     return (
         <ChatActionsContext value={actions}>

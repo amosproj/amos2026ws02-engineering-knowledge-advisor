@@ -12,7 +12,7 @@ export const requestSchema = z.object({
         .optional(),
 })
 
-const usage = z.object({
+export const usageSchema = z.object({
     prompt_tokens: z.int().nullish(),
     completion_tokens: z.int().nullish(),
     total_tokens: z.int().nullish(),
@@ -38,7 +38,7 @@ export const eventSchema = z.discriminatedUnion('type', [
         provider: z.string(),
         model: z.string(),
         finish_reason: z.string().nullish(),
-        usage: usage.nullish(),
+        usage: usageSchema.nullish(),
     }),
     z.object({ type: z.literal('error'), code: z.string(), detail: z.string() }),
 ])
