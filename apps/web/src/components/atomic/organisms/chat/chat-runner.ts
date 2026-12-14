@@ -13,6 +13,7 @@ export type ChatRequest = {
 export type ChatRunner = ReturnType<typeof createChatRunner>
 
 export function createChatRunner(dispatch: (action: ChatAction) => void) {
+    const idPrefix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
     let nextId = 0
     const running = new Map<string, { turnId: string; controller: AbortController }>()
 
@@ -40,7 +41,7 @@ export function createChatRunner(dispatch: (action: ChatAction) => void) {
     return {
         start(key: string, { question, model, body }: ChatRequest, retry: boolean) {
             if (running.has(key)) return false
-            const turnId = String(++nextId)
+            const turnId = `${idPrefix}-${++nextId}`
             const controller = new AbortController()
             running.set(key, { turnId, controller })
             dispatch({
