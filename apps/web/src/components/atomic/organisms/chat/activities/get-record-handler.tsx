@@ -74,8 +74,10 @@ export class GetRecordHandler extends ToolHandler<GetRecordArgs, JsonLdNode> {
                         Show JSON
                         <Chevron />
                     </CollapsibleTrigger>
-                    <CollapsibleContent className="mt-1">
-                        <CodeBlock>{JSON.stringify(record, null, 2)}</CodeBlock>
+                    <CollapsibleContent>
+                        <div className="pt-1">
+                            <CodeBlock>{JSON.stringify(record, null, 2)}</CodeBlock>
+                        </div>
                     </CollapsibleContent>
                 </Collapsible>
             </DetailSection>
