@@ -26,9 +26,11 @@ def test_record_classes_and_anchor_are_read():
         "AssemblyInstance",
         "CadFile",
         "KnowledgeItem",
+        "Guideline",
     ]
     assert onto.anchor_class == "AssemblyGroup"
-    assert onto.extractable_classes == ["KnowledgeItem"]
+    assert onto.extractable_classes == ["KnowledgeItem", "Guideline"]
+    assert onto.guideline_classes == ["Guideline"]
     assert onto.classes == {*onto.record_classes, "AssemblyProperties"}
     assert onto.properties[("AssemblyGroup", "name")].identity
     assert onto.properties[("KnowledgeItem", "appliesTo")].is_parent_link
@@ -42,6 +44,7 @@ def test_record_classes_and_anchor_are_read():
         "AssemblyInstance": ["name", "path"],
         "CadFile": [],
         "KnowledgeItem": [],
+        "Guideline": [],
     }
 
 
@@ -148,25 +151,20 @@ def test_file_on_a_class_that_is_no_record_class_is_refused():
 
 
 @pytest.mark.parametrize(
-    ("class_id", "annotations", "keywords"),
+    ("class_id", "keywords"),
     [
-        ("og:AssemblyProperties", {}, ("AssemblyProperties", "guideline", "record")),
-        ("og:AssemblyGroup", {}, ("AssemblyGroup", "guideline", "anchor")),
-        (
-            "og:KnowledgeItem",
-            {"og:guidelineWhen": {"source": ["manual"]}},
-            ("KnowledgeItem", "guideline", "guidelineWhen"),
-        ),
+        ("og:AssemblyProperties", ("AssemblyProperties", "guideline", "record")),
+        ("og:AssemblyGroup", ("AssemblyGroup", "guideline", "anchor")),
     ],
-    ids=["no record class", "anchor", "next to guidelineWhen"],
+    ids=["no record class", "anchor"],
 )
 def test_a_misplaced_guideline_flag_is_refused(
-    class_id: str, annotations: dict[str, Any], keywords: tuple[str, ...]
+    class_id: str, keywords: tuple[str, ...]
 ):
     document: dict[str, Any] = load_document()
     for item in document["@graph"]:
         if item["@id"] == class_id:
-            item.update({"og:guideline": True, **annotations})
+            item["og:guideline"] = True
     with pytest.raises(OntologyError) as raised:
         Ontology.from_jsonld(document)
     assert_mentions(str(raised.value), *keywords)
@@ -360,40 +358,6 @@ def test_an_item_without_a_required_key_is_refused(
     assert_mentions(str(raised.value), *keywords)
 
 
-def test_guideline_when_naming_properties_its_class_lacks_is_refused():
-    document: dict[str, Any] = load_document()
-    for item in document["@graph"]:
-        if item["@id"] == "og:KnowledgeItem":
-            item["og:guidelineWhen"] = {
-                "source": ["manual"],
-                "scop": ["global"],
-                "dimensions": ["12"],
-            }
-    with pytest.raises(OntologyError) as raised:
-        Ontology.from_jsonld(document)
-    assert_mentions(str(raised.value), "KnowledgeItem", "scop", "dimensions")
-
-
-@pytest.mark.parametrize(
-    ("conditions", "keywords"),
-    [
-        (["global"], ("KnowledgeItem", "guidelineWhen")),
-        ({"scope": "global"}, ("KnowledgeItem", "scope", "global")),
-        ({"scope": [1]}, ("KnowledgeItem", "scope")),
-    ],
-)
-def test_guideline_when_of_the_wrong_shape_is_refused(
-    conditions: JsonValue, keywords: tuple[str, ...]
-):
-    document: dict[str, Any] = load_document()
-    for item in document["@graph"]:
-        if item["@id"] == "og:KnowledgeItem":
-            item["og:guidelineWhen"] = conditions
-    with pytest.raises(OntologyError) as raised:
-        Ontology.from_jsonld(document)
-    assert_mentions(str(raised.value), *keywords)
-
-
 @pytest.mark.parametrize(
     ("annotations", "keywords"),
     [
@@ -456,6 +420,7 @@ def test_bucket_definitions_and_multiple_values():
         "og:appliesToInstance",
     }
     buckets = next(p for p in graph if p["@id"] == "og:buckets")
+    assert buckets["domain"] == ["og:KnowledgeItem", "og:Guideline"]
     assert buckets["range"] == "schema:Text"
     assert [entry["id"] for entry in buckets["enum"]] == [
         "purpose",

@@ -26,7 +26,6 @@ from services.ograg.ontology.names import (
     OG_EXTRACTABLE,
     OG_FILE,
     OG_GUIDELINE,
-    OG_GUIDELINE_WHEN,
     OG_IDENTITY,
     OG_MAX_PER_PARENT,
     OG_PARENT_LINK,
@@ -84,13 +83,6 @@ ERROR_GUIDELINE_NOT_RECORD: str = (
 ERROR_GUIDELINE_ON_ANCHOR: str = (
     f"the anchor class {{cls!r}} cannot be marked {OG_GUIDELINE!r}"
 )
-ERROR_GUIDELINE_AND_WHEN: str = f"{{cls!r}} is marked {OG_GUIDELINE!r}: {OG_GUIDELINE_WHEN!r} would never decide anything"
-ERROR_GUIDELINE_WHEN_ON_RECORD: str = (
-    f"{OG_GUIDELINE_WHEN!r} of {{cls!r}} must be on a record class"
-)
-ERROR_GUIDELINE_WHEN_UNKNOWN_PROPS: str = f"{OG_GUIDELINE_WHEN!r} of {{cls!r}} names properties the class does not have: {{prop_names}}"
-ERROR_GUIDELINE_WHEN_NOT_OBJECT: str = f"{OG_GUIDELINE_WHEN!r} of {{cls!r}} must be an object of 'property -> list of values', found {{found!r}}"
-ERROR_GUIDELINE_WHEN_NOT_TEXTS: str = f"{OG_GUIDELINE_WHEN!r} of {{cls!r}} needs a list of texts for {{prop_name!r}}, found {{found!r}}"
 
 
 class OntologyError(ValueError):
@@ -235,7 +227,6 @@ class Declarations:
     flags: dict[str, list[str]] = field(
         default_factory=lambda: {flag: [] for flag in CLASS_FLAGS}
     )
-    guideline_when: dict[str, dict[str, list[str]]] = field(default_factory=dict)
     class_labels: dict[str, ClassLabel] = field(default_factory=dict)
 
     @property
@@ -289,29 +280,6 @@ class Declarations:
         for flag, flagged in self.flags.items():
             if item.get(flag) is True:
                 flagged.append(name)
-        if OG_GUIDELINE_WHEN in item:
-            self.guideline_when[name] = self._parse_guideline_when(
-                name, item[OG_GUIDELINE_WHEN]
-            )
-
-    def _parse_guideline_when(
-        self, cls: str, conditions: JsonValue
-    ) -> dict[str, list[str]]:
-        if not isinstance(conditions, dict):
-            raise OntologyError(
-                ERROR_GUIDELINE_WHEN_NOT_OBJECT.format(cls=cls, found=conditions)
-            )
-        parsed: dict[str, list[str]] = {}
-        for prop_name, values in conditions.items():
-            texts: list[str] | None = _get_texts(values)
-            if texts is None:
-                raise OntologyError(
-                    ERROR_GUIDELINE_WHEN_NOT_TEXTS.format(
-                        cls=cls, prop_name=prop_name, found=values
-                    )
-                )
-            parsed[prop_name] = texts
-        return parsed
 
     def _parse_property(self, name: str, item: Mapping[str, JsonValue]) -> None:
         """Adds the property ``name`` to each class of ``item``'s domain."""
@@ -423,7 +391,6 @@ class Declarations:
         self._validate_guideline_classes()
         self._validate_properties()
         self._validate_parent_links()
-        self._validate_guideline_when()
 
     def _validate_parent_links(self) -> None:
         """
@@ -490,8 +457,6 @@ class Declarations:
             # the anchor groups the facts that answer, guidelines are checked after the answer
             if cls in self.anchor_classes:
                 raise OntologyError(ERROR_GUIDELINE_ON_ANCHOR.format(cls=cls))
-            if cls in self.guideline_when:
-                raise OntologyError(ERROR_GUIDELINE_AND_WHEN.format(cls=cls))
 
     def _validate_properties(self) -> None:
         for prop in self.properties.values():
@@ -522,24 +487,5 @@ class Declarations:
                 raise OntologyError(
                     ERROR_MAX_PER_PARENT_NOT_PARENT_EDGE.format(
                         domain=prop.domain, name=prop.name
-                    )
-                )
-
-    def _validate_guideline_when(self) -> None:
-        for cls, conditions in self.guideline_when.items():
-            # class of condition must be a record
-            if cls not in self.record_classes:
-                raise OntologyError(ERROR_GUIDELINE_WHEN_ON_RECORD.format(cls=cls))
-
-            # conditions may only name properties of the class
-            unknown_prop_names: list[str] = [
-                prop_name
-                for prop_name in conditions
-                if (cls, prop_name) not in self.properties
-            ]
-            if unknown_prop_names:
-                raise OntologyError(
-                    ERROR_GUIDELINE_WHEN_UNKNOWN_PROPS.format(
-                        cls=cls, prop_names=unknown_prop_names
                     )
                 )
