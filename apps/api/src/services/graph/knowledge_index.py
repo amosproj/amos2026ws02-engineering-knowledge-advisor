@@ -2,14 +2,19 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
 from typing import override
+from uuid import UUID
 
+import numpy as np
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from config.settings import SearchSettings
 from services import (
     EmbeddingService,
     FactRow,
+    FactView,
     GraphStore,
+    HypernodeView,
+    JsonValue,
     KnowledgeIndex,
     Record,
     Retrieval,
@@ -17,6 +22,7 @@ from services import (
     VectorKind,
     VectorStore,
 )
+from services.graph.fact_selector import select_facts
 from services.graph.graph_builder import GraphBuilder, PropertyPair, VectorBatch
 from services.ograg.ontology import Ontology, Property
 from services.postgres.index_queue import PgIndexQueue
@@ -132,4 +138,94 @@ class PgKnowledgeIndex(KnowledgeIndex):
 
     @override
     async def retrieve_facts(self, query: str, settings: SearchSettings) -> Retrieval:
-        raise NotImplementedError("knowledge graph retrieval is not implemented yet")
+        if not query.strip():
+            return Retrieval([], 0.0)
+
+        lexical_hits: list[
+            tuple[HypernodeView, float]
+        ] = await self.graph.search_lexical_hypernodes(
+            query, settings.lexical_min_similarity, settings.top_k
+        )
+        query_embedding: np.ndarray = await self.embeddings.embed_query(query)
+        value_hits: list[tuple[UUID, float]] = await self.vectors.search_vectors(
+            VectorKind.VALUE, query_embedding, settings.candidate_pool
+        )
+        key_hits: list[tuple[UUID, float]] = await self.vectors.search_vectors(
+            VectorKind.KEY, query_embedding, settings.top_k
+        )
+        best_similarity: float = max(
+            (score for _, score in [*value_hits, *key_hits]), default=0.0
+        )
+        best_lexical: float = max((score for _, score in lexical_hits), default=0.0)
+        if (
+            best_similarity < settings.min_similarity
+            and best_lexical < settings.lexical_min_similarity
+        ):
+            return Retrieval([], best_similarity, best_lexical)
+
+        value_vector_ids: list[UUID] = self._qualified_vector_ids(
+            value_hits, settings.min_similarity, settings.top_k
+        )
+        key_vector_ids: list[UUID] = self._qualified_vector_ids(
+            key_hits, settings.min_similarity, settings.top_k
+        )
+        hypernodes: list[HypernodeView] = await self.graph.get_hypernodes_by_vectors(
+            key_vector_ids, value_vector_ids
+        )
+        node_by_id: dict[UUID, HypernodeView] = {}
+        node_scores: dict[UUID, float] = {}
+        value_vector_id_set: set[UUID] = set(value_vector_ids)
+        key_vector_id_set: set[UUID] = set(key_vector_ids)
+        value_scores: dict[UUID, float] = {
+            vector_id: score
+            for vector_id, score in value_hits
+            if vector_id in value_vector_id_set
+        }
+        key_scores: dict[UUID, float] = {
+            vector_id: score
+            for vector_id, score in key_hits
+            if vector_id in key_vector_id_set
+        }
+        for node in hypernodes:
+            scores: list[float] = []
+            if node.key_vid in key_scores:
+                scores.append(key_scores[node.key_vid])
+            if node.value_vid is not None and node.value_vid in value_scores:
+                scores.append(value_scores[node.value_vid])
+            if scores:
+                node_by_id[node.id] = node
+                node_scores[node.id] = max(scores)
+
+        for node, score in lexical_hits:
+            node_by_id[node.id] = node
+            node_scores[node.id] = max(node_scores.get(node.id, 0.0), score)
+
+        ranked_node_ids: list[UUID] = sorted(
+            node_scores, key=lambda node_id: (-node_scores[node_id], node_id)
+        )
+        if not ranked_node_ids:
+            return Retrieval([], best_similarity, best_lexical)
+
+        selected_nodes: list[HypernodeView] = [
+            node_by_id[node_id] for node_id in ranked_node_ids
+        ]
+        fact_ids: list[int] = await self.graph.get_fact_ids(ranked_node_ids)
+        candidates: list[FactView] = await self.graph.get_facts(fact_ids)
+        matched_pairs: set[tuple[str, str]] = {
+            (node.key, node.value) for node in selected_nodes
+        }
+        selected: list[FactView] = select_facts(
+            candidates, matched_pairs, settings.max_edges
+        )
+        return Retrieval(selected, best_similarity, best_lexical)
+
+    @staticmethod
+    def _qualified_vector_ids(
+        hits: Sequence[tuple[UUID, float]], threshold: float, limit: int
+    ) -> list[UUID]:
+        ranked_ids: list[UUID] = [
+            vector_id
+            for vector_id, score in sorted(hits, key=lambda hit: (-hit[1], hit[0]))
+            if score >= threshold
+        ]
+        return list(dict.fromkeys(ranked_ids))[:limit]

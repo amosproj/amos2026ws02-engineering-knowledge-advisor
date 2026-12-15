@@ -2,13 +2,31 @@ from collections.abc import Sequence
 from typing import cast, override
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from sqlalchemy import CursorResult, Result, Row, Select, delete, select
+from sqlalchemy import (
+    ColumnElement,
+    CursorResult,
+    Result,
+    Row,
+    Select,
+    delete,
+    func,
+    or_,
+    select,
+)
 from sqlalchemy.dialects.postgresql import Insert, insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from db.models import FactModel, FactNodeModel, HypernodeModel
 from db.names import CommonColumn, FactColumn, FactNodeColumn, HypernodeColumn
-from services import FactRow, FactView, GraphStore, HypernodeSpec, Tx
+from services import (
+    FactRow,
+    FactView,
+    GraphStore,
+    HypernodeSpec,
+    HypernodeView,
+    Lane,
+    Tx,
+)
 from services.postgres.shared import Conditions, Statements
 from services.postgres.transaction import BATCH_SIZE, get_batches, get_transaction
 
@@ -132,12 +150,13 @@ class PgGraphStore(GraphStore):
         if not fact_ids:
             return []
         async with get_transaction(self.sessions, None) as session:
-            stmt: Select[int, str, str | None, str, str, str] = (
+            stmt: Select[int, str, str | None, str, str, str, str] = (
                 select(
                     FactModel.id,
                     FactModel.record_id,
                     FactModel.anchor_id,
                     FactModel.text,
+                    FactModel.sort_key,
                     HypernodeModel.key,
                     HypernodeModel.value,
                 )
@@ -146,17 +165,23 @@ class PgGraphStore(GraphStore):
                 .where(Conditions.match_any(FactModel.id, fact_ids))
                 .order_by(FactModel.id, FactNodeModel.position)
             )
-            rows: Sequence[Row[int, str, str | None, str, str, str]] = (
+            rows: Sequence[Row[int, str, str | None, str, str, str, str]] = (
                 await session.execute(stmt)
             ).all()
 
-        grouped: dict[int, tuple[str, str | None, str, list[tuple[str, str]]]] = {}
+        grouped: dict[int, tuple[str, str | None, str, str, list[tuple[str, str]]]] = {}
         for row in rows:
             fact_id: int = row.id
             if fact_id not in grouped:
-                grouped[fact_id] = (row.record_id, row.anchor_id, row.text, [])
+                grouped[fact_id] = (
+                    row.record_id,
+                    row.anchor_id,
+                    row.text,
+                    row.sort_key,
+                    [],
+                )
             if row.key is not None and row.value is not None:
-                grouped[fact_id][3].append((row.key, row.value))
+                grouped[fact_id][4].append((row.key, row.value))
         return [
             FactView(
                 id=fact_id,
@@ -164,9 +189,107 @@ class PgGraphStore(GraphStore):
                 anchor_id=anchor_id,
                 pairs=tuple(pairs),
                 text=text,
+                sort_key=sort_key,
             )
-            for fact_id, (record_id, anchor_id, text, pairs) in grouped.items()
+            for fact_id, (
+                record_id,
+                anchor_id,
+                text,
+                sort_key,
+                pairs,
+            ) in grouped.items()
         ]
+
+    @override
+    async def get_hypernodes_by_vectors(
+        self, key_ids: Sequence[UUID], value_ids: Sequence[UUID]
+    ) -> list[HypernodeView]:
+        if not key_ids and not value_ids:
+            return []
+        conditions: list[ColumnElement[bool]] = []
+        if key_ids:
+            conditions.append(Conditions.match_any(HypernodeModel.key_vid, key_ids))
+        if value_ids:
+            conditions.append(Conditions.match_any(HypernodeModel.value_vid, value_ids))
+        stmt: Select[UUID, str, str, UUID, UUID | None] = (
+            select(
+                HypernodeModel.id,
+                HypernodeModel.key,
+                HypernodeModel.value,
+                HypernodeModel.key_vid,
+                HypernodeModel.value_vid,
+            )
+            .where(or_(*conditions))
+            .order_by(HypernodeModel.id)
+        )
+        async with get_transaction(self.sessions, None) as session:
+            rows: Sequence[Row[UUID, str, str, UUID, UUID | None]] = (
+                await session.execute(stmt)
+            ).all()
+        return [self._row_to_hypernode(row) for row in rows]
+
+    @override
+    async def search_lexical_hypernodes(
+        self, query: str, min_similarity: float, limit: int
+    ) -> list[tuple[HypernodeView, float]]:
+        if limit <= 0:
+            return []
+
+        similarity: ColumnElement[float] = func.similarity(HypernodeModel.value, query)
+        lexical_match: ColumnElement[bool] = HypernodeModel.value.bool_op("%")(query)
+        stmt: Select[HypernodeModel, float] = (
+            select(HypernodeModel, similarity.label("similarity"))
+            .where(
+                HypernodeModel.lexical.is_(True),
+                lexical_match,
+                similarity >= min_similarity,
+            )
+            .order_by(similarity.desc(), HypernodeModel.id)
+            .limit(limit)
+        )
+        async with get_transaction(self.sessions, None) as session:
+            await session.execute(
+                select(
+                    func.set_config(
+                        "pg_trgm.similarity_threshold", str(min_similarity), True
+                    )
+                )
+            )
+            rows: Sequence[Row[HypernodeModel, float]] = (
+                await session.execute(stmt)
+            ).all()
+
+        return [
+            (
+                HypernodeView(
+                    id=node.id,
+                    key=node.key,
+                    value=node.value,
+                    key_vid=node.key_vid,
+                    value_vid=node.value_vid,
+                ),
+                float(score),
+            )
+            for node, score in rows
+        ]
+
+    @override
+    async def get_fact_ids(self, hypernode_ids: Sequence[UUID]) -> list[int]:
+        if not hypernode_ids:
+            return []
+        stmt: Select[int] = (
+            select(FactNodeModel.fact_id)
+            .join(FactModel, FactModel.id == FactNodeModel.fact_id)
+            .where(
+                Conditions.match_any(FactNodeModel.node_id, hypernode_ids),
+                FactNodeModel.lane == Lane.FACT.value,
+                FactModel.lane == Lane.FACT.value,
+            )
+            .distinct()
+            .order_by(FactNodeModel.fact_id)
+        )
+        async with get_transaction(self.sessions, None) as session:
+            return list((await session.scalars(stmt)).all())
 
     @override
     async def prune_nodes(self, tx: Tx | None = None) -> int:
@@ -186,3 +309,15 @@ class PgGraphStore(GraphStore):
     @staticmethod
     def _node_id(spec: HypernodeSpec) -> UUID:
         return uuid5(NAMESPACE_URL, f"{spec.key}{HYPERNODE_SEPARATOR}{spec.value}")
+
+    @staticmethod
+    def _row_to_hypernode(
+        row: Row[UUID, str, str, UUID, UUID | None],
+    ) -> HypernodeView:
+        return HypernodeView(
+            id=row.id,
+            key=row.key,
+            value=row.value,
+            key_vid=row.key_vid,
+            value_vid=row.value_vid,
+        )

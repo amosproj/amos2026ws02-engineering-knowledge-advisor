@@ -1,6 +1,7 @@
 import asyncio
 from datetime import UTC, datetime
 
+import numpy as np
 from fakes import (
     EMBEDDING_MODEL_NAME,
     FixedEmbeddingService,
@@ -11,6 +12,7 @@ from helpers import get_fact_record_ids, needs_database, open_fresh_tables, run_
 from sqlalchemy import TextClause, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from config.settings import SearchSettings
 from db import FactModel, RecordModel, VectorModel
 from db.session import create_sessionmaker
 from services import GraphStore, JsonObject, Link, Record, VectorKind
@@ -32,6 +34,11 @@ OPEN_TRANSACTIONS: TextClause = text(
     "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
     " AND state LIKE 'idle in transaction%' AND pid <> pg_backend_pid()"
 )
+
+
+class QueryFixedEmbeddingService(FixedEmbeddingService):
+    async def embed_query(self, query_text: str) -> np.ndarray:
+        return (await self.embed_texts([query_text]))[0]
 
 
 def make_group(ontology_version: str, name: str) -> Record:
@@ -235,5 +242,39 @@ def test_the_index_is_complete_only_without_pending_rows() -> None:
             ]
             await queue.park_entries(entry_ids, "failed")
             assert await index.is_index_complete()
+
+    run_async(check)
+
+
+def test_retrieve_facts_searches_postgres_backed_graph_end_to_end() -> None:
+    async def check() -> None:
+        async with open_fresh_tables() as engine:
+            sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
+            ontology: Ontology = load_ontology()
+            records = PgRecordStore(
+                sessions,
+                identity_property_names=ontology.get_identity_property_names(),
+            )
+            index = PgKnowledgeIndex(
+                sessions,
+                ontology,
+                records,
+                PgGraphStore(sessions),
+                PgVectorStore(sessions),
+                QueryFixedEmbeddingService(),
+                PgIndexQueue(sessions),
+            )
+            group: Record = make_group(ontology.version, "Input tray")
+            item: Record = make_item(ontology.version)
+            await records.save_records([group, item])
+            await index.index_records([group.id, item.id])
+
+            retrieval = await index.retrieve_facts(
+                "Input tray",
+                SearchSettings(top_k=3, candidate_pool=10, max_edges=3),
+            )
+
+            assert retrieval.best_similarity >= SearchSettings().min_similarity
+            assert {fact.record_id for fact in retrieval.facts} == {GROUP_ID, ITEM_ID}
 
     run_async(check)

@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 from collections.abc import Sequence
+from dataclasses import dataclass
 from uuid import UUID
 
 import numpy as np
@@ -6,7 +9,8 @@ import pytest
 from fakes import load_ontology
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from services import FactRow, HypernodeSpec, JsonObject, Link, Record, Tx, VectorKind
+from config.settings import SearchSettings
+from services import FactRow, FactView, HypernodeSpec, JsonObject, Link, Record, Tx, VectorKind
 from services.graph.knowledge_index import PgKnowledgeIndex
 from services.ograg.ontology import Ontology
 from services.postgres.index_queue import PgIndexQueue
@@ -47,16 +51,54 @@ class RecordStoreSpy:
 class GraphStoreSpy:
     def __init__(self) -> None:
         self.calls: list[tuple[list[str], list[FactRow], Tx | None]] = []
+        self.hypernodes: list[FakeHypernode] = []
+        self.lexical_hits: list[tuple[FakeHypernode, float]] = []
+        self.lexical_search_calls: list[tuple[str, float, int]] = []
+        self.facts_by_node: dict[UUID, list[int]] = {}
+        self.facts: dict[int, FactView] = {}
+        self.fact_id_calls: list[list[UUID]] = []
+        self.fact_calls: list[list[int]] = []
 
     async def replace_facts(
         self, record_ids: Sequence[str], facts: Sequence[FactRow], tx: Tx | None = None
     ) -> None:
         self.calls.append((list(record_ids), list(facts), tx))
 
+    async def get_hypernodes_by_vectors(
+        self, key_ids: Sequence[UUID], value_ids: Sequence[UUID]
+    ) -> list[FakeHypernode]:
+        return [
+            node
+            for node in self.hypernodes
+            if node.key_vid in key_ids or node.value_vid in value_ids
+        ]
+
+    async def search_lexical_hypernodes(
+        self, query: str, min_similarity: float, limit: int
+    ) -> list[tuple[FakeHypernode, float]]:
+        self.lexical_search_calls.append((query, min_similarity, limit))
+        return [hit for hit in self.lexical_hits if hit[1] >= min_similarity][:limit]
+
+    async def get_fact_ids(self, node_ids: Sequence[UUID]) -> list[int]:
+        self.fact_id_calls.append(list(node_ids))
+        return list(
+            dict.fromkeys(
+                fact_id
+                for node_id in node_ids
+                for fact_id in self.facts_by_node.get(node_id, [])
+            )
+        )
+
+    async def get_facts(self, fact_ids: Sequence[int]) -> list[FactView]:
+        self.fact_calls.append(list(fact_ids))
+        return [self.facts[fact_id] for fact_id in fact_ids if fact_id in self.facts]
+
 
 class VectorStoreSpy:
     def __init__(self) -> None:
         self.calls: list[tuple[VectorKind, str, list[UUID], np.ndarray, Tx | None]] = []
+        self.search_hits: dict[VectorKind, list[tuple[UUID, float]]] = {}
+        self.search_calls: list[tuple[VectorKind, np.ndarray, int]] = []
 
     async def upsert_vectors(
         self,
@@ -68,16 +110,36 @@ class VectorStoreSpy:
     ) -> None:
         self.calls.append((kind, model, ids, vectors.copy(), tx))
 
+    async def search_vectors(
+        self, kind: VectorKind, vector: np.ndarray, k: int
+    ) -> list[tuple[UUID, float]]:
+        self.search_calls.append((kind, vector.copy(), k))
+        return self.search_hits.get(kind, [])[:k]
+
+
+@dataclass(frozen=True)
+class FakeHypernode:
+    id: UUID
+    key: str
+    value: str
+    key_vid: UUID
+    value_vid: UUID | None
+
 
 class FixedEmbeddingService:
     name: str = "test:embeddings"
 
     def __init__(self) -> None:
         self.text_batches: list[list[str]] = []
+        self.query_texts: list[str] = []
 
     async def embed_texts(self, texts: list[str]) -> np.ndarray:
         self.text_batches.append(list(texts))
         return np.full((len(texts), 4), 0.5, dtype=np.float32)
+
+    async def embed_query(self, query: str) -> np.ndarray:
+        self.query_texts.append(query)
+        return np.full(4, 0.25, dtype=np.float32)
 
 
 def make_record(
@@ -184,3 +246,150 @@ async def test_index_records_indexes_linked_records_and_parent_identity() -> Non
     value_texts: list[str] = embeddings.text_batches[1]
     assert "Chamfer the nest." in value_texts
     assert "1.25" not in value_texts
+
+
+async def test_retrieve_facts_uses_semantic_matches_with_set_cover() -> None:
+    ontology: Ontology = load_ontology()
+    records = RecordStoreSpy()
+    graph = GraphStoreSpy()
+    vectors = VectorStoreSpy()
+    embeddings = FixedEmbeddingService()
+    index: PgKnowledgeIndex = make_index(ontology, records, graph, vectors, embeddings)
+
+    key_one: UUID = UUID("00000000-0000-0000-0000-000000000001")
+    key_two: UUID = UUID("00000000-0000-0000-0000-000000000002")
+    value_one: UUID = UUID("00000000-0000-0000-0000-000000000003")
+    value_two: UUID = UUID("00000000-0000-0000-0000-000000000004")
+    node_one = FakeHypernode(
+        UUID("10000000-0000-0000-0000-000000000001"),
+        "AssemblyGroup name",
+        "Input tray",
+        key_one,
+        value_one,
+    )
+    node_two = FakeHypernode(
+        UUID("10000000-0000-0000-0000-000000000002"),
+        "KnowledgeItem itemType",
+        "lesson learned",
+        key_two,
+        value_two,
+    )
+    graph.hypernodes = [node_one, node_two]
+    vectors.search_hits = {
+        VectorKind.VALUE: [(value_one, 0.94), (value_two, 0.82)],
+        VectorKind.KEY: [(key_two, 0.88), (key_one, 0.77)],
+    }
+    first_fact = FactView(
+        1,
+        "KI-1",
+        None,
+        ((node_one.key, node_one.value), (node_two.key, node_two.value)),
+        "two semantic matches",
+    )
+    graph.facts = {1: first_fact}
+    graph.facts_by_node = {node_one.id: [1], node_two.id: [1]}
+
+    result = await index.retrieve_facts(
+        "input tray code", SearchSettings(top_k=2, candidate_pool=3, max_edges=2)
+    )
+
+    assert embeddings.query_texts == ["input tray code"]
+    assert [call[0] for call in vectors.search_calls] == [
+        VectorKind.VALUE,
+        VectorKind.KEY,
+    ]
+    assert [call[2] for call in vectors.search_calls] == [3, 2]
+    assert result.best_similarity == 0.94
+    assert result.facts == [first_fact]
+    assert graph.fact_id_calls == [[node_one.id, node_two.id]]
+
+
+async def test_retrieve_facts_rejects_below_threshold_matches() -> None:
+    ontology: Ontology = load_ontology()
+    records = RecordStoreSpy()
+    graph = GraphStoreSpy()
+    vectors = VectorStoreSpy()
+    embeddings = FixedEmbeddingService()
+    index: PgKnowledgeIndex = make_index(ontology, records, graph, vectors, embeddings)
+    vectors.search_hits = {
+        VectorKind.VALUE: [(UUID("00000000-0000-0000-0000-000000000001"), 0.69)],
+        VectorKind.KEY: [(UUID("00000000-0000-0000-0000-000000000002"), 0.65)],
+    }
+    result = await index.retrieve_facts(
+        "unrelated", SearchSettings(top_k=1, candidate_pool=1, min_similarity=0.7)
+    )
+
+    assert result.facts == []
+    assert result.best_similarity == 0.69
+    assert graph.fact_id_calls == []
+    assert graph.fact_calls == []
+
+
+async def test_retrieve_facts_uses_qualified_lexical_matches() -> None:
+    ontology: Ontology = load_ontology()
+    records = RecordStoreSpy()
+    graph = GraphStoreSpy()
+    vectors = VectorStoreSpy()
+    embeddings = FixedEmbeddingService()
+    index: PgKnowledgeIndex = make_index(ontology, records, graph, vectors, embeddings)
+    node = FakeHypernode(
+        UUID("10000000-0000-0000-0000-000000000003"),
+        "AssemblyGroup identifier",
+        "AG-1",
+        UUID("20000000-0000-0000-0000-000000000003"),
+        UUID("00000000-0000-0000-0000-000000000005"),
+    )
+    graph.hypernodes = [node]
+    graph.lexical_hits = [(node, 0.95)]
+    graph.facts_by_node = {node.id: [1]}
+    graph.facts[1] = FactView(1, "AG-1", "AG-1", ((node.key, node.value),), "AG-1")
+    vectors.search_hits = {
+        VectorKind.VALUE: [(UUID("00000000-0000-0000-0000-000000000001"), 0.4)],
+        VectorKind.KEY: [(UUID("00000000-0000-0000-0000-000000000002"), 0.3)],
+    }
+
+    result = await index.retrieve_facts(
+        "AG-1",
+        SearchSettings(
+            top_k=1,
+            candidate_pool=1,
+            min_similarity=0.7,
+        ),
+    )
+
+    assert result.best_similarity == 0.4
+    assert result.best_lexical == 0.95
+    assert result.facts == [graph.facts[1]]
+    assert graph.lexical_search_calls == [("AG-1", 0.6, 1)]
+    assert graph.fact_id_calls == [[node.id]]
+    assert graph.fact_calls == [[1]]
+
+
+async def test_retrieve_facts_breaks_equal_set_cover_ties_by_sort_key() -> None:
+    ontology: Ontology = load_ontology()
+    records = RecordStoreSpy()
+    graph = GraphStoreSpy()
+    vectors = VectorStoreSpy()
+    embeddings = FixedEmbeddingService()
+    index: PgKnowledgeIndex = make_index(ontology, records, graph, vectors, embeddings)
+    value_id: UUID = UUID("00000000-0000-0000-0000-000000000001")
+    node = FakeHypernode(
+        UUID("10000000-0000-0000-0000-000000000001"),
+        "AssemblyGroup name",
+        "Input tray",
+        UUID("20000000-0000-0000-0000-000000000001"),
+        value_id,
+    )
+    graph.hypernodes = [node]
+    graph.facts_by_node = {node.id: [1, 2]}
+    graph.facts = {
+        1: FactView(1, "AG-1", None, ((node.key, node.value),), "later", "z-key"),
+        2: FactView(2, "KI-1", None, ((node.key, node.value),), "earlier", "a-key"),
+    }
+    vectors.search_hits = {VectorKind.VALUE: [(value_id, 0.9)]}
+
+    result = await index.retrieve_facts(
+        "input tray", SearchSettings(top_k=1, candidate_pool=1, max_edges=1)
+    )
+
+    assert result.facts == [graph.facts[2]]

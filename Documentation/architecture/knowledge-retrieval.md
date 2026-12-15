@@ -51,7 +51,8 @@
 - **Additions to paper:**
   * **Gate 1:**
     - before LLM inference
-    - deterministic refusal to answer if nothing passes a similarity threshold
+    - deterministic refusal to answer if neither semantic nor lexical matches pass their similarity thresholds
+    - up to `top_k` candidates are taken from each semantic and lexical search, then merged before fact selection
   * **Gate 2:**
     - after LLM inference
     - answer must cite at least one given fact
