@@ -81,11 +81,7 @@ LEADING_INDEXERS: list[Indexer] = []
 def make_item(statement: str) -> dict[str, Any]:
     return {
         "@type": "KnowledgeItem",
-        "properties": {
-            "@type": "KnowledgeProperties",
-            "name": "Chamfer",
-            "statement": statement,
-        },
+        "statement": statement,
         "appliesTo": [GROUP_ID],
     }
 

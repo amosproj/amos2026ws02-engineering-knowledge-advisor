@@ -1,17 +1,9 @@
-from dataclasses import dataclass
 from uuid import uuid4
 
 from services import JsonObject
 from services.cad.model import BoundingBox, CadDefinition, CadModel, CadOccurrence
 
-
-@dataclass(frozen=True)
-class CadRecords:
-    nodes: dict[str, JsonObject]
-    """Record nodes by their new id: the assembly groups, then the instances."""
-
-    machine_properties: JsonObject
-    """``MachineProperties`` of the model."""
+type CadRecords = dict[str, JsonObject]
 
 
 def to_records(model: CadModel, machine_id: str) -> CadRecords:
@@ -46,12 +38,11 @@ def to_records(model: CadModel, machine_id: str) -> CadRecords:
                 if parent_id
                 else {"rootOf": machine_id}
             ),
-            "properties": {"occurrenceId": occurrence.id, "path": path},
+            "occurrenceId": occurrence.id,
+            "path": path,
         }
 
-    return CadRecords(
-        nodes=groups | instances, machine_properties=_sizes(model.bounding_box)
-    )
+    return groups | instances
 
 
 def _group(model: CadModel, occurrence: CadOccurrence, machine_id: str) -> JsonObject:

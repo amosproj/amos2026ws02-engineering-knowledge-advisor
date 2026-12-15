@@ -76,7 +76,7 @@ async def add_item(ograg: OgRagService, group_id: str) -> None:
         ITEM_ID,
         {
             "@type": "KnowledgeItem",
-            "properties": {"name": "Chamfer", "statement": "Chamfer the nest."},
+            "statement": "Chamfer the nest.",
             "appliesTo": [group_id],
         },
     )
@@ -278,7 +278,7 @@ async def test_the_tree_holds_every_record_below_once_per_parent():
         ITEM_ID,
         {
             "@type": "KnowledgeItem",
-            "itemType": "lesson learned",
+            "buckets": ["buildAndService", "costAndTime"],
             "appliesToInstance": [inner_id],
             "appliesToMachine": [machine_id],
         },
@@ -313,7 +313,7 @@ async def test_the_ancestors_lead_up_to_the_top_once_per_parent():
         ITEM_ID,
         {
             "@type": "KnowledgeItem",
-            "itemType": "lesson learned",
+            "buckets": ["buildAndService", "costAndTime"],
             "appliesToInstance": [inner_id],
             "appliesToMachine": [machine_id],
         },
@@ -398,7 +398,6 @@ def cad_model(*roots: str) -> CadModel:
             "screw": CadDefinition("screw", "Screw", screw_box),
         },
         occurrences=occurrences,
-        bounding_box=BoundingBox((0, 0, 0), (1, 2, 3)),
     )
 
 
@@ -406,6 +405,7 @@ async def test_an_import_stores_the_tree_under_the_cad_files_machine():
     ograg: OgRagService = make_service()
     machine_id, _, cad_file_id = await create_tree(ograg)
     await update_record(ograg, TX, machine_id, {"customer": "ACME"})
+    before = await get_record(ograg, TX, machine_id)
 
     warnings: list[str] = await make_catalog(ograg).import_cad_file_tree(
         TX, cad_file_id, cad_model("A")
@@ -413,8 +413,9 @@ async def test_an_import_stores_the_tree_under_the_cad_files_machine():
 
     assert warnings == []
     machine: Record = await get_record(ograg, TX, machine_id)
+    assert machine.version == before.version
     assert machine.graph["customer"] == "ACME"
-    assert machine.input["properties"] == {"sizeX": 1, "sizeY": 2, "sizeZ": 3}
+    assert "properties" not in machine.input
     tree: TreeNode = await make_catalog(ograg).get_tree(TX, machine_id)
     (root,) = [node for node in tree.linked if node.record.cls == "AssemblyInstance"]
     assert root.record.graph["name"] == "A"

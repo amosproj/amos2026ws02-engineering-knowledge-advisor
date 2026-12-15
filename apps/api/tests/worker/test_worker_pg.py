@@ -248,7 +248,8 @@ def test_a_valid_step_file_becomes_ready():
             assert (group.cls, group.input["name"]) == ("AssemblyGroup", "Plate")
             assert instance.input["rootOf"] == worker.machine_id
             assert instance.input["instanceOf"] == group.id
-            assert (await worker.get_machine()).input["properties"] == {
+            assert "properties" not in (await worker.get_machine()).input
+            assert group.input["properties"] == {
                 "sizeX": 0.01,
                 "sizeY": 0.01,
                 "sizeZ": 0.01,

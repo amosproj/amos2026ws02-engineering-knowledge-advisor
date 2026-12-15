@@ -1055,7 +1055,7 @@
       "get": {
         "tags": ["files"],
         "summary": "Get Model",
-        "description": "Redirects to the 3D model (GLB) of the file record, for the 3D view.\n\nEach node of the model carries ``occurrenceId`` in ``extras``, matching\n``properties.occurrenceId`` of the assembly instances.",
+        "description": "Redirects to the 3D model (GLB) of the file record, for the 3D view.\n\nEach node of the model carries ``occurrenceId`` in ``extras``, matching\n``occurrenceId`` of the assembly instances.",
         "operationId": "get_model_api_v1_records__recordId__model_get",
         "parameters": [
           {

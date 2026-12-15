@@ -263,7 +263,7 @@ async def get_model(
     """Redirects to the 3D model (GLB) of the file record, for the 3D view.
 
     Each node of the model carries ``occurrenceId`` in ``extras``, matching
-    ``properties.occurrenceId`` of the assembly instances.
+    ``occurrenceId`` of the assembly instances.
     """
     url: str | None = await catalog.get_model_url(session, record_id)
     if url is None:

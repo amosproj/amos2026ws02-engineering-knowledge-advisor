@@ -72,13 +72,8 @@ class DocumentWalker:
         self._check_cycles()
         roots = Sequence_TDF_Label()
         self.shape_tool.GetFreeShapes(roots)
-        box: BoundingBox | None = None
         for index in range(1, roots.Length() + 1):
-            root: TDF_Label = roots.Value(index)
-            self._visit(root, None)
-            root_box: BoundingBox | None = self._placed_box(root)
-            if root_box is not None:
-                box = root_box if box is None else box.union(root_box)
+            self._visit(roots.Value(index), None)
         if not any(not self.infos[key].components for key in self.definitions):
             raise StepImportError(
                 f"No visible shapes found in STEP file: {self.source_name}"
@@ -87,7 +82,6 @@ class DocumentWalker:
             source_name=self.source_name,
             definitions=self.definitions,
             occurrences=self.occurrences,
-            bounding_box=box,
             document=self.document,
         )
 

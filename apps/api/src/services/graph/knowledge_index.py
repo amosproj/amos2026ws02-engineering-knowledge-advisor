@@ -10,11 +10,9 @@ from services import (
     EmbeddingService,
     FactRow,
     GraphStore,
-    JsonValue,
     KnowledgeIndex,
     Record,
     Retrieval,
-    SearchMode,
     Tx,
     VectorKind,
     VectorStore,
@@ -120,26 +118,11 @@ class PgKnowledgeIndex(KnowledgeIndex):
                 if parent is None:
                     continue
                 identities.setdefault(record.id, []).extend(
-                    self._identity_properties(parent)
+                    self.builder.collect_property_pairs(
+                        parent.cls, parent.graph, identity_only=True
+                    )
                 )
         return identities
-
-    def _identity_properties(self, record: Record) -> list[PropertyPair]:
-        pairs: list[PropertyPair] = []
-        for (domain, name), prop in self.ontology.properties.items():
-            value: JsonValue = record.graph.get(name)
-            if domain != record.cls or not prop.identity or value is None:
-                continue
-            modes: tuple[SearchMode, ...] = prop.search or ()
-            pairs.append(
-                PropertyPair(
-                    key=f"{record.cls} {name}",
-                    value=str(value),
-                    semantic=SearchMode.SEMANTIC in modes,
-                    lexical=SearchMode.LEXICAL in modes,
-                )
-            )
-        return pairs
 
     def _is_parent_link(self, record: Record, property_name: str) -> bool:
         prop: Property | None = self.ontology.properties.get(

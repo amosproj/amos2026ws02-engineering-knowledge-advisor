@@ -18,9 +18,9 @@ from collections.abc import (
 from contextlib import closing
 from dataclasses import dataclass
 
-from services import JsonObject, JsonValue, Record, Tx
+from services import JsonValue, Record, Tx
 from services.cad.model import CadModel
-from services.cad.to_records import CadRecords, to_records
+from services.cad.to_records import to_records
 from services.catalog import records
 from services.catalog.errors import (
     BusyError,
@@ -505,7 +505,7 @@ class CatalogService:
     async def import_cad_file_tree(
         self, session: Tx, cad_file_id: str, model: CadModel
     ) -> list[str]:
-        """Stores the model's assembly groups and instances under the CAD file's machine and sets the machine's size.
+        """Stores the model's assembly groups and instances under the CAD file's machine.
 
         All or nothing. Returns the validation warnings.
 
@@ -515,14 +515,7 @@ class CatalogService:
             ParentLimitError: the machine has an assembly tree already, or the model has several roots.
         """
         machine_id: str = await self._get_machine_id(session, cad_file_id)
-        machine: Record = await self.get_record(session, machine_id)
-        cad_records: CadRecords = to_records(model, machine.id)
-        machine_node: JsonObject = records.patch_input(
-            machine, {"properties": cad_records.machine_properties}
-        )
-        return await self.ograg.upsert_records(
-            cad_records.nodes | {machine.id: machine_node}, session
-        )
+        return await self.ograg.upsert_records(to_records(model, machine_id), session)
 
     async def _get_machine_id(self, session: Tx, cad_file_id: str) -> str:
         """Returns the id of the machine the CAD file belongs to.

@@ -75,7 +75,9 @@ def test_repeated_part_keeps_one_occurrence_per_placement(
     assert screws[0].id != screws[1].id
     assert screws[0].definition_id == screws[1].definition_id
     assert {screw.parent_id for screw in screws} == {model.roots[0].id}
-    assert_box(model.bounding_box, (0, 0, 0), (0.11, 0.01, 0.01))
+    assert_box(
+        definition_of(model, model.roots[0]).bounding_box, (0, 0, 0), (0.11, 0.01, 0.01)
+    )
 
 
 def test_reused_subassembly_has_one_occurrence_per_path(builder: DocumentBuilder):
@@ -117,7 +119,6 @@ def test_definition_box_is_in_its_own_coordinates(builder: DocumentBuilder):
     assert_box(
         definition_of(model, root).bounding_box, (-0.01, 0, 0), (0.02, 0.22, 0.01)
     )
-    assert model.bounding_box == definition_of(model, root).bounding_box
 
 
 def test_definition_box_ignores_dropped_parts(builder: DocumentBuilder):
@@ -264,7 +265,9 @@ def test_explicit_document_unit_applies_to_translations_and_boxes(
 
     part: CadOccurrence = children_of(model, model.roots[0])[0]
     assert_box(definition_of(model, part).bounding_box, (0, 0, 0), (0.1, 0.1, 0.1))
-    assert_box(model.bounding_box, (0.2, 0, 0), (0.3, 0.1, 0.1))
+    assert_box(
+        definition_of(model, model.roots[0]).bounding_box, (0.2, 0, 0), (0.3, 0.1, 0.1)
+    )
     assert model.document is document
 
 
@@ -304,7 +307,10 @@ def test_unresolved_component_warns_and_keeps_valid_siblings(
     assert [occ.name for occ in model.occurrences] == ["Assembly", "Visible"]
     (warning,) = logged_warnings(caplog)
     assert warning.endswith(f": {model.roots[0].id}/{unresolved_entry}")
-    assert model.bounding_box == definition_of(model, model.occurrences[1]).bounding_box
+    assert (
+        definition_of(model, model.roots[0]).bounding_box
+        == definition_of(model, model.occurrences[1]).bounding_box
+    )
 
 
 def test_unicode_product_name_survives_step_round_trip(
@@ -315,7 +321,7 @@ def test_unicode_product_name_survives_step_round_trip(
     assert model.occurrences[0].name == "Pièce 日本"
 
 
-def test_located_root_places_the_model_box(builder: DocumentBuilder):
+def test_located_root_keeps_local_dimensions(builder: DocumentBuilder):
     transform = gp_Trsf()
     transform.SetTranslation(gp_Vec(100, 200, 300))
     builder.part("Located", box().Moved(TopLoc_Location(transform)))
@@ -323,11 +329,12 @@ def test_located_root_places_the_model_box(builder: DocumentBuilder):
     model: CadModel = parse(builder)
 
     (root,) = model.roots
-    assert_box(model.bounding_box, (0.1, 0.2, 0.3), (0.11, 0.21, 0.31))
     assert_box(definition_of(model, root).bounding_box, (0, 0, 0), (0.01, 0.01, 0.01))
 
 
-def test_model_box_unites_placed_roots_and_skips_dropped_ones(builder: DocumentBuilder):
+def test_placed_roots_keep_local_boxes_and_skip_dropped_shapes(
+    builder: DocumentBuilder,
+):
     rotation = gp_Trsf()
     rotation.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), math.pi / 2)
     builder.part("Rotated", box().Moved(TopLoc_Location(rotation)))
@@ -339,4 +346,7 @@ def test_model_box_unites_placed_roots_and_skips_dropped_ones(builder: DocumentB
     model: CadModel = parse(builder)
 
     assert [occ.name for occ in model.roots] == ["Rotated", "Shifted"]
-    assert_box(model.bounding_box, (-0.01, 0, 0), (0.11, 0.01, 0.01))
+    for root in model.roots:
+        assert_box(
+            definition_of(model, root).bounding_box, (0, 0, 0), (0.01, 0.01, 0.01)
+        )
