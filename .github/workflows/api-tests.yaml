@@ -108,7 +108,7 @@ jobs:
         if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
         env:
           API_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/migrate
-          API_ONTOLOGY_PATH: ${{ github.workspace }}/apps/api/ontology_v0.jsonld
+          API_ONTOLOGY_PATH: ${{ github.workspace }}/apps/api/ontology.jsonld
           # required by the settings, not used by the migrations
           API_S3_ENDPOINT_URL: http://localhost:9000
           API_S3_BUCKET: migrate

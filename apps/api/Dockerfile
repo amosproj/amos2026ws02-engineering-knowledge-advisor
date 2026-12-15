@@ -41,7 +41,7 @@ RUN --mount=type=cache,target=/home/appuser/.cache/uv,uid=1000,gid=1000 \
 
 # Ontology (API_ONTOLOGY_PATH) and the database migrations
 # (run migrations before starting a new version: uv run --no-sync alembic upgrade head)
-COPY --chown=appuser:appuser ontology_v0.jsonld alembic.ini ./
+COPY --chown=appuser:appuser ontology.jsonld alembic.ini ./
 COPY --chown=appuser:appuser migrations ./migrations
 
 EXPOSE 8000
