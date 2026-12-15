@@ -22,7 +22,6 @@ import { PartProperties } from './part-properties'
 
 type PartPanelProps = {
     node: AssemblyNode
-    path: string
     machineId: string
     machineName: string
     showName: boolean
@@ -33,7 +32,6 @@ type PartPanelProps = {
 
 export function PartPanel({
     node,
-    path,
     machineId,
     machineName,
     showName,
@@ -68,7 +66,10 @@ export function PartPanel({
         >
             <div className="flex h-11 shrink-0 items-center gap-1 border-b px-2">
                 {showName ? (
-                    <h2 title={path} className="min-w-0 flex-1 truncate px-1 text-sm font-medium">
+                    <h2
+                        title={node.path}
+                        className="min-w-0 flex-1 truncate px-1 text-sm font-medium"
+                    >
                         {node.name}
                     </h2>
                 ) : (
@@ -92,7 +93,7 @@ export function PartPanel({
                         className="max-h-[min(var(--available-height),32rem)] w-96 max-w-[calc(100vw-2rem)] overflow-y-auto"
                     >
                         <PopoverTitle className="wrap-anywhere">{node.name}</PopoverTitle>
-                        <PartProperties node={node} path={path} machineName={machineName} />
+                        <PartProperties node={node} machineName={machineName} />
                     </PopoverContent>
                 </Popover>
                 <Button

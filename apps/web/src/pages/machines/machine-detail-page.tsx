@@ -29,7 +29,6 @@ import { PartTabs } from './components/part-tabs'
 import { useKnowledgeDraftPartIds } from './hooks/use-knowledge-drafts'
 import { NO_INSET, useMachineDesktopLayout } from './hooks/use-machine-desktop-layout'
 import {
-    ancestorIds,
     indexAssembly,
     isWithin,
     occurrencesOf,
@@ -301,18 +300,10 @@ function MachineView({ machineId }: { machineId: string }) {
             onAction={runAction}
         />
     )
-    const pathOf = (id: string) => {
-        if (!index) return ''
-        return [id, ...ancestorIds(index.parentIds, id)]
-            .map((ancestor) => index.byId.get(ancestor)?.name ?? '')
-            .reverse()
-            .join(' / ')
-    }
     const details = (node: AssemblyNode, showName: boolean) => (
         <PartPanel
             key={node.id}
             node={node}
-            path={pathOf(node.id)}
             machineId={machineId}
             machineName={machine.data.record.name}
             showName={showName}
@@ -331,7 +322,14 @@ function MachineView({ machineId }: { machineId: string }) {
     const tabViews = partTabs.tabs.flatMap((tab) => {
         const node = index?.byId.get(tab.id)
         return node
-            ? [{ ...tab, dirty: draftIds.has(tab.id), name: node.name, path: pathOf(tab.id) }]
+            ? [
+                  {
+                      ...tab,
+                      dirty: draftIds.has(tab.id),
+                      name: node.name,
+                      path: node.path ?? node.name,
+                  },
+              ]
             : []
     })
 
