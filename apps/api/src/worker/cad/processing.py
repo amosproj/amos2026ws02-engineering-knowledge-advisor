@@ -6,15 +6,14 @@ import threading
 import time
 from collections.abc import Callable, Generator, Iterator
 from contextlib import closing
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import BinaryIO
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from cad_file_worker.conversion import Conversion, convert_step_file
-from cad_file_worker.errors import ConversionTimeoutError, StopRequested
-from cad_file_worker.preview import create_preview
-from cad_file_worker.step_file import StepFileScan, scan_step_file
+from db.session import run_write
 from logger import logger
 from services import UnstorableValueError
 from services.cad.errors import PreviewError, StepImportError
@@ -31,6 +30,10 @@ from services.catalog.files import (
 from services.object_storage import ObjectStorageError
 from services.ograg.service import ParentLimitError, RecordError
 from services.uploads import Upload, UploadStore
+from worker.cad.conversion import Conversion, convert_step_file
+from worker.cad.errors import ConversionTimeoutError, StopRequested
+from worker.cad.preview import create_preview
+from worker.cad.step_file import StepFileScan, scan_step_file
 
 CHUNK_SIZE: int = 8 * 1024 * 1024
 MAX_PROCESSING_SECONDS: int = 30 * 60
@@ -38,6 +41,10 @@ MAX_CONVERSION_SECONDS: int = 30 * 60
 MAX_PREVIEW_SECONDS: int = 2 * 60
 # gzip's default (9) is several times slower for a few percent less
 GZIP_LEVEL: int = 6
+# the conversion is kept between attempts, so an import that conflicts with user edits is tried more often
+IMPORT_ATTEMPTS: int = 10
+# claims of several jobs conflict with each other while they poll
+CLAIM_ATTEMPTS: int = 10
 
 UPLOAD_NOT_FOUND: str = "upload_not_found"
 INVALID_STEP_FILE: str = "invalid_step_file"
@@ -48,7 +55,6 @@ PROCESSING_TIMEOUT: str = "processing_timeout"
 
 async def process_next_cad_upload(
     engine: AsyncEngine,
-    sessions: async_sessionmaker[AsyncSession],
     catalog: CatalogService,
     stopping: threading.Event,
     on_progress: Callable[[], None],
@@ -56,60 +62,51 @@ async def process_next_cad_upload(
 ) -> bool:
     """Process one queued STEP file, returning False when the queue is empty or at capacity.
 
-    A database advisory lock protects the claimed job between transactions and is released on
-    process exit. The upload row stays locked during parsing/import, so a crash rolls that work
-    back; the next claimant requeues processing rows whose job lock is free.
+    The file is claimed for a connection of its own that stays open until the file is done. The claim lapses when the
+    connection ends, so the next claim queues the file of a crashed worker again. The file is converted outside any
+    transaction, then imported and marked ready or failed in one transaction on that connection. ``run_write`` retries
+    each transaction that conflicts with another one.
     """
-    locked_id: str | None = None
-    async with (
-        engine.connect() as connection,
-        AsyncSession(bind=connection, expire_on_commit=False) as session,
-    ):
+    async with engine.connect() as connection:
+        sessions = async_sessionmaker(bind=connection, expire_on_commit=False)
+        upload: Upload | None = await run_write(
+            sessions,
+            partial(catalog.uploads.claim_next_to_process, max_concurrent_jobs),
+            CLAIM_ATTEMPTS,
+        )
+        if upload is None:
+            return False
+
+        logger.info(f"Processing CAD file {upload.file_id}")
         try:
-            async with session.begin():
-                upload: Upload | None = await catalog.uploads.claim_next_to_process(
-                    max_concurrent_jobs, session
-                )
-            if upload is None:
-                return False
-
-            locked_id = upload.file_id
-            source_key = upload.source_key
-            logger.info(f"Processing CAD file {locked_id}")
+            error_code: str | None = await _process_upload(
+                catalog, sessions, upload, stopping, on_progress
+            )
+        except (StopRequested, asyncio.CancelledError):
+            # the claim ends with the connection, so a pooled connection must not keep it
+            await connection.invalidate()
+            raise
+        except Exception:
             try:
-                async with session.begin():
-                    processing_upload: (
-                        Upload | None
-                    ) = await catalog.uploads.lock_processing(locked_id, session)
-                    if processing_upload is None:
-                        return True
-                    error_code: str | None = await _process(
-                        catalog, session, processing_upload, stopping, on_progress
-                    )
-                    if error_code is not None:
-                        await catalog.uploads.set_failed(locked_id, error_code, session)
-            except StopRequested:
-                raise
-            except Exception:
-                await _move_to_back(sessions, catalog.uploads, locked_id)
-                raise
+                await _move_to_back(sessions, catalog.uploads, upload.file_id)
+            finally:
+                await connection.invalidate()
+            raise
 
-            if error_code is None:
-                logger.info(f"CAD file {locked_id} is ready")
-            else:
-                logger.info(f"CAD file {locked_id} failed: {error_code}")
-                if error_code != UPLOAD_NOT_FOUND:
-                    await asyncio.to_thread(catalog.delete_source_folders, [source_key])
-            return True
-        finally:
-            if locked_id is not None:
-                await catalog.uploads.release_job_lock(locked_id, session)
-                await session.commit()
+        if error_code is None:
+            logger.info(f"CAD file {upload.file_id} is ready")
+        else:
+            logger.info(f"CAD file {upload.file_id} failed: {error_code}")
+            if error_code != UPLOAD_NOT_FOUND:
+                await asyncio.to_thread(
+                    catalog.delete_source_folders, [upload.source_key]
+                )
+        return True
 
 
-async def _process(
+async def _process_upload(
     catalog: CatalogService,
-    session: AsyncSession,
+    sessions: async_sessionmaker[AsyncSession],
     upload: Upload,
     stopping: threading.Event,
     on_progress: Callable[[], None],
@@ -118,23 +115,91 @@ async def _process(
     with tempfile.TemporaryDirectory(prefix="cad-file-") as folder:
         step_path: Path = Path(folder) / "source.step"
         scan: StepFileScan | None = await asyncio.to_thread(
-            _scan, catalog, upload.source_key, step_path, stopping, on_progress
+            _scan_upload, catalog, upload.source_key, step_path, stopping, on_progress
         )
         if scan is None:
-            return UPLOAD_NOT_FOUND
+            return await _mark_upload_failed(
+                catalog, sessions, upload.file_id, UPLOAD_NOT_FOUND
+            )
         if not scan.is_valid:
-            return INVALID_STEP_FILE
-        error_code, model_key, preview_key = await _convert_and_import(
-            catalog, session, upload.file_id, step_path, stopping, on_progress
+            return await _mark_upload_failed(
+                catalog, sessions, upload.file_id, INVALID_STEP_FILE
+            )
+        converted: Converted | str = await _convert_upload(
+            catalog, upload.file_id, step_path, stopping, on_progress
         )
-    if error_code is None:
-        await catalog.uploads.set_ready(
-            upload.file_id, scan.sha256, model_key, preview_key, session
-        )
-    return error_code
+    if isinstance(converted, str):
+        return await _mark_upload_failed(catalog, sessions, upload.file_id, converted)
+    imported: Imported = await run_write(
+        sessions,
+        partial(_import_assembly_tree, catalog, upload.file_id, scan.sha256, converted),
+        IMPORT_ATTEMPTS,
+    )
+    for warning in imported.warnings:
+        logger.warning(f"CAD file {upload.file_id}: {warning}")
+    return imported.error_code
 
 
-def _scan(
+@dataclass(frozen=True)
+class Converted:
+    """A converted file: its model, and the keys of its stored GLB and preview, ``None`` without one."""
+
+    model: CadModel
+    model_key: str | None
+    preview_key: str | None
+
+
+@dataclass(frozen=True)
+class Imported:
+    """The outcome of ``_import_assembly_tree``: the error code, ``None`` when ready, and the warnings to log."""
+
+    error_code: str | None
+    warnings: list[str]
+
+
+async def _mark_upload_failed(
+    catalog: CatalogService,
+    sessions: async_sessionmaker[AsyncSession],
+    file_id: str,
+    error_code: str,
+) -> str:
+    """Marks the file failed with ``error_code`` and returns it, ``UPLOAD_NOT_FOUND`` if this worker no longer processes it."""
+
+    async def mark_claimed_upload_failed(session: AsyncSession) -> str:
+        if await catalog.uploads.get_claimed(file_id, session) is None:
+            return UPLOAD_NOT_FOUND
+        await catalog.uploads.set_failed(file_id, error_code, session)
+        return error_code
+
+    return await run_write(sessions, mark_claimed_upload_failed)
+
+
+async def _import_assembly_tree(
+    catalog: CatalogService,
+    file_id: str,
+    sha256: str,
+    converted: Converted,
+    session: AsyncSession,
+) -> Imported:
+    """Imports the converted file's assembly tree and marks the file ready, or failed if the import is refused."""
+    if await catalog.uploads.get_claimed(file_id, session) is None:
+        return Imported(UPLOAD_NOT_FOUND, [])
+    try:
+        # the failure is saved in the same transaction, so a refused import must not abort it
+        async with session.begin_nested():
+            warnings: list[str] = await catalog.import_cad_file_tree(
+                session, file_id, converted.model
+            )
+    except (RecordError, ParentLimitError, UnstorableValueError) as error:
+        await catalog.uploads.set_failed(file_id, IMPORT_ERROR, session)
+        return Imported(IMPORT_ERROR, [f"cannot be imported: {error}"])
+    await catalog.uploads.set_ready(
+        file_id, sha256, converted.model_key, converted.preview_key, session
+    )
+    return Imported(None, warnings)
+
+
+def _scan_upload(
     catalog: CatalogService,
     source_key: str,
     step_path: Path,
@@ -149,16 +214,18 @@ def _scan(
         return None
     # closed also when stopping or timing out, to release the connection
     with closing(chunks), step_path.open("wb") as file:
-        return scan_step_file(_copy(_watch(chunks, stopping, on_progress), file))
+        return scan_step_file(
+            _copy_chunks(_watch_chunks(chunks, stopping, on_progress), file)
+        )
 
 
-def _copy(chunks: Iterator[bytes], file: BinaryIO) -> Iterator[bytes]:
+def _copy_chunks(chunks: Iterator[bytes], file: BinaryIO) -> Iterator[bytes]:
     for chunk in chunks:
         file.write(chunk)
         yield chunk
 
 
-def _watch(
+def _watch_chunks(
     chunks: Iterator[bytes], stopping: threading.Event, on_progress: Callable[[], None]
 ) -> Iterator[bytes]:
     deadline: float = time.monotonic() + MAX_PROCESSING_SECONDS
@@ -171,18 +238,16 @@ def _watch(
         yield chunk
 
 
-async def _convert_and_import(
+async def _convert_upload(
     catalog: CatalogService,
-    session: AsyncSession,
     cad_file_id: str,
     step_path: Path,
     stopping: threading.Event,
     on_progress: Callable[[], None],
-) -> tuple[str | None, str | None, str | None]:
-    """Convert the STEP file, store its GLB and preview and import its assembly tree.
+) -> Converted | str:
+    """Convert the STEP file and store its GLB and preview. Returns them, or the error code.
 
-    Returns the error code, None when imported, and the keys of the GLB and the preview, None
-    without one. A missing GLB or preview is logged and does not fail the file.
+    A missing GLB or preview is logged and does not fail the file.
     """
     glb_path: Path = step_path.with_name(MODEL_FILE_NAME)
     try:
@@ -196,31 +261,17 @@ async def _convert_and_import(
         )
     except StepImportError as error:
         logger.warning(f"CAD file {cad_file_id} cannot be parsed: {error}")
-        return PARSE_ERROR, None, None
+        return PARSE_ERROR
     except ConversionTimeoutError as error:
         logger.warning(f"CAD file {cad_file_id}: {error}")
-        return PROCESSING_TIMEOUT, None, None
-    model: CadModel = conversion.model
-    # stored before the import: a failed import deletes the folder with it
+        return PROCESSING_TIMEOUT
     model_key: str | None = await _store_glb(catalog, cad_file_id, conversion, glb_path)
     preview_key: str | None = None
     if conversion.glb_error is None:
         preview_key = await _store_preview(
             catalog, cad_file_id, glb_path, stopping, on_progress
         )
-
-    try:
-        # the failure is saved in the same transaction, so a refused import must not abort it
-        async with session.begin_nested():
-            warnings: list[str] = await catalog.import_cad_file_tree(
-                session, cad_file_id, model
-            )
-    except (RecordError, ParentLimitError, UnstorableValueError) as error:
-        logger.warning(f"CAD file {cad_file_id} cannot be imported: {error}")
-        return IMPORT_ERROR, None, None
-    for warning in warnings:
-        logger.warning(f"CAD file {cad_file_id}: {warning}")
-    return None, model_key, preview_key
+    return Converted(conversion.model, model_key, preview_key)
 
 
 async def _store_glb(
@@ -234,7 +285,7 @@ async def _store_glb(
         return None
     key: str = get_model_key(cad_file_id)
     try:
-        gzip_path: Path = await asyncio.to_thread(_gzip, glb_path)
+        gzip_path: Path = await asyncio.to_thread(_gzip_file, glb_path)
         await asyncio.to_thread(
             catalog.storage.upload_file, key, gzip_path, MODEL_CONTENT_TYPE, "gzip"
         )
@@ -274,7 +325,7 @@ async def _store_preview(
     return key
 
 
-def _gzip(path: Path) -> Path:
+def _gzip_file(path: Path) -> Path:
     """Writes ``path`` gzipped next to it and returns the new path. The original file is not deleted."""
     target: Path = path.with_name(f"{path.name}.gz")
     with path.open("rb") as source, gzip.open(target, "wb", GZIP_LEVEL) as packed:
@@ -288,5 +339,4 @@ async def _move_to_back(
     cad_file_id: str,
 ) -> None:
     """Move the file to the back of the queue so it does not block the other files."""
-    async with sessions() as session, session.begin():
-        await uploads.move_to_back(cad_file_id, session)
+    await run_write(sessions, partial(uploads.move_to_back, cad_file_id))

@@ -1,32 +1,26 @@
-"""The CAD file worker on a scratch Postgres, with an in-memory object storage."""
+"""The worker on a scratch Postgres, with an in-memory object storage."""
 
-import asyncio
 import gzip
 import logging
-import os
 import tempfile
 import threading
-from collections.abc import AsyncGenerator, Callable, Coroutine, Generator, Iterator
+from collections.abc import AsyncGenerator, Callable, Generator, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from fakes import load_ontology
-from helpers import recreate_tables
+from fakes import MemoryIndexQueue, load_ontology
+from helpers import needs_database, open_fresh_tables, run_async
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
-    create_async_engine,
 )
 from step_documents import DocumentBuilder, box
 
-from cad_file_worker import cleanup, processing
-from cad_file_worker.cleanup import delete_orphan_objects, expire_abandoned_uploads
-from cad_file_worker.conversion import Conversion
-from cad_file_worker.processing import process_next_cad_upload
+from db.session import create_read_only_sessionmaker
 from logger import logger
 from services import Record
 from services.cad.errors import PreviewError
@@ -37,12 +31,12 @@ from services.ograg.service import OgRagService
 from services.postgres.record_store import PgRecordStore
 from services.postgres.upload_store import PgUploadStore
 from services.uploads import Upload, UploadStatus
+from worker.cad import cleanup, processing
+from worker.cad.cleanup import delete_orphan_objects, expire_abandoned_uploads
+from worker.cad.conversion import Conversion
+from worker.cad.processing import process_next_cad_upload
 
-URL: str = os.environ.get("API_TEST_DATABASE_URL", "")
-pytestmark = pytest.mark.skipif(
-    not URL,
-    reason="set API_TEST_DATABASE_URL to a scratch Postgres",
-)
+pytestmark = needs_database
 
 EMPTY_STEP: bytes = (
     b"ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n"
@@ -171,7 +165,6 @@ class Worker:
     async def process(self) -> bool:
         return await process_next_cad_upload(
             self.engine,
-            self.sessions,
             self.catalog,
             threading.Event(),
             lambda: None,
@@ -208,20 +201,13 @@ class Worker:
         return sorted(found.values(), key=lambda rec: (rec.cls, rec.id))
 
 
-def run_async(check: Callable[[], Coroutine[object, object, None]]) -> None:
-    asyncio.run(check(), loop_factory=asyncio.SelectorEventLoop)
-
-
 @asynccontextmanager
 async def open_worker() -> AsyncGenerator[Worker]:
     """Fresh tables with a machine."""
-    engine: AsyncEngine = create_async_engine(URL)
-    sessions: async_sessionmaker[AsyncSession] = async_sessionmaker(
-        engine, expire_on_commit=False
-    )
-    try:
-        async with engine.begin() as conn:
-            await recreate_tables(conn)
+    async with open_fresh_tables() as engine:
+        sessions: async_sessionmaker[AsyncSession] = async_sessionmaker(
+            engine, expire_on_commit=False
+        )
         ontology: Ontology = load_ontology()
         ograg = OgRagService(
             ontology,
@@ -229,6 +215,7 @@ async def open_worker() -> AsyncGenerator[Worker]:
                 sessions,
                 identity_property_names=ontology.get_identity_property_names(),
             ),
+            MemoryIndexQueue(),
         )
         worker = Worker(
             engine,
@@ -236,8 +223,6 @@ async def open_worker() -> AsyncGenerator[Worker]:
             CatalogService(ograg, PgUploadStore(), ContentStorage()),
         )
         yield worker
-    finally:
-        await engine.dispose()
 
 
 def test_a_valid_step_file_becomes_ready():
@@ -480,7 +465,11 @@ def test_abandoned_uploads_are_dropped_and_their_records_kept(
             monkeypatch.setattr(cleanup, "ABANDONED_UPLOAD_AGE", timedelta(0))
 
             await expire_abandoned_uploads(
-                worker.sessions, worker.catalog, threading.Event(), lambda: None
+                worker.sessions,
+                create_read_only_sessionmaker(worker.engine),
+                worker.catalog,
+                threading.Event(),
+                lambda: None,
             )
 
             assert await worker.get_upload(abandoned_id) is None
@@ -516,7 +505,10 @@ def test_old_objects_without_a_kept_upload_are_deleted(
             monkeypatch.setattr(cleanup, "ORPHAN_OBJECT_AGE", timedelta(hours=1))
 
             await delete_orphan_objects(
-                worker.sessions, worker.catalog, threading.Event(), lambda: None
+                create_read_only_sessionmaker(worker.engine),
+                worker.catalog,
+                threading.Event(),
+                lambda: None,
             )
 
             assert sorted(storage.contents) == sorted(

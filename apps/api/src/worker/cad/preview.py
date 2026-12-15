@@ -2,9 +2,9 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from cad_file_worker.child_process import run_in_child
-from cad_file_worker.errors import ChildTimeoutError
 from services.cad.errors import PreviewError
+from worker.cad.child_process import run_in_child
+from worker.cad.errors import ChildTimeoutError
 
 
 def create_preview(

@@ -2,11 +2,17 @@ from collections.abc import Sequence
 from typing import Any, override
 
 import pytest
-from fakes import MemoryRecordStore, build_ontology_with, load_ontology, make_service
+from fakes import (
+    MemoryIndexQueue,
+    MemoryRecordStore,
+    build_ontology_with,
+    load_ontology,
+    make_service,
+)
 from helpers import assert_mentions
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from services import ConflictError, JsonValue, Record, Tx, UnstorableValueError
+from services.ograg.ontology import Ontology
 from services.ograg.service import (
     DeleteResult,
     OgRagService,
@@ -416,13 +422,48 @@ class FlakyStore(MemoryRecordStore):
         await super().save_records(records, tx)
 
 
-async def test_a_conflict_is_retried_in_the_services_own_transaction():
-    service = OgRagService(load_ontology(), FlakyStore(failures=2))
-    await service.upsert_record(MACHINE_ID, MACHINE)
-    assert MACHINE_ID in await get_all_record_ids(service)
-
-
-async def test_a_conflict_in_the_callers_transaction_is_raised_at_once():
-    service = OgRagService(load_ontology(), FlakyStore(failures=1))
+async def test_a_conflict_is_raised_to_the_caller():
+    service = OgRagService(load_ontology(), FlakyStore(failures=1), MemoryIndexQueue())
     with pytest.raises(ConflictError):
-        await service.upsert_record(MACHINE_ID, MACHINE, tx=AsyncSession())
+        await service.upsert_record(MACHINE_ID, MACHINE)
+
+
+def create_queued_service() -> tuple[OgRagService, MemoryIndexQueue]:
+    ontology: Ontology = load_ontology()
+    queue = MemoryIndexQueue()
+    store = MemoryRecordStore(ontology.get_identity_property_names())
+    return OgRagService(ontology, store, queue), queue
+
+
+async def test_a_save_enqueues_the_record():
+    service: OgRagService
+    queue: MemoryIndexQueue
+    service, queue = create_queued_service()
+    await service.upsert_record(ITEM_ID, {**ITEM, "appliesTo": []})
+    assert queue.enqueued == [ITEM_ID]
+
+
+async def test_a_batch_enqueues_its_records():
+    service: OgRagService
+    queue: MemoryIndexQueue
+    service, queue = create_queued_service()
+    await service.upsert_records({MACHINE_ID: MACHINE, GROUP_ID: GROUP})
+    assert queue.enqueued == [MACHINE_ID, GROUP_ID]
+
+
+async def test_a_delete_enqueues_the_deleted_and_unlinked_records():
+    service: OgRagService
+    queue: MemoryIndexQueue
+    service, queue = create_queued_service()
+    await service.upsert_records({MACHINE_ID: MACHINE, GROUP_ID: GROUP, ITEM_ID: ITEM})
+    queue.enqueued.clear()
+    await service.delete_record(GROUP_ID)
+    assert sorted(queue.enqueued) == [GROUP_ID, ITEM_ID]
+
+
+async def test_rebuild_index_enqueues_every_record():
+    service: OgRagService
+    queue: MemoryIndexQueue
+    service, queue = create_queued_service()
+    await service.rebuild_index()
+    assert queue.enqueued_all == 1

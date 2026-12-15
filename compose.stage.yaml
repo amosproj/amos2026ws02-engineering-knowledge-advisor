@@ -114,6 +114,8 @@ services:
 
   db:
     image: pgvector/pgvector:pg16
+    # logs every lock wait longer than deadlock_timeout (1 s), to find contention before it deadlocks
+    command: ["postgres", "-c", "log_lock_waits=on"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
@@ -144,9 +146,9 @@ services:
         condition: service_started
     restart: "no"
 
-  cad-file-worker:
+  worker:
     image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${API_IMAGE_NAME:-engineering-knowledge-advisor-api}:${IMAGE_TAG:-development}
-    command: ["uv", "run", "--no-sync", "python", "-m", "cad_file_worker"]
+    command: ["uv", "run", "--no-sync", "python", "-m", "worker"]
     environment: *api-environment
     depends_on:
       migrate:
@@ -156,7 +158,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "find /tmp/cad-file-worker-heartbeat -mmin -1 | grep -q .",
+          "find /tmp/worker-heartbeat -mmin -1 | grep -q .",
         ]
       interval: 30s
       timeout: 5s

@@ -7,20 +7,21 @@ import pytest
 from fakes import MemoryStorage, MemoryUploadStore, make_catalog, make_service
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from helpers import assert_mentions
+from helpers import assert_mentions, create_database_error
 from httpx2 import Response
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from api.router_files import v1_files_router
 from api.router_records import v1_records_router
 from config.settings import get_max_upload_size_bytes
-from db.session import get_session
+from db.session import get_session, get_sessions
 from handler.exception_handler import register
 from handler.service_exception_handler import register as register_service
 from services import ConflictError, Record, Tx
 from services.catalog import CatalogService
 from services.object_storage import ObjectStorage, ObjectStorageError
 from services.ograg.service import DeleteResult, OgRagService
+from services.postgres.transaction import DEADLOCK_DETECTED
 from services.uploads import Upload, UploadStatus, UploadStore
 
 PROBLEM_JSON: str = "application/problem+json"
@@ -28,6 +29,7 @@ FASTAPI_DEFAULT_200: str = (
     "Successful Response"  # description FastAPI uses if none is given
 )
 SESSION = AsyncSession()
+SESSIONS: async_sessionmaker[AsyncSession] = async_sessionmaker(expire_on_commit=False)
 RECORDS_URL: str = "/api/v1/records"
 MACHINE_ID: str = "RC-01"
 GROUP_ID: str = "AG-1"
@@ -85,6 +87,7 @@ def app(service: OgRagService, catalog: CatalogService) -> FastAPI:
 
     app.dependency_overrides[get_session] = session
     app.dependency_overrides[get_max_upload_size_bytes] = lambda: 300
+    app.dependency_overrides[get_sessions] = lambda: SESSIONS
     return app
 
 
@@ -246,11 +249,34 @@ def test_text_the_database_cannot_store_is_a_422_problem(client: TestClient):
 
 
 def test_a_conflict_is_a_409_problem(client: TestClient, service: OgRagService):
+    calls: list[Tx | None] = []
+
     async def conflicting_save(records: Sequence[Record], tx: Tx | None = None) -> None:
+        calls.append(tx)
         raise ConflictError("deadlock: try again")
 
     service.store.save_records = conflicting_save  # type: ignore[method-assign]
     assert_problem(put_record(client, ITEM_ID, ITEM), 409, "deadlock")
+    assert len(calls) == 1
+
+
+def test_a_put_that_deadlocks_once_answers_200(
+    client: TestClient, service: OgRagService, monkeypatch: pytest.MonkeyPatch
+):
+    seen: list[Tx | None] = []
+    save: Callable[..., Awaitable[None]] = service.store.save_records
+
+    async def deadlocking_once(records: Sequence[Record], tx: Tx | None = None) -> None:
+        seen.append(tx)
+        if len(seen) == 1:
+            raise create_database_error(DEADLOCK_DETECTED)
+        await save(records, tx)
+
+    monkeypatch.setattr(service.store, "save_records", deadlocking_once)
+    assert put_record(client, ITEM_ID, ITEM).status_code == 200
+    assert len(seen) == 2
+    assert seen[0] is not seen[1]
+    assert [record["@id"] for record in get_all_records(client)] == [ITEM_ID]
 
 
 def test_deleting_a_parent_deletes_its_dependents_and_marks_the_rest(
@@ -745,11 +771,14 @@ def test_delete_passes_its_options_and_returns_the_marked_ids(
     put_record(client, ITEM_ID, ITEM)
     service.delete_record = spy_delete  # type: ignore[method-assign]
     response: Response = delete_record(client, ITEM_ID, "?deleteOrphans=true")
-    assert calls == [(ITEM_ID, SESSION, True)]
+    assert [(call[0], call[2]) for call in calls] == [(ITEM_ID, True)]
+    assert isinstance(calls[0][1], AsyncSession)
     assert response.json() == {"deletedIds": [ITEM_ID], "markedIds": [OTHER_ITEM_ID]}
 
 
-def test_writes_run_in_the_requests_session(client: TestClient, service: OgRagService):
+def test_writes_run_in_a_session_of_their_own(
+    client: TestClient, service: OgRagService
+):
     seen: list[Tx | None] = []
     save: Callable[..., Awaitable[None]] = service.store.save_records
 
@@ -759,7 +788,8 @@ def test_writes_run_in_the_requests_session(client: TestClient, service: OgRagSe
 
     service.store.save_records = recording_save  # type: ignore[method-assign]
     put_record(client, ITEM_ID, ITEM)
-    assert seen == [SESSION]
+    assert len(seen) == 1
+    assert seen[0] is not SESSION
 
 
 MODEL_URL: str = f"{RECORDS_URL}/CF-1/model"

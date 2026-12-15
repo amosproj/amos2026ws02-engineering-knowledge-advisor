@@ -36,6 +36,7 @@ from db.names import (
     FactColumn,
     FactNodeColumn,
     HypernodeColumn,
+    IndexQueueColumn,
     LinkColumn,
     RecordColumn,
     SystemColumn,
@@ -44,6 +45,8 @@ from db.names import (
     UploadColumn,
     UploadStatus,
     VectorColumn,
+    WorkerColumn,
+    WorkerLeadColumn,
 )
 from services import JsonObject, VectorKind
 
@@ -226,6 +229,10 @@ class UploadModel(ModelBase):
     queued_at: Mapped[datetime | None] = mapped_column(
         UploadColumn.QUEUED_AT, DateTime(timezone=True)
     )
+    worker_pid: Mapped[int | None] = mapped_column(WorkerColumn.WORKER_PID, Integer)
+    worker_started_at: Mapped[datetime | None] = mapped_column(
+        WorkerColumn.WORKER_STARTED_AT, DateTime(timezone=True)
+    )
 
 
 def _define_queued_index() -> None:
@@ -341,3 +348,39 @@ def _define_fact_node_indices() -> None:
 
 
 _define_fact_node_indices()
+
+
+class IndexQueueModel(ModelBase):
+    """Queue of record ids to index. Writers only insert rows. No foreign key: a row may outlive its record."""
+
+    __tablename__ = TableName.INDEX_QUEUE
+
+    id: Mapped[int] = _create_counter_key()
+    record_id: Mapped[str] = mapped_column(
+        CommonColumn.RECORD_ID, String, nullable=False
+    )
+    enqueued_at: Mapped[datetime] = _create_timestamp(IndexQueueColumn.ENQUEUED_AT)
+    attempts: Mapped[int] = mapped_column(
+        IndexQueueColumn.ATTEMPTS, Integer, nullable=False, server_default=text("0")
+    )
+    last_error: Mapped[str | None] = mapped_column(IndexQueueColumn.LAST_ERROR, Text)
+    parked_at: Mapped[datetime | None] = mapped_column(
+        IndexQueueColumn.PARKED_AT, DateTime(timezone=True)
+    )
+
+
+_define_column_index(IndexQueueModel.get_table(), CommonColumn.RECORD_ID)
+
+
+class WorkerLeadModel(ModelBase):
+    """The worker leading a task, named by the backend of its connection. The lead lapses when that backend ends."""
+
+    __tablename__ = TableName.WORKER_LEADS
+
+    task: Mapped[str] = mapped_column(WorkerLeadColumn.TASK, String, primary_key=True)
+    worker_pid: Mapped[int] = mapped_column(
+        WorkerColumn.WORKER_PID, Integer, nullable=False
+    )
+    worker_started_at: Mapped[datetime] = mapped_column(
+        WorkerColumn.WORKER_STARTED_AT, DateTime(timezone=True), nullable=False
+    )

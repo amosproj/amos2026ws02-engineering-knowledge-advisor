@@ -11,7 +11,7 @@ class CadFileConflictError(Exception):
 
 
 class BusyError(CadFileConflictError):
-    """The worker holds a CAD file of the request for a moment."""
+    """The worker processes a CAD file of the request."""
 
     def __init__(self) -> None:
         super().__init__("A CAD file is being processed. Please try again.")

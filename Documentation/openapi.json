@@ -873,7 +873,7 @@
             }
           },
           "409": {
-            "description": "File is being processed, already ready, or the worker holds it.",
+            "description": "File is being processed or already ready, or a concurrent write.",
             "content": {
               "application/json": {
                 "schema": {
@@ -946,7 +946,7 @@
             }
           },
           "409": {
-            "description": "Upload not found and file does not match, or import failed, or the file is being processed.",
+            "description": "Upload not found and file does not match, or import failed, or a concurrent write.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1029,7 +1029,7 @@
             }
           },
           "409": {
-            "description": "File is not ready, or another request holds it.",
+            "description": "File is not ready, or a concurrent write.",
             "content": {
               "application/json": {
                 "schema": {

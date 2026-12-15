@@ -1,27 +1,33 @@
 """Records routes on a scratch Postgres, with an in-memory object storage."""
 
-import asyncio
-import os
-from collections.abc import AsyncGenerator, Callable, Generator, Iterator
+from collections.abc import AsyncGenerator, Generator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-import psycopg
 import pytest
-from fakes import ONTOLOGY_PATH, load_ontology
+from fakes import ONTOLOGY_PATH, MemoryIndexQueue, load_ontology
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from helpers import EXTENSIONS, S3_ENV
+from helpers import (
+    S3_ENV,
+    SELECTOR_LOOP,
+    URL,
+    create_test_engine,
+    needs_database,
+    recreate_tables,
+)
 from httpx2 import Response
 from sqlalchemy import Engine, create_engine, text
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from api.router_files import v1_files_router
 from api.router_records import v1_records_router
 from config.settings import get_settings
-from db import ModelBase, TableName
-from db.session import create_sessionmaker
+from db.session import (
+    create_read_only_sessionmaker,
+    create_sessionmaker,
+)
 from handler.exception_handler import register
 from handler.service_exception_handler import register as register_service
 from services.catalog import CatalogService
@@ -31,17 +37,11 @@ from services.ograg.service import OgRagService
 from services.postgres.record_store import PgRecordStore
 from services.postgres.upload_store import PgUploadStore
 
-URL: str = os.environ.get("API_TEST_DATABASE_URL", "")
-pytestmark = pytest.mark.skipif(
-    not URL,
-    reason="set API_TEST_DATABASE_URL to a scratch Postgres",
-)
+pytestmark = needs_database
 
 RECORDS_URL: str = "/api/v1/records"
 PROBLEM_JSON: str = "application/problem+json"
 SIZE: int = 300
-# async psycopg refuses default Windows ProactorEventLoop
-SELECTOR_LOOP: dict[str, Any] = {"loop_factory": asyncio.SelectorEventLoop}
 
 
 class FakeStorage(ObjectStorage):
@@ -101,11 +101,7 @@ class FakeStorage(ObjectStorage):
 def sync_engine() -> Iterator[Engine]:
     engine: Engine = create_engine(URL)
     with engine.begin() as conn:
-        for name in TableName:
-            conn.execute(text(f'DROP TABLE IF EXISTS "{name}" CASCADE'))
-        for extension in EXTENSIONS:
-            conn.execute(text(f"CREATE EXTENSION IF NOT EXISTS {extension}"))
-        ModelBase.metadata.create_all(conn)
+        recreate_tables(conn)
     yield engine
     engine.dispose()
 
@@ -126,15 +122,17 @@ def client(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-        engine: AsyncEngine = create_async_engine(URL)
+        engine: AsyncEngine = create_test_engine()
         ontology: Ontology = load_ontology()
         app.state.sessions = create_sessionmaker(engine)
+        app.state.read_sessions = create_read_only_sessionmaker(engine)
         app.state.ograg = OgRagService(
             ontology,
             PgRecordStore(
                 app.state.sessions,
                 identity_property_names=ontology.get_identity_property_names(),
             ),
+            MemoryIndexQueue(),
         )
         app.state.catalog = CatalogService(
             app.state.ograg,
@@ -226,24 +224,6 @@ def assert_problem(response: Response, status: int, error_code: str | None) -> N
     assert response.status_code == status
     assert response.headers["content-type"] == PROBLEM_JSON
     assert response.json().get("errorCode") == error_code
-
-
-@pytest.fixture
-def locked(sync_engine: Engine) -> Iterator[Callable[[str], None]]:
-    """Locks an uploads row from another connection, as the worker does, until the test ends."""
-    url: str = sync_engine.url.set(drivername="postgresql").render_as_string(
-        hide_password=False
-    )
-    with psycopg.connect(url) as conn:
-
-        def lock(file_id: str) -> None:
-            conn.execute(
-                "SELECT 1 FROM uploads WHERE file_id = %s FOR UPDATE",
-                (file_id,),
-            )
-
-        yield lock
-        conn.rollback()
 
 
 def test_records_can_be_created_listed_changed_and_deleted(client: TestClient):
@@ -385,31 +365,23 @@ def test_deleting_a_file_record_deletes_its_object(
     assert get_status(sync_engine, file_id) is None
 
 
-def test_a_file_locked_by_the_worker_answers_busy(
-    client: TestClient,
-    storage: FakeStorage,
-    sync_engine: Engine,
-    locked: Callable[[str], None],
+def test_a_file_being_processed_cannot_be_deleted(
+    client: TestClient, storage: FakeStorage, sync_engine: Engine
 ):
     machine_id, _ = tree(client)
-    uploading_id, uploading_form = create_file(
-        client, create_machine(client, "Other cell"), "a.step"
-    )
-    processing_id, processing_form = create_file(client, machine_id, "b.step")
-    upload(storage, uploading_form)
-    upload(storage, processing_form)
-    assert complete(client, processing_id).status_code == 202
-    locked(uploading_id)
-    locked(processing_id)
+    file_id, form = create_file(client, machine_id)
+    upload(storage, form)
+    assert complete(client, file_id).status_code == 202
+    with sync_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE uploads SET status = 'processing' WHERE file_id = :id"),
+            {"id": file_id},
+        )
 
-    assert_problem(complete(client, uploading_id), 409, None)
-    assert_problem(ask_form(client, uploading_id), 409, None)
-    # its state is read without waiting for the lock
-    assert complete(client, processing_id).status_code == 202
-    assert_problem(client.delete(f"{RECORDS_URL}/{processing_id}"), 409, None)
+    assert_problem(client.delete(f"{RECORDS_URL}/{file_id}"), 409, None)
     assert_problem(client.delete(f"{RECORDS_URL}/{machine_id}"), 409, None)
     assert storage.deleted_keys == []
-    assert get_status(sync_engine, uploading_id) == "uploading"
+    assert get_status(sync_engine, file_id) == "processing"
 
 
 def test_the_tree_and_the_ancestors_read_every_level_from_postgres(

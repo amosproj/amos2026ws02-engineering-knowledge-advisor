@@ -2,7 +2,7 @@ import hashlib
 
 import pytest
 
-from cad_file_worker.step_file import StepFileScan, scan_step_file
+from worker.cad.step_file import StepFileScan, scan_step_file
 
 STEP: bytes = b"ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n"
 

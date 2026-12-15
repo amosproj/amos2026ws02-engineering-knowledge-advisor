@@ -74,6 +74,15 @@ class Ontology:
     guideline_classes: list[str] = field(default_factory=list)
     class_labels: dict[str, ClassLabel] = field(default_factory=dict)
 
+    _properties_by_class: dict[str, list[Property]] = field(
+        init=False, repr=False, compare=False
+    )
+
+    def __post_init__(self) -> None:
+        self._properties_by_class = {}
+        for (domain, _), prop in self.properties.items():
+            self._properties_by_class.setdefault(domain, []).append(prop)
+
     @classmethod
     def load(cls, path: str | Path) -> Ontology:
         """Loads an ontology JSON-LD file.
@@ -129,20 +138,18 @@ class Ontology:
     def get_identity_property_names(self) -> dict[str, list[str]]:
         """Returns map of record class -> names of its identity properties."""
         return {
-            cls: [prop.name for prop in self._get_properties_of(cls) if prop.identity]
+            cls: [prop.name for prop in self.get_properties_of(cls) if prop.identity]
             for cls in self.record_classes
         }
 
     def get_link_names(self, cls: str) -> set[str]:
         """Returns names of ``cls``'s link properties."""
-        return {
-            prop.name for prop in self._get_properties_of(cls) if self.is_link(prop)
-        }
+        return {prop.name for prop in self.get_properties_of(cls) if self.is_link(prop)}
 
     def get_parent_link_names(self, cls: str) -> set[str]:
         """Returns names of ``cls``'s parent link properties."""
         return {
-            prop.name for prop in self._get_properties_of(cls) if prop.is_parent_link
+            prop.name for prop in self.get_properties_of(cls) if prop.is_parent_link
         }
 
     def get_file_parent_classes(self) -> set[str]:
@@ -150,16 +157,14 @@ class Ontology:
         return {
             prop.range
             for cls in self.file_classes
-            for prop in self._get_properties_of(cls)
+            for prop in self.get_properties_of(cls)
             if prop.is_parent_link
         }
 
     def get_delete_with_parent_names(self, cls: str) -> set[str]:
         """Returns names of ``cls``'s parent links marked ``og:deleteWithParent``."""
         return {
-            prop.name
-            for prop in self._get_properties_of(cls)
-            if prop.delete_with_parent
+            prop.name for prop in self.get_properties_of(cls) if prop.delete_with_parent
         }
 
     def describe(self) -> dict[str, ClassDescription]:
@@ -226,7 +231,7 @@ class Ontology:
                 continue
 
             processed_classes.add(current_cls)
-            for prop in self._get_properties_of(current_cls):
+            for prop in self.get_properties_of(current_cls):
                 found.add((prop.domain, prop.name))
                 if self.is_nested(prop):
                     cls_queue.append(prop.range)
@@ -259,8 +264,9 @@ class Ontology:
         """
         return validation.validate_node(self, node, expected_type)
 
-    def _get_properties_of(self, cls: str) -> list[Property]:
-        return [prop for (domain, _), prop in self.properties.items() if domain == cls]
+    def get_properties_of(self, cls: str) -> list[Property]:
+        """Returns ``cls``'s properties in ontology order."""
+        return self._properties_by_class.get(cls, [])
 
     def _describe_class(self, cls: str) -> ClassDescription:
         label: ClassLabel = self.class_labels.get(cls, ClassLabel())
@@ -274,7 +280,7 @@ class Ontology:
             extractable=cls in self.extractable_classes,
             properties={
                 prop.name: self._describe_property(prop)
-                for prop in self._get_properties_of(cls)
+                for prop in self.get_properties_of(cls)
             },
         )
 

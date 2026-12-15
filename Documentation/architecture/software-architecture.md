@@ -25,8 +25,8 @@ flowchart TB
         llm["LLM adapter<br/>one interface: complete, stream"]
     end
 
-    subgraph workerc["cad-file-worker container"]
-        cad["CAD file worker<br/>STEP check, parse, GLB<br/>(parser in a child process)"]
+    subgraph workerc["worker container"]
+        cad["worker<br/>STEP check, parse, GLB<br/>(parser in a child process)<br/>indexer: facts of saved records"]
     end
 
     subgraph datac["data layer"]
@@ -46,6 +46,7 @@ flowchart TB
     mcp --> rest
     cad -- "pick queued uploads, store assembly tree" --> db
     cad -- "read STEP file, store GLB" --> s3
+    cad -- "index queued records: facts, vectors" --> db
     
     rest -- "SQL" --> db
     rest -- "store / load files" --> s3
@@ -61,7 +62,7 @@ flowchart TB
 
 **Main flows**
 
-- **Upload (Creator):** frontend → `/api` registers CAD file and signs an upload form → browser uploads file straight to MinIO → CAD file worker checks and parses it in the background → assembly tree stored as records in PostgreSQL, 3D model (GLB) in MinIO → records indexed into the OG-RAG hypergraph with the local embedding model (planned).
+- **Upload (Creator):** frontend → `/api` registers CAD file and signs an upload form → browser uploads file straight to MinIO → worker checks and parses it in the background → assembly tree stored as records in PostgreSQL, 3D model (GLB) in MinIO → each record write queues the record, and the worker's indexer rebuilds its facts in the OG-RAG hypergraph with the local embedding model, about a second later.
 - **Question (Reader or Agent):** frontend or MCP → `/api` → RAG layer finds the closest facts in the hypergraph (pgvector, pg_trgm) → LLM adapter sends question + facts to the selected model → answer citing its facts, or a refusal.
 
 <div class="page-break"></div>
@@ -91,7 +92,7 @@ flowchart LR
         abase["src/model, config,<br/>handler, logger"]
         amcp["src/api/mcp<br/>MCP endpoint"]
 
-        aworker["src/cad_file_worker<br/>queue, conversion, cleanup"]
+        aworker["src/worker<br/>queue, conversion, cleanup, indexer"]
 
         acad["src/services/cad<br/>STEP parser, GLB, to records"]
         acat["src/services/catalog<br/>records, tree, uploads, files"]
@@ -141,9 +142,9 @@ flowchart LR
 | Folder          | Content                                                                                             |
 |-----------------|-----------------------------------------------------------------------------------------------------|
 | `apps/web`      | React single-page app, built by Vite, served by Nginx                                               |
-| `apps/api`      | FastAPI service and CAD file worker: routers, CAD parser, RAG, LLM adapter, data access, migrations |
+| `apps/api`      | FastAPI service and worker: routers, CAD parser, RAG, LLM adapter, data access, migrations          |
 | `infra`         | Nginx and PostgreSQL configuration used by Docker Compose                                           |
-| `Documentation` | Architecture, API conventions, OpenAPI contract                                               |
+| `Documentation` | Architecture, API conventions, OpenAPI contract                                                     |
 | `Deliverables`  | Sprint deliverables (PDFs, images)                                                                  |
 
 <div class="page-break"></div>
@@ -191,7 +192,7 @@ means part of the current setup, *planned* means decided but not implemented,
 browser. Nginx serves the frontend and forwards `/api/*` to the backend, so
 both share one origin and no CORS setup is needed. The FastAPI backend is the
 single entry point for all business logic: it stores files in MinIO, reads and
-writes PostgreSQL directly, queues uploaded CAD files for the CAD file worker,
+writes PostgreSQL directly, queues uploaded CAD files for the worker,
 and answers questions through the RAG layer and the LLM adapter. AI agents may later use the same
 functions through an MCP endpoint, which reuses the REST services instead of
 duplicating them. The REST API is described by an OpenAPI file exported from
@@ -223,7 +224,7 @@ folders.
 - **OG-RAG on a knowledge hypergraph over generic domain records.**
   [`knowledge-retrieval.md`](knowledge-retrieval.md). The layer sits behind its
   own module, so it does not affect the frontend or the API.
-- **CAD files processed by a worker, STEP first.** A separate `cad-file-worker`
+- **CAD files processed by a worker, STEP first.** A separate `worker`
   container picks uploaded files from a queue in PostgreSQL, so large files
   never block the API. It parses each file with Open CASCADE in a child process,
   so a crash or hang of the C++ library does not kill the worker, imports the
@@ -236,6 +237,29 @@ folders.
   STEP (ISO 10303) is the vendor-neutral format all major CAD tools
   export, with open-source parsers. Other formats can be added as further
   parsers.
+- **Search facts rebuilt by one indexer in the worker.** A record write only
+  adds the record to the `ograg_index_queue` table in its own transaction. The
+  worker holding the indexer lead rebuilds facts and vectors from that queue,
+  and each of its writes checks the lead first.
+  When records fail, it checks the database and the embedding model before it
+  counts the failures against the records. Reasons in
+  [`knowledge-retrieval.md`](knowledge-retrieval.md), logs and settings in
+  [`apps/api/README.md`](../../apps/api/README.md).
+- **Serializable transactions instead of row locks.** Each write request is
+  one serializable transaction. When two concurrent writes would break a rule
+  together, such as a parent loop or a parent limit, PostgreSQL aborts one and
+  the API runs it again, up to 3 tries, then answers 409. A deadlock on the
+  locks PostgreSQL takes for each write is detected by PostgreSQL and retried
+  the same way. GET requests and the worker's cleanup read committed data in
+  read-only transactions. No code takes explicit row locks. The worker
+  converts a CAD file outside any transaction and imports it in a short one. A
+  file the worker processes can't be deleted (409). Workers take no explicit
+  locks either: a CAD file claim and the indexer lead are rows that name the
+  worker's database connection and lapse when it ends. So the file of a
+  crashed worker is queued again and its lead taken over. Concurrent claims
+  are serializable and retried. Each write of the indexer updates its lead
+  row, so a takeover waits for that write. The indexer reads committed data,
+  as serializable reads over its many records would make most writes retry.
 - **MinIO for files.** CAD files and documents are large binaries and do not
   belong in the database. MinIO speaks the S3 API, so the same code works with
   any S3-compatible storage. All data lives in Docker volumes on disk.

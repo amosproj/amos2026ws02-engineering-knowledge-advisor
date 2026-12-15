@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from services import FactRow, JsonObject, Link, Record, Tx, VectorKind
 from services.graph.knowledge_index import PgKnowledgeIndex
 from services.ograg.ontology import Ontology
+from services.postgres.index_queue import PgIndexQueue
 
 pytestmark = pytest.mark.anyio
 
@@ -104,17 +105,19 @@ def make_index(
     vectors: VectorStoreSpy,
     embeddings: FixedEmbeddingService,
 ) -> PgKnowledgeIndex:
+    sessions: async_sessionmaker[AsyncSession] = async_sessionmaker()
     return PgKnowledgeIndex(
-        async_sessionmaker[AsyncSession](),
+        sessions,
         ontology,
         records,  # type: ignore[arg-type]
         graph,  # type: ignore[arg-type]
         vectors,  # type: ignore[arg-type]
         embeddings,  # type: ignore[arg-type]
+        PgIndexQueue(sessions),
     )
 
 
-async def test_write_records_indexes_linked_records_and_parent_identity() -> None:
+async def test_index_records_indexes_linked_records_and_parent_identity() -> None:
     ontology: Ontology = load_ontology()
     group: Record = make_record(
         GROUP_ID,
@@ -140,16 +143,22 @@ async def test_write_records_indexes_linked_records_and_parent_identity() -> Non
     vectors = VectorStoreSpy()
     embeddings = FixedEmbeddingService()
     index: PgKnowledgeIndex = make_index(ontology, records, graph, vectors, embeddings)
-    tx = AsyncSession()
 
-    await index.write_records([group], [DELETED_ID, DELETED_ID], tx)
+    await index.index_records([GROUP_ID, DELETED_ID, DELETED_ID])
 
-    assert records.linking_calls == [([GROUP_ID, DELETED_ID], tx)]
-    assert records.record_calls == [([GROUP_ID], tx)]
+    read_tx: Tx | None = records.record_calls[0][1]
+    assert records.record_calls == [
+        ([GROUP_ID, DELETED_ID], read_tx),
+        ([GROUP_ID], read_tx),
+    ]
+    assert records.linking_calls == [([GROUP_ID, DELETED_ID], read_tx)]
     assert len(graph.calls) == 1
-    replaced_ids, facts, graph_tx = graph.calls[0]
+    replaced_ids: list[str]
+    facts: list[FactRow]
+    write_tx: Tx | None
+    replaced_ids, facts, write_tx = graph.calls[0]
     assert replaced_ids == [GROUP_ID, ITEM_ID, DELETED_ID]
-    assert graph_tx is tx
+    assert write_tx is not None and write_tx is not read_tx
     assert [fact.record_id for fact in facts] == [GROUP_ID, ITEM_ID]
 
     group_fact, item_fact = facts
@@ -169,25 +178,9 @@ async def test_write_records_indexes_linked_records_and_parent_identity() -> Non
     assert ("KnowledgeProperties statement", "Chamfer the nest.") in item_pairs
 
     assert {call[0] for call in vectors.calls} == {VectorKind.KEY, VectorKind.VALUE}
-    assert all(call[1] == embeddings.name and call[4] is tx for call in vectors.calls)
+    assert all(
+        call[1] == embeddings.name and call[4] is write_tx for call in vectors.calls
+    )
     value_texts: list[str] = embeddings.text_batches[1]
     assert "Chamfer the nest." in value_texts
     assert "1.25" not in value_texts
-
-
-async def test_write_records_with_no_ids_is_a_no_op() -> None:
-    records = RecordStoreSpy()
-    graph = GraphStoreSpy()
-    vectors = VectorStoreSpy()
-    embeddings = FixedEmbeddingService()
-    index: PgKnowledgeIndex = make_index(
-        load_ontology(), records, graph, vectors, embeddings
-    )
-
-    await index.write_records([], [])
-
-    assert records.linking_calls == []
-    assert records.record_calls == []
-    assert graph.calls == []
-    assert vectors.calls == []
-    assert embeddings.text_batches == []
