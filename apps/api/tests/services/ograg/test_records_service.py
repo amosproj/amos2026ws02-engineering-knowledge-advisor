@@ -47,8 +47,8 @@ INSTANCE: dict[str, Any] = {
 }
 ITEM: dict[str, Any] = {
     "@type": "KnowledgeItem",
-    "itemType": "lesson learned",
-    "properties": {"name": "Chamfer", "statement": "Chamfer the nest."},
+    "statement": "Chamfer the nest.",
+    "buckets": ["process"],
     "appliesTo": [GROUP_ID],
 }
 # not in the ontology file: added where a test needs them
@@ -157,7 +157,7 @@ async def test_a_record_without_an_identity_value_is_refused(
 
 async def test_a_class_without_identity_properties_needs_no_name():
     service: OgRagService = make_service()
-    await service.upsert_record("GL-1", {"@type": "Guideline", "description": "x"})
+    await service.upsert_record("GL-1", {"@type": "Guideline", "statement": "x"})
     assert await get_all_record_ids(service) == ["GL-1"]
 
 
@@ -229,7 +229,7 @@ async def test_delete_marks_records_that_lost_their_last_parent_link():
     assert (result.deleted_ids, result.marked_ids) == ([GROUP_ID], [ITEM_ID])
     item: Record = await get_stored_record(service, ITEM_ID)
     # unlinked in graph and input:
-    assert "appliesTo" not in item.graph and "appliesTo" not in item.input
+    assert item.graph["appliesTo"] == [] and "appliesTo" not in item.input
     assert_mentions(item.review, "AssemblyGroup", GROUP_ID)
     assert [rec.id for rec in await service.get_records_to_review()] == [ITEM_ID]
     # its instances stay in the tree without it

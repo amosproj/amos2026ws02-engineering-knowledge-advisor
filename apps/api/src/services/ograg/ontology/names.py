@@ -61,6 +61,7 @@ OG_EDGE_TYPE: str = "og:edgeType"
 # replaced by og:edgeType; refused with a hint so old files don't turn parent links into simple ones
 OG_PARENT_LINK: str = "og:parentLink"
 OG_DELETE_WITH_PARENT: str = "og:deleteWithParent"
+OG_MULTIPLE: str = "og:multiple"
 OG_MAX_PER_PARENT: str = "og:maxPerParent"
 OG_SEARCH: str = "og:search"
 OG_PROVENANCE: str = "og:provenance"

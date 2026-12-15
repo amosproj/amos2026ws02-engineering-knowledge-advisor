@@ -47,12 +47,11 @@ GROUP: dict[str, Any] = {
 }
 ITEM: dict[str, Any] = {
     "@type": "KnowledgeItem",
-    # validation types a nested node, sending its @type keeps the stored record equal to this
-    "properties": {
-        "@type": "KnowledgeProperties",
-        "name": "Chamfer",
-        "statement": "Chamfer the nest.",
-    },
+    "statement": "Chamfer the nest.",
+    "buckets": ["process"],
+    "appliesTo": [],
+    "appliesToMachine": [],
+    "appliesToInstance": [],
 }
 LINKED_ITEM: dict[str, Any] = {**ITEM, "appliesTo": [GROUP_ID]}
 CAD_FILE: dict[str, Any] = {
@@ -243,7 +242,7 @@ def test_a_link_to_a_missing_record_is_a_422_problem(client: TestClient):
 
 
 def test_text_the_database_cannot_store_is_a_422_problem(client: TestClient):
-    item: dict[str, Any] = {**ITEM, "properties": {"name": "nul \u0000 byte"}}
+    item: dict[str, Any] = {**ITEM, "statement": "nul \u0000 byte"}
     assert_problem(put_record(client, ITEM_ID, item), 422)
     assert get_all_records(client) == []
 
@@ -303,7 +302,7 @@ def test_put_strips_strings(client: TestClient):
 def test_refuse_record_with_only_blank_strings(client: TestClient):
     blank_item: dict[str, Any] = {
         "@type": "KnowledgeItem",
-        "properties": {"name": "  "},
+        "statement": "  ",
     }
     assert_problem(put_record(client, ITEM_ID, blank_item), 422)
 
@@ -342,12 +341,13 @@ def test_patch_changes_only_the_sent_literal_properties(
     put_record(client, ITEM_ID, LINKED_ITEM)
     moved: Response = client.patch(
         f"{RECORDS_URL}/{ITEM_ID}",
-        content='{"appliesTo": null, "appliesToMachine": ["RC-01"]}',
+        content='{"appliesTo": null, "appliesToMachine": "RC-01", "buckets": []}',
         headers={"Content-Type": "application/merge-patch+json"},
     )
     assert moved.status_code == 200
     item: dict[str, Any] = client.get(f"{RECORDS_URL}/{ITEM_ID}").json()
-    assert (item.get("appliesTo"), item["appliesToMachine"]) == (None, [MACHINE_ID])
+    assert item["appliesTo"] == item["buckets"] == []
+    assert item["appliesToMachine"] == [MACHINE_ID]
     assert_problem(client.patch(f"{RECORDS_URL}/missing", json={"name": "x"}), 404)
 
 

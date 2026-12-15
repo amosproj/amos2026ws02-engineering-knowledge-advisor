@@ -255,7 +255,7 @@ class Ontology:
             range=prop.range,
             display_name=prop.display_name,
             comment=prop.comment,
-            enum=prop.allowed,
+            enum=prop.allowed_ids,
             link=self.is_link(prop),
             edge=(prop.edge or EdgeType.SIMPLE) if self.is_link(prop) else None,
             delete_with_parent=prop.delete_with_parent,

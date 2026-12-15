@@ -6,6 +6,7 @@ from helpers import assert_mentions
 
 from services import JsonValue, Link
 from services.ograg.ontology import Ontology
+from services.ograg.service import RecordError
 
 GROUP_ID: str = "AG-1"
 OTHER_GROUP_ID: str = "AG-2"
@@ -32,12 +33,14 @@ def test_links_are_kept_as_ids():
             "@type": "KnowledgeItem",
             "@id": ITEM_ID,
             "statement": "Chamfer the nest.",
-            "appliesTo": [GROUP_ID, {"@id": OTHER_GROUP_ID}],
+            "appliesTo": [GROUP_ID, {"@id": OTHER_GROUP_ID}, GROUP_ID],
+            "buckets": ["safety", "process", "safety"],
         },
         "KnowledgeItem",
     )
     assert warnings == []
     assert graph["appliesTo"] == [GROUP_ID, OTHER_GROUP_ID]
+    assert graph["buckets"] == ["safety", "process"]
     assert onto.is_link(onto.properties[("KnowledgeItem", "appliesTo")])
     # A nested node, not a record:
     assert not onto.is_link(onto.properties[("AssemblyGroup", "properties")])
@@ -71,26 +74,29 @@ def test_unknown_properties_and_types_are_dropped_with_a_warning():
     assert_mentions(unknown_warnings[0], "Spaceship")
 
 
-def test_allowed_values_are_matched_ignoring_case_and_others_dropped():
+def test_simple_enum_values_are_matched_ignoring_case_and_others_refused():
     status = {
         "@id": "og:status",
         "@type": "rdf:Property",
         "domain": ["og:AssemblyGroup", "og:AssemblyProperties"],
         "range": "schema:Text",
         "enum": ["in review", "approved"],
+        "og:multiple": False,
     }
-    graph, warnings = build_ontology_with(status).validate_node(
+    onto = build_ontology_with(status)
+    graph, warnings = onto.validate_node(
         {
             "@type": "AssemblyGroup",
-            "status": "typo",
             "properties": {"status": "In Review"},
         }
     )
     nested: JsonValue = graph["properties"]
     assert isinstance(nested, dict) and nested["status"] == "in review"
-    assert "status" not in graph
-    assert len(warnings) == 1
-    assert_mentions(warnings[0], "status", "typo")
+    assert not warnings
+    with pytest.raises(RecordError, match="status.*typo"):
+        onto.validate_node({"@type": "AssemblyGroup", "status": "typo"})
+    with pytest.raises(RecordError, match="status"):
+        onto.validate_node({"@type": "AssemblyGroup", "status": ["approved"]})
 
 
 @pytest.mark.parametrize(
@@ -175,6 +181,6 @@ def test_strip_links():
         "KnowledgeItem",
     )
     assert graph["appliesTo"] == [GROUP_ID, OTHER_GROUP_ID]
-    assert "appliesToMachine" not in graph
+    assert graph["appliesToMachine"] == graph["buckets"] == []
     assert len(warnings) == 1
     assert_mentions(warnings[0], "appliesToMachine")

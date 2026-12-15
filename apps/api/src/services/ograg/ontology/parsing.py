@@ -19,6 +19,7 @@ from services.ograg.ontology.names import (
     JSONLD_ID,
     JSONLD_TYPE,
     LITERAL_RANGES,
+    NUMBER_RANGES,
     OG_ALLOWED_VALUES,
     OG_ANCHOR,
     OG_DELETE_WITH_PARENT,
@@ -28,6 +29,7 @@ from services.ograg.ontology.names import (
     OG_GUIDELINE,
     OG_IDENTITY,
     OG_MAX_PER_PARENT,
+    OG_MULTIPLE,
     OG_PARENT_LINK,
     OG_PROVENANCE,
     OG_RECORD,
@@ -36,7 +38,7 @@ from services.ograg.ontology.names import (
     RANGE,
     get_local_name,
 )
-from services.ograg.ontology.property import EdgeType, Property
+from services.ograg.ontology.property import EdgeType, EnumEntry, Property
 
 MODE_NAMES: set[str] = {mode.value for mode in SearchMode}
 VERSION_LENGTH: int = 12
@@ -46,7 +48,7 @@ ERROR_UNKNOWN_SEARCH_MODES: str = (
     "property {domain}.{name} has unknown search modes {modes}"
 )
 ERROR_SEARCH_MODES_NOT_TEXTS: str = f"property {{domain}}.{{name}} needs a list of texts in {OG_SEARCH!r}, found {{found!r}}"
-ERROR_ALLOWED_VALUES_NOT_LIST: str = f"property {{domain}}.{{name}} needs a list in {OG_ALLOWED_VALUES!r} or {ENUM!r}, found {{found!r}}"
+ERROR_ALLOWED_VALUES_NOT_LIST: str = f"property {{domain}}.{{name}} needs a non-empty list in {OG_ALLOWED_VALUES!r} or {ENUM!r}, found {{found!r}}"
 ERROR_DOCUMENT_NOT_OBJECT: str = "ontology file must hold a JSON object"
 ERROR_GRAPH_NOT_OBJECTS: str = f"ontology needs {JSONLD_GRAPH!r} as a list of objects"
 ERROR_ANCHOR_COUNT: str = f'ontology must mark exactly one class with "{OG_ANCHOR}": true, found {{anchor_classes}}'
@@ -143,6 +145,45 @@ def _get_texts(value: JsonValue) -> list[str] | None:
         return None
     strings: list[str] = [val for val in value if isinstance(val, str)]
     return strings if len(strings) == len(value) else None
+
+
+def _parse_enum(
+    item: Mapping[str, JsonValue], domain: str, name: str, range_name: str
+) -> tuple[str | EnumEntry, ...]:
+    if ENUM not in item and OG_ALLOWED_VALUES not in item:
+        return ()
+    key = f"{domain}.{name}"
+    if ENUM in item and OG_ALLOWED_VALUES in item:
+        raise OntologyError(f"{key} defines both {ENUM} and {OG_ALLOWED_VALUES}")
+    values = item.get(ENUM, item.get(OG_ALLOWED_VALUES))
+    if not isinstance(values, list) or not values:
+        raise OntologyError(
+            ERROR_ALLOWED_VALUES_NOT_LIST.format(domain=domain, name=name, found=values)
+        )
+
+    enriched = isinstance(values[0], dict)
+    entries: list[str | EnumEntry] = []
+    seen: set[str] = set()
+    for value in values:
+        if range_name in NUMBER_RANGES and type(value) in (int, float):
+            value = str(value)
+        if enriched and isinstance(value, dict):
+            identifier = _get_label(value, key, "id").strip()
+            label = _get_label(value, key, DISPLAY_NAME).strip()
+            if not identifier or not label:
+                raise OntologyError(f"{key} enum requires nonblank id and displayName")
+            entries.append(
+                EnumEntry(identifier, label, _get_label(value, key, COMMENT))
+            )
+        elif not enriched and isinstance(value, str) and value.strip():
+            entries.append(value.strip())
+            identifier = value.strip().casefold()
+        else:
+            raise OntologyError(f"{key} enum needs either nonblank strings or objects")
+        if identifier in seen:
+            raise OntologyError(f"{key} enum has duplicate id {identifier!r}")
+        seen.add(identifier)
+    return tuple(entries)
 
 
 def _get_required_name(item: Mapping[str, JsonValue], key: str, missing: str) -> str:
@@ -289,27 +330,30 @@ class Declarations:
     def _parse_property_of(
         self, domain: str, name: str, item: Mapping[str, JsonValue]
     ) -> None:
-        missing: str = ERROR_PROPERTY_WITHOUT_KEY
+        range_name = _get_required_name(
+            item, RANGE, ERROR_PROPERTY_WITHOUT_KEY.format(name=name, key=RANGE)
+        )
         search: JsonValue = item.get(OG_SEARCH)
-        allowed: JsonValue = item.get(ENUM) or item.get(OG_ALLOWED_VALUES) or []
-        if not isinstance(allowed, list):
-            raise OntologyError(
-                ERROR_ALLOWED_VALUES_NOT_LIST.format(
-                    domain=domain, name=name, found=allowed
+        multiple = None
+        if OG_MULTIPLE in item:
+            multiple = item[OG_MULTIPLE]
+            if not isinstance(multiple, bool):
+                raise OntologyError(
+                    f"{domain}.{name} requires a boolean for {OG_MULTIPLE}"
                 )
-            )
 
         prop = Property(
             name=name,
             domain=domain,
-            range=_get_required_name(item, RANGE, missing.format(name=name, key=RANGE)),
+            range=range_name,
             identity=item.get(OG_IDENTITY) is True,
             edge=self._parse_edge_type(domain, name, item),
             search=None
             if search is None
             else self._parse_search_modes(domain, name, search),
             provenance=item.get(OG_PROVENANCE) is True,
-            allowed=tuple(map(str, allowed)),
+            allowed=_parse_enum(item, domain, name, range_name),
+            multiple=multiple,
             delete_with_parent=item.get(OG_DELETE_WITH_PARENT) is True,
             max_per_parent=self._parse_max_per_parent(domain, name, item),
             display_name=_get_label(item, name, DISPLAY_NAME),
@@ -467,6 +511,11 @@ class Declarations:
             # literal ranges must be known
             if prop.range not in self.classes and prop.range not in LITERAL_RANGES:
                 raise OntologyError(ERROR_UNKNOWN_RANGE.format(name=prop.name))
+
+            if prop.allowed and prop.range not in LITERAL_RANGES:
+                raise OntologyError(
+                    f"{prop.domain}.{prop.name} enum requires a literal range"
+                )
 
             # only links have an edge type
             if prop.edge is not None and prop.range not in self.record_classes:

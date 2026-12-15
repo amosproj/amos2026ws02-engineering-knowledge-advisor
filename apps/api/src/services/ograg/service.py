@@ -24,6 +24,7 @@ from services.ograg.ontology import (
     get_type,
     to_list,
 )
+from services.ograg.ontology.validation import RecordError
 from services.records import ANY_VERSION, ERROR_STALE_VERSION
 
 log = logging.getLogger(__name__)
@@ -71,13 +72,6 @@ class _Deletion:
     delete_orphans: bool
     result: DeleteResult = field(default_factory=DeleteResult)
     unlinked_ids: set[str] = field(default_factory=set)
-
-
-class RecordError(ValueError):
-    """Record cannot be stored and does not fit the ontology:
-    - id belongs to a record of another class
-    - or a link points to a missing record or one of the wrong class.
-    """
 
 
 class ParentLimitError(Exception):
@@ -278,7 +272,9 @@ class OgRagService:
             RecordError: node properties don't fit the ontology.
         """
         graph, warnings = self.ontology.validate_node(submitted, cls)
-        if not set(graph) - {JSONLD_TYPE, JSONLD_ID}:
+        if not any(
+            v != [] for k, v in graph.items() if k not in (JSONLD_TYPE, JSONLD_ID)
+        ):
             raise RecordError(
                 "; ".join(warnings) or ERROR_NO_PROPERTIES.format(cls=cls)
             )
@@ -297,7 +293,8 @@ class OgRagService:
             self.ontology.get_identity_property_names().get(cls, [])
         )
         if identity_property_names and not any(
-            prop_name in graph for prop_name in identity_property_names
+            graph.get(prop_name) not in (None, [])
+            for prop_name in identity_property_names
         ):
             raise RecordError(
                 ERROR_IDENTITY_REQUIRED.format(
