@@ -248,7 +248,7 @@ async def test_index_records_indexes_linked_records_and_parent_identity() -> Non
     assert "1.25" not in value_texts
 
 
-async def test_retrieve_facts_uses_semantic_matches_with_set_cover() -> None:
+async def test_retrieve_facts_includes_facts_sharing_identity_matches() -> None:
     ontology: Ontology = load_ontology()
     records = RecordStoreSpy()
     graph = GraphStoreSpy()
@@ -281,13 +281,23 @@ async def test_retrieve_facts_uses_semantic_matches_with_set_cover() -> None:
     }
     first_fact = FactView(
         1,
-        "KI-1",
-        None,
+        "AG-1",
+        "AG-1",
         ((node_one.key, node_one.value), (node_two.key, node_two.value)),
         "two semantic matches",
     )
-    graph.facts = {1: first_fact}
-    graph.facts_by_node = {node_one.id: [1], node_two.id: [1]}
+    related_fact = FactView(
+        2,
+        "KI-1",
+        "AG-1",
+        (
+            (node_one.key, node_one.value),
+            ("KnowledgeProperties statement", "Chamfer the nest."),
+        ),
+        "related knowledge item",
+    )
+    graph.facts = {1: first_fact, 2: related_fact}
+    graph.facts_by_node = {node_one.id: [1, 2], node_two.id: [1]}
 
     result = await index.retrieve_facts(
         "input tray code", SearchSettings(top_k=2, candidate_pool=3, max_edges=2)
@@ -300,7 +310,7 @@ async def test_retrieve_facts_uses_semantic_matches_with_set_cover() -> None:
     ]
     assert [call[2] for call in vectors.search_calls] == [3, 2]
     assert result.best_similarity == 0.94
-    assert result.facts == [first_fact]
+    assert result.facts == [first_fact, related_fact]
     assert graph.fact_id_calls == [[node_one.id, node_two.id]]
 
 
