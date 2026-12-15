@@ -3,7 +3,7 @@ import { Cancel01Icon, UnavailableIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { cn } from 'cn'
 
-import { Spinner } from '../../../atoms/spinner'
+import { DotMatrix } from '../../../atoms/dot-matrix'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../molecules/collapsible'
 import type { ChatActivity, ChatTurn } from '../chat-model'
 import { Chevron, type ActivityHandler, type ActivityStatus } from './activity-handler'
@@ -15,6 +15,8 @@ const triggerClassName = cn(
     'hover:text-foreground focus-visible:ring-ring/50 outline-none focus-visible:ring-3',
 )
 
+const fadeInClassName = 'animate-in fade-in duration-200 motion-reduce:animate-none'
+
 const FAILURE_ICONS = {
     error: { icon: Cancel01Icon, label: 'Failed', className: 'text-destructive' },
     interrupted: { icon: UnavailableIcon, label: 'Interrupted', className: '' },
@@ -23,11 +25,14 @@ const FAILURE_ICONS = {
 function StatusIcon({
     status,
     handler,
+    animate,
 }: {
     status: ActivityStatus
     handler: ActivityHandler<ChatActivity>
+    animate: boolean
 }) {
-    if (status === 'running') return <Spinner className="size-3.5 shrink-0" />
+    const [fading, setFading] = useState(animate)
+    if (status === 'running') return <DotMatrix size="sm" />
     const { icon, label, className } =
         status === 'success' ? { ...handler.doneIcon, className: '' } : FAILURE_ICONS[status]
     return (
@@ -36,7 +41,8 @@ function StatusIcon({
             strokeWidth={2}
             role="img"
             aria-label={label}
-            className={cn('size-3.5 shrink-0', className)}
+            className={cn('size-3.5 shrink-0', fading && fadeInClassName, className)}
+            onAnimationEnd={() => setFading(false)}
         />
     )
 }
@@ -50,18 +56,22 @@ function ActivityRow({
     turnStatus: ChatTurn['status']
     onExpand: () => void
 }) {
+    const [entering, setEntering] = useState(() => turnStatus === 'pending')
     const handler = handlerFor(activity)
     const status = handler.status(activity, turnStatus)
     const label = handler.label(activity, status)
     const error = handler.error(activity)
     return (
-        <li className="min-w-0">
+        <li
+            className={cn('min-w-0', entering && [fadeInClassName, 'slide-in-from-bottom-1'])}
+            onAnimationEnd={(event) => event.target === event.currentTarget && setEntering(false)}
+        >
             <Collapsible
                 className="grid min-w-0 gap-1"
                 onOpenChange={(open) => (open ? onExpand() : undefined)}
             >
                 <CollapsibleTrigger className={triggerClassName}>
-                    <StatusIcon status={status} handler={handler} />
+                    <StatusIcon status={status} handler={handler} animate={entering} />
                     <span title={label} className="min-w-0 truncate">
                         {label}
                     </span>
@@ -94,7 +104,7 @@ function ActivityRow({
     )
 }
 
-export function ChatActivities({ turn }: { turn: ChatTurn }) {
+export function ChatActivities({ turn, isLive }: { turn: ChatTurn; isLive: boolean }) {
     const [userOpen, setUserOpen] = useState<boolean>()
     const [rowExpanded, setRowExpanded] = useState(false)
     const activities = visibleActivities(turn.activities)
@@ -109,17 +119,19 @@ export function ChatActivities({ turn }: { turn: ChatTurn }) {
     return (
         <Collapsible open={open} onOpenChange={setUserOpen} className="min-w-0">
             <CollapsibleTrigger className={cn(triggerClassName, 'text-muted-foreground py-1')}>
-                {isPending ? <Spinner aria-hidden className="size-3.5 shrink-0" /> : null}
+                {isPending ? <DotMatrix size="sm" aria-hidden /> : null}
                 <span aria-live="polite" className="min-w-0 truncate">
-                    {header}
+                    <span key={header} className={cn(isLive && fadeInClassName)}>
+                        {header}
+                    </span>
                 </span>
                 <Chevron />
             </CollapsibleTrigger>
-            <CollapsibleContent>
+            <CollapsibleContent keepMounted>
                 <ol
                     className={cn(
                         'grid min-w-0 gap-2',
-                        'mt-1 border-l py-1 pl-3',
+                        'mt-1 border-l py-1 pr-1 pl-3',
                         'text-muted-foreground text-xs',
                     )}
                 >

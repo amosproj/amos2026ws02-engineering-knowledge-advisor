@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
     Alert02Icon,
     ArrowUp02Icon,
@@ -11,7 +11,7 @@ import { cn } from 'cn'
 
 import { Button } from '../../atoms/button'
 import { CopyButton } from '../../atoms/copy-button'
-import { Spinner } from '../../atoms/spinner'
+import { DotMatrix } from '../../atoms/dot-matrix'
 import { Alert, AlertDescription, AlertTitle } from '../../molecules/alert'
 import { Bubble, BubbleContent, BubbleGroup } from '../../molecules/bubble'
 import {
@@ -222,9 +222,16 @@ function AnswerDetails({ turn }: { turn: ChatTurn }) {
 function Turn({ turn, retry }: { turn: ChatTurn; retry: ReactNode }) {
     const errorTitle = ERROR_TITLES[turn.status]
     const isCompleted = turn.status === 'completed'
+    const [isLive] = useState(() => turn.status === 'pending')
     return (
         <>
-            <Bubble align="end">
+            <Bubble
+                align="end"
+                className={cn(
+                    isLive &&
+                        'animate-in fade-in slide-in-from-bottom-1 duration-200 motion-reduce:animate-none',
+                )}
+            >
                 <BubbleContent className="wrap-anywhere whitespace-pre-wrap">
                     <span className="sr-only">You: </span>
                     {turn.question}
@@ -232,11 +239,13 @@ function Turn({ turn, retry }: { turn: ChatTurn; retry: ReactNode }) {
             </Bubble>
             <div className="grid min-w-0 gap-2 py-2.5 text-sm">
                 <span className="sr-only">Assistant: </span>
-                <ChatActivities turn={turn} />
-                {turn.answer.trim() ? <Markdown>{turn.answer}</Markdown> : null}
+                <ChatActivities turn={turn} isLive={isLive} />
+                {turn.answer.trim() ? (
+                    <Markdown className={cn(isLive && 'reveal-children')}>{turn.answer}</Markdown>
+                ) : null}
                 {turn.status === 'pending' && visibleActivities(turn.activities).length === 0 ? (
                     <p className="text-muted-foreground flex items-center gap-2">
-                        <Spinner aria-hidden />
+                        <DotMatrix aria-hidden />
                         Generating the answer…
                     </p>
                 ) : null}
