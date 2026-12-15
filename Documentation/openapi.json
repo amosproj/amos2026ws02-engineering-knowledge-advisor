@@ -57,7 +57,7 @@
             }
           },
           "422": {
-            "description": "Does not fit ontology. Link target is missing, or value cannot be stored.",
+            "description": "Invalid record, enum value or cardinality, missing link target, or unstorable value.",
             "content": {
               "application/json": {
                 "schema": {
@@ -234,7 +234,7 @@
             }
           },
           "422": {
-            "description": "Does not fit ontology. Link target is missing, or value cannot be stored.",
+            "description": "Invalid record, enum value or cardinality, missing link target, or unstorable value.",
             "content": {
               "application/json": {
                 "schema": {
@@ -333,7 +333,7 @@
             }
           },
           "422": {
-            "description": "Does not fit ontology. Link target is missing, or value cannot be stored.",
+            "description": "Invalid record, enum value or cardinality, missing link target, or unstorable value.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1466,7 +1466,7 @@
                           "recordId": "KI-1",
                           "cls": "KnowledgeItem",
                           "anchorId": "AG-IT-003",
-                          "text": "AG-IT-003: KnowledgeItem itemType: lesson learned; KnowledgeProperties statement: Chamfer the nest edges, anodised parts jam on sharp edges.; KnowledgeProperties recommendation: 0.5 mm chamfer | appliesTo: AssemblyGroup name: Input tray | definedIn: Machine name: Robot cell",
+                          "text": "AG-IT-003: KnowledgeItem statement: Chamfer the nest edges by 0.5 mm because anodised parts jam on sharp edges. | appliesTo: AssemblyGroup name: Input tray | definedIn: Machine name: Robot cell",
                           "cited": true
                         }
                       ],
@@ -1510,7 +1510,7 @@
                           "recordId": "KI-1",
                           "cls": "KnowledgeItem",
                           "anchorId": "AG-IT-003",
-                          "text": "AG-IT-003: KnowledgeItem itemType: lesson learned; KnowledgeProperties statement: Chamfer the nest edges, anodised parts jam on sharp edges.; KnowledgeProperties recommendation: 0.5 mm chamfer | appliesTo: AssemblyGroup name: Input tray | definedIn: Machine name: Robot cell",
+                          "text": "AG-IT-003: KnowledgeItem statement: Chamfer the nest edges by 0.5 mm because anodised parts jam on sharp edges. | appliesTo: AssemblyGroup name: Input tray | definedIn: Machine name: Robot cell",
                           "cited": false
                         }
                       ],
@@ -1955,6 +1955,10 @@
             "type": "object"
           },
           {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
             "type": "null"
           }
         ],
@@ -2052,6 +2056,28 @@
         "title": "OntologyDescription",
         "description": "Response of ``GET /ontology``."
       },
+      "OntologyEnumEntry": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "Case-sensitive value stored in records."
+          },
+          "displayName": {
+            "type": "string",
+            "title": "Displayname",
+            "description": "Name to show."
+          },
+          "comment": {
+            "type": "string",
+            "title": "Comment",
+            "description": "What it means."
+          }
+        },
+        "type": "object",
+        "required": ["id", "displayName", "comment"],
+        "title": "OntologyEnumEntry"
+      },
       "OntologyProperty": {
         "properties": {
           "range": {
@@ -2070,12 +2096,34 @@
             "description": "What it means."
           },
           "enum": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OntologyEnumEntry"
+                },
+                "type": "array"
+              }
+            ],
             "title": "Enum",
-            "description": "Allowed values, empty if any is allowed."
+            "description": "Allowed strings or entries with an id and label. Empty if unrestricted."
+          },
+          "multiple": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multiple",
+            "description": "True for a list, false for a single value, null if unspecified. Multiple links also accept a single target id."
           },
           "link": {
             "type": "boolean",
@@ -2135,6 +2183,7 @@
           "displayName",
           "comment",
           "enum",
+          "multiple",
           "link",
           "edge",
           "deleteWithParent",

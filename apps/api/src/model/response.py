@@ -176,13 +176,24 @@ class UploadForm(CamelModel):
     fields: dict[str, str] = Field(description="Form fields, sent before the file.")
 
 
+class OntologyEnumEntry(CamelModel):
+    id: str = Field(description="Case-sensitive value stored in records.")
+    display_name: str = Field(description=FIELD_DESCRIPTION_DISPLAY_NAME)
+    comment: str = Field(description=FIELD_DESCRIPTION_COMMENT)
+
+
 class OntologyProperty(CamelModel):
     """Property of an ontology class (``Ontology.describe``)."""
 
     range: str = Field(description="Local name of the range.")
     display_name: str = Field(description=FIELD_DESCRIPTION_DISPLAY_NAME)
     comment: str = Field(description=FIELD_DESCRIPTION_COMMENT)
-    enum: list[str] = Field(description="Allowed values, empty if any is allowed.")
+    enum: list[str] | list[OntologyEnumEntry] = Field(
+        description="Allowed strings or entries with an id and label. Empty if unrestricted."
+    )
+    multiple: bool | None = Field(
+        description="True for a list, false for a single value, null if unspecified. Multiple links also accept a single target id."
+    )
     link: bool = Field(description="The value is the id of a record.")
     edge: EdgeType | None = Field(
         description="Kind of link: parent (the record's parent) or simple. Null if the property is no link."

@@ -76,9 +76,7 @@ RESPONSE_DETAIL_409: str = "Concurrent write. Please try again."
 RESPONSE_DESCRIPTION_409: str = (
     "Concurrent write, or a file of the record is being processed. Please try again."
 )
-RESPONSE_DETAIL_422_INVALID_ONTOLOGY: str = (
-    "Does not fit ontology. Link target is missing, or value cannot be stored."
-)
+RESPONSE_DETAIL_422_INVALID_ONTOLOGY: str = "Invalid record, enum value or cardinality, missing link target, or unstorable value."
 RESPONSE_DETAIL_422_INVALID_REQUEST: str = "Request validation failed."
 RESPONSE_DETAIL_412: str = "Record changed since the If-Match version. Read it again."
 DESCRIPTION_IF_MATCH: str = (

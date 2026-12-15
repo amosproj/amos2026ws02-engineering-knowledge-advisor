@@ -1,5 +1,6 @@
 from typing import Any
 
+from fakes import load_document
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
@@ -19,6 +20,7 @@ PROPERTY_KEYS: set[str] = {
     "displayName",
     "comment",
     "enum",
+    "multiple",
     "link",
     "edge",
     "deleteWithParent",
@@ -56,3 +58,18 @@ def test_the_ontology_tells_files_and_dependents(client: TestClient):
     assert classes["CadFile"]["properties"]["name"]["edge"] is None
     assert not classes["AssemblyProperties"]["record"]
     assert classes["Guideline"]["guideline"]
+    assert part_of["multiple"] is None
+    assert classes["KnowledgeItem"]["properties"]["appliesTo"]["multiple"] is True
+    buckets = next(p for p in load_document()["@graph"] if p["@id"] == "og:buckets")
+    expected = [
+        {
+            "id": entry["id"].strip(),
+            "displayName": entry["displayName"].strip(),
+            "comment": entry.get("comment", ""),
+        }
+        for entry in buckets["enum"]
+    ]
+    for cls in ("KnowledgeItem", "Guideline"):
+        prop = classes[cls]["properties"]["buckets"]
+        assert prop["multiple"] is True
+        assert prop["enum"] == expected
