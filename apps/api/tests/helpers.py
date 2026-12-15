@@ -29,7 +29,7 @@ from db import (
     RecordModel,
     TableName,
 )
-from db.session import SERIALIZABLE, create_sessionmaker, run_write
+from db.session import ISOLATION_LEVEL, create_sessionmaker, run_write
 from services import Lane
 
 URL: str = os.environ.get("API_TEST_DATABASE_URL", "")
@@ -84,10 +84,15 @@ def recreate_tables(conn: Connection) -> None:
     ModelBase.metadata.create_all(conn)
 
 
+def create_test_engine() -> AsyncEngine:
+    """Engine on ``URL`` in the isolation level of production."""
+    return create_async_engine(URL, isolation_level=ISOLATION_LEVEL)
+
+
 @asynccontextmanager
 async def open_fresh_tables() -> AsyncGenerator[AsyncEngine]:
     """Engine on ``URL`` with freshly created tables, disposed afterwards."""
-    engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
+    engine: AsyncEngine = create_test_engine()
     try:
         async with engine.begin() as conn:
             await conn.run_sync(recreate_tables)

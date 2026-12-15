@@ -39,6 +39,8 @@ LOG_WRITE_RETRIED: str = (
 WRITE_ATTEMPTS: int = 3
 SERIALIZABLE: str = "SERIALIZABLE"
 READ_COMMITTED: str = "READ COMMITTED"
+# of every write and of the tests
+ISOLATION_LEVEL: str = READ_COMMITTED
 RETRY_PAUSE_SECONDS: tuple[float, float] = (0.05, 0.2)
 
 
@@ -62,7 +64,7 @@ def create_engine(settings: Settings) -> AsyncEngine:
         ValueError: ``API_DATABASE_URL`` is not set.
     """
     return create_async_engine(
-        get_database_url(settings), pool_pre_ping=True, isolation_level=READ_COMMITTED
+        get_database_url(settings), pool_pre_ping=True, isolation_level=ISOLATION_LEVEL
     )
 
 

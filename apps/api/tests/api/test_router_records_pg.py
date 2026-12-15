@@ -9,17 +9,22 @@ import pytest
 from fakes import ONTOLOGY_PATH, MemoryIndexQueue, load_ontology
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from helpers import EXTENSIONS, S3_ENV, SELECTOR_LOOP, URL, needs_database, recreate_tables
+from helpers import (
+    S3_ENV,
+    SELECTOR_LOOP,
+    URL,
+    create_test_engine,
+    needs_database,
+    recreate_tables,
+)
 from httpx2 import Response
 from sqlalchemy import Engine, create_engine, text
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from api.router_files import v1_files_router
 from api.router_records import v1_records_router
 from config.settings import get_settings
-from db import ModelBase, TableName
 from db.session import (
-    SERIALIZABLE,
     create_read_only_sessionmaker,
     create_sessionmaker,
 )
@@ -117,7 +122,7 @@ def client(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
+        engine: AsyncEngine = create_test_engine()
         ontology: Ontology = load_ontology()
         app.state.sessions = create_sessionmaker(engine)
         app.state.read_sessions = create_read_only_sessionmaker(engine)

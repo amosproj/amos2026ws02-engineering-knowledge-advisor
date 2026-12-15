@@ -10,9 +10,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from helpers import (
     SELECTOR_LOOP,
-    URL,
     assert_mentions,
     assert_one_refused,
+    create_test_engine,
     needs_database,
     recreate_tables,
     run_async,
@@ -24,13 +24,11 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
-    create_async_engine,
 )
 
 from api.router_records import v1_records_router
 from db import RecordModel, TableName
 from db.session import (
-    SERIALIZABLE,
     create_read_only_sessionmaker,
     create_sessionmaker,
 )
@@ -106,7 +104,7 @@ def create_service_on(engine: AsyncEngine) -> OgRagService:
 )
 def test_enum_members_are_written_as_their_value(member: StrEnum):
     async def run_check() -> None:
-        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
+        engine: AsyncEngine = create_test_engine()
         try:
             async with engine.connect() as conn:
                 written: str | None = await conn.scalar(
@@ -121,7 +119,7 @@ def test_enum_members_are_written_as_their_value(member: StrEnum):
 
 def test_identity_values_of_records_have_a_gin_index():
     async def run_check() -> None:
-        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
+        engine: AsyncEngine = create_test_engine()
         try:
             await create_fresh_tables(engine)
             async with engine.connect() as conn:
@@ -140,7 +138,7 @@ def test_identity_values_of_records_have_a_gin_index():
 @pytest.mark.parametrize("check", CHECKS, ids=CHECK_IDS)
 def test_record_store_contract_on_postgres(check: Check):
     async def run_check() -> None:
-        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
+        engine: AsyncEngine = create_test_engine()
         try:
             await create_fresh_tables(engine)
             await check(
@@ -157,7 +155,7 @@ def test_record_store_contract_on_postgres(check: Check):
 
 def test_read_after_write_in_one_session_returns_written_record():
     async def run_check() -> None:
-        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
+        engine: AsyncEngine = create_test_engine()
         await create_fresh_tables(engine)
         service: OgRagService = create_service_on(engine)
         try:
@@ -193,7 +191,7 @@ def test_read_after_write_in_one_session_returns_written_record():
 
 def test_writes_join_the_callers_transaction_and_roll_back_with_it():
     async def run_check() -> None:
-        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
+        engine: AsyncEngine = create_test_engine()
         await create_fresh_tables(engine)
         service: OgRagService = create_service_on(engine)
         try:
@@ -244,7 +242,7 @@ def test_writes_join_the_callers_transaction_and_roll_back_with_it():
 
 def test_two_cad_files_written_at_once_take_one_place():
     async def run_check() -> None:
-        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
+        engine: AsyncEngine = create_test_engine()
         await create_fresh_tables(engine)
         service: OgRagService = create_service_on(engine)
         cad_file: dict[str, Any] = {
@@ -268,7 +266,7 @@ def test_two_cad_files_written_at_once_take_one_place():
 
 def test_two_roots_written_at_once_take_one_place():
     async def run_check() -> None:
-        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
+        engine: AsyncEngine = create_test_engine()
         await create_fresh_tables(engine)
         service: OgRagService = create_service_on(engine)
         root: dict[str, Any] = {
@@ -293,7 +291,7 @@ def test_two_roots_written_at_once_take_one_place():
 
 def test_an_import_and_a_move_of_its_cad_file_agree_on_the_machine():
     async def run_check() -> None:
-        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
+        engine: AsyncEngine = create_test_engine()
         await create_fresh_tables(engine)
         service: OgRagService = create_service_on(engine)
         catalog = CatalogService(service, PgUploadStore(), MemoryStorage())
@@ -338,7 +336,7 @@ def test_an_import_and_a_move_of_its_cad_file_agree_on_the_machine():
 def test_the_records_api_commits_or_rolls_back_with_the_request():
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-        engine: AsyncEngine = create_async_engine(URL, isolation_level=SERIALIZABLE)
+        engine: AsyncEngine = create_test_engine()
         app.state.sessions = create_sessionmaker(engine)
         app.state.read_sessions = create_read_only_sessionmaker(engine)
         await create_fresh_tables(engine)
