@@ -37,7 +37,20 @@ OPEN_TRANSACTIONS: TextClause = text(
 
 
 class QueryFixedEmbeddingService(FixedEmbeddingService):
+    def __init__(self) -> None:
+        self.vectors_by_text: dict[str, np.ndarray] = {}
+
+    async def embed_texts(self, texts: list[str]) -> np.ndarray:
+        vectors: np.ndarray = await super().embed_texts(texts)
+        self.vectors_by_text.update(
+            {text: vector.copy() for text, vector in zip(texts, vectors, strict=True)}
+        )
+        return vectors
+
     async def embed_query(self, query_text: str) -> np.ndarray:
+        vector: np.ndarray | None = self.vectors_by_text.get(query_text)
+        if vector is not None:
+            return vector.copy()
         return (await self.embed_texts([query_text]))[0]
 
 

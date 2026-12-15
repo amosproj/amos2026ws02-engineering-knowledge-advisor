@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from typing import override
 from uuid import UUID
 
@@ -14,7 +15,6 @@ from services import (
     FactView,
     GraphStore,
     HypernodeView,
-    JsonValue,
     KnowledgeIndex,
     Record,
     Retrieval,
@@ -22,12 +22,19 @@ from services import (
     VectorKind,
     VectorStore,
 )
-from services.graph.fact_selector import select_facts
+from services.graph.fact_selector import add_facts_sharing_matches, select_facts
 from services.graph.graph_builder import GraphBuilder, PropertyPair, VectorBatch
 from services.ograg.ontology import Ontology, Property
 from services.postgres.index_queue import PgIndexQueue
 from services.postgres.record_store import PgRecordStore
 from services.postgres.transaction import get_transaction
+
+
+@dataclass(frozen=True)
+class _HypernodeMatches:
+    nodes_by_id: dict[UUID, HypernodeView]
+    best_similarity: float
+    best_lexical: float
 
 
 class PgKnowledgeIndex(KnowledgeIndex):
@@ -141,6 +148,17 @@ class PgKnowledgeIndex(KnowledgeIndex):
         if not query.strip():
             return Retrieval([], 0.0)
 
+        matches: _HypernodeMatches = await self._find_hypernode_matches(query, settings)
+        if not matches.nodes_by_id:
+            return Retrieval([], matches.best_similarity, matches.best_lexical)
+
+        selected: list[FactView] = await self._select_context(matches, settings)
+        return Retrieval(selected, matches.best_similarity, matches.best_lexical)
+
+    async def _find_hypernode_matches(
+        self, query: str, settings: SearchSettings
+    ) -> _HypernodeMatches:
+        """Search both modalities and merge their matching hypernodes."""
         lexical_hits: list[
             tuple[HypernodeView, float]
         ] = await self.graph.search_lexical_hypernodes(
@@ -161,7 +179,7 @@ class PgKnowledgeIndex(KnowledgeIndex):
             best_similarity < settings.min_similarity
             and best_lexical < settings.lexical_min_similarity
         ):
-            return Retrieval([], best_similarity, best_lexical)
+            return _HypernodeMatches({}, best_similarity, best_lexical)
 
         value_vector_ids: list[UUID] = self._qualified_vector_ids(
             value_hits, settings.min_similarity, settings.top_k
@@ -173,59 +191,47 @@ class PgKnowledgeIndex(KnowledgeIndex):
             key_vector_ids, value_vector_ids
         )
         node_by_id: dict[UUID, HypernodeView] = {}
-        node_scores: dict[UUID, float] = {}
         value_vector_id_set: set[UUID] = set(value_vector_ids)
         key_vector_id_set: set[UUID] = set(key_vector_ids)
-        value_scores: dict[UUID, float] = {
-            vector_id: score
-            for vector_id, score in value_hits
-            if vector_id in value_vector_id_set
-        }
-        key_scores: dict[UUID, float] = {
-            vector_id: score
-            for vector_id, score in key_hits
-            if vector_id in key_vector_id_set
-        }
         for node in hypernodes:
-            scores: list[float] = []
-            if node.key_vid in key_scores:
-                scores.append(key_scores[node.key_vid])
-            if node.value_vid is not None and node.value_vid in value_scores:
-                scores.append(value_scores[node.value_vid])
-            if scores:
+            if node.key_vid in key_vector_id_set or (
+                node.value_vid is not None and node.value_vid in value_vector_id_set
+            ):
                 node_by_id[node.id] = node
-                node_scores[node.id] = max(scores)
 
-        for node, score in lexical_hits:
+        for node, _ in lexical_hits:
             node_by_id[node.id] = node
-            node_scores[node.id] = max(node_scores.get(node.id, 0.0), score)
 
-        ranked_node_ids: list[UUID] = sorted(
-            node_scores, key=lambda node_id: (-node_scores[node_id], node_id)
+        return _HypernodeMatches(node_by_id, best_similarity, best_lexical)
+
+    async def _select_context(
+        self, matches: _HypernodeMatches, settings: SearchSettings
+    ) -> list[FactView]:
+        """Select facts covering matched pairs and include related candidates."""
+        matched_nodes: list[HypernodeView] = list(matches.nodes_by_id.values())
+        fact_ids: list[int] = await self.graph.get_fact_ids(
+            [node.id for node in matched_nodes]
         )
-        if not ranked_node_ids:
-            return Retrieval([], best_similarity, best_lexical)
+        if not fact_ids:
+            return []
 
-        selected_nodes: list[HypernodeView] = [
-            node_by_id[node_id] for node_id in ranked_node_ids
-        ]
-        fact_ids: list[int] = await self.graph.get_fact_ids(ranked_node_ids)
         candidates: list[FactView] = await self.graph.get_facts(fact_ids)
         matched_pairs: set[tuple[str, str]] = {
-            (node.key, node.value) for node in selected_nodes
+            (node.key, node.value) for node in matched_nodes
         }
         selected: list[FactView] = select_facts(
             candidates, matched_pairs, settings.max_edges
         )
-        return Retrieval(selected, best_similarity, best_lexical)
+        return add_facts_sharing_matches(
+            selected, candidates, matched_pairs, settings.max_edges
+        )
 
     @staticmethod
     def _qualified_vector_ids(
         hits: Sequence[tuple[UUID, float]], threshold: float, limit: int
     ) -> list[UUID]:
-        ranked_ids: list[UUID] = [
+        return [
             vector_id
             for vector_id, score in sorted(hits, key=lambda hit: (-hit[1], hit[0]))
             if score >= threshold
-        ]
-        return list(dict.fromkeys(ranked_ids))[:limit]
+        ][:limit]

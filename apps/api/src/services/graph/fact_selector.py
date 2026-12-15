@@ -34,3 +34,33 @@ def select_facts(
         remaining.difference_update(coverage_by_id[chosen.id])
 
     return selected
+
+
+def add_facts_sharing_matches(
+    selected: Sequence[FactView],
+    candidates: Sequence[FactView],
+    matched_pairs: Collection[tuple[str, str]],
+    max_facts: int,
+) -> list[FactView]:
+    """Add other candidates sharing matched pairs, within the context limit."""
+    expanded: list[FactView] = list(selected)
+    if len(expanded) >= max_facts:
+        return expanded
+
+    selected_ids: set[int] = {fact.id for fact in selected}
+    matched_pair_set: set[tuple[str, str]] = set(matched_pairs)
+    related: list[FactView] = sorted(
+        (
+            fact
+            for fact in candidates
+            if fact.id not in selected_ids and set(fact.pairs) & matched_pair_set
+        ),
+        key=lambda fact: (
+            -len(set(fact.pairs) & matched_pair_set),
+            len(fact.pairs),
+            fact.record_id,
+            fact.id,
+        ),
+    )
+    expanded.extend(related[: max_facts - len(expanded)])
+    return expanded
