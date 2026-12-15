@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from api.router_builder import ApiRouterBuilder
 from api.router_records import Service
 from model import OntologyClass, OntologyDescription
+from model.response import OntologyEnumEntry
 from services.ograg.ontology import Ontology
 
 RESPONSE_DETAIL_200_GET: str = (
@@ -17,7 +18,7 @@ v1_ontology_router: APIRouter = (
 
 
 @v1_ontology_router.get(
-    "/ontology",
+    "/ontology/schema",
     responses={
         200: {"model": OntologyDescription, "description": RESPONSE_DETAIL_200_GET},
     },
@@ -32,3 +33,13 @@ async def get_ontology(service: Service) -> OntologyDescription:
             for cls, description in onto.describe().items()
         },
     )
+
+
+@v1_ontology_router.get("/ontology/buckets")
+async def get_buckets(service: Service) -> list[OntologyEnumEntry]:
+    """Knowledge buckets in ontology order."""
+    buckets = service.ontology.properties["KnowledgeItem", "buckets"]
+    return [
+        OntologyEnumEntry.model_validate(entry, from_attributes=True)
+        for entry in buckets.allowed
+    ]

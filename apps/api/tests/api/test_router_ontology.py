@@ -4,7 +4,7 @@ from fakes import load_document
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
-ONTOLOGY_URL: str = "/api/v1/ontology"
+ONTOLOGY_URL: str = "/api/v1/ontology/schema"
 CLASS_KEYS: set[str] = {
     "displayName",
     "comment",
@@ -73,3 +73,4 @@ def test_the_ontology_tells_files_and_dependents(client: TestClient):
         prop = classes[cls]["properties"]["buckets"]
         assert prop["multiple"] is True
         assert prop["enum"] == expected
+    assert client.get("/api/v1/ontology/buckets").json() == expected

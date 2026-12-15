@@ -1186,19 +1186,39 @@
         }
       }
     },
-    "/api/v1/ontology": {
+    "/api/v1/ontology/schema": {
       "get": {
         "tags": ["ontology"],
         "summary": "Get Ontology",
         "description": "Returns loaded ontology with every class and property.",
-        "operationId": "get_ontology_api_v1_ontology_get",
+        "operationId": "get_ontology_api_v1_ontology_schema_get",
         "responses": {
           "200": {
             "description": "Every class of the ontology with its properties and annotations.",
             "content": {
               "application/json": {
+                "schema": { "$ref": "#/components/schemas/OntologyDescription" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ontology/buckets": {
+      "get": {
+        "tags": ["ontology"],
+        "summary": "Get Buckets",
+        "description": "Knowledge buckets in ontology order.",
+        "operationId": "get_buckets_api_v1_ontology_buckets_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OntologyDescription"
+                  "items": { "$ref": "#/components/schemas/OntologyEnumEntry" },
+                  "type": "array",
+                  "title": "Response Get Buckets Api V1 Ontology Buckets Get"
                 }
               }
             }
@@ -2054,7 +2074,7 @@
         "type": "object",
         "required": ["version", "classes"],
         "title": "OntologyDescription",
-        "description": "Response of ``GET /ontology``."
+        "description": "Response of ``GET /ontology/schema``."
       },
       "OntologyEnumEntry": {
         "properties": {

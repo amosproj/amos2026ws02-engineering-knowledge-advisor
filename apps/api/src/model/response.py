@@ -229,7 +229,7 @@ class OntologyClass(CamelModel):
 
 
 class OntologyDescription(CamelModel):
-    """Response of ``GET /ontology``."""
+    """Response of ``GET /ontology/schema``."""
 
     version: str = Field(description="Ontology content hash.")
     classes: dict[str, OntologyClass] = Field(description="Sorted by name.")

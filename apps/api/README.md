@@ -93,7 +93,7 @@ To rename a table or column:
 
 The API loads the ontology at startup and rejects invalid definitions. JSON fields, query and path parameters are camelCase.
 
-`GET /api/v1/ontology` lists allowed strings or `{id, displayName, comment}` entries in `enum`. Send the exact IDs for enriched enums.
+`GET /api/v1/ontology/schema` lists allowed strings or `{id, displayName, comment}` entries in `enum`. Send the exact IDs for enriched enums.
 `multiple` is `true` for lists, `false` for single values and `null` when unspecified. Multiple links also accept a single ID.
 Invalid enum values or cardinality return HTTP 422. PATCH with `{"buckets": []}` clears the selection.
 
@@ -111,7 +111,8 @@ Invalid enum values or cardinality return HTTP 422. PATCH with `{"buckets": []}`
 | `POST /api/v1/records/{id}/upload-form`            | Upload form for the file of an `og:file` record                                           |
 | `POST /api/v1/records/{id}/complete`               | Confirm the upload, queue the file for processing                                         |
 | `GET /api/v1/records/{id}/preview`                 | Preview image (PNG) of the file, `404` without one                                        |
-| `GET /api/v1/ontology`                             | Every class with its properties and annotations                                           |
+| `GET /api/v1/ontology/schema`                      | Every class with its properties and annotations                                           |
+| `GET /api/v1/ontology/buckets`                     | Knowledge buckets in ontology order                                                       |
 
 `include=status,children,upload` wraps each record as `{"record": ..., "status": ..., "children": [...], "upload": ...}`:
 
