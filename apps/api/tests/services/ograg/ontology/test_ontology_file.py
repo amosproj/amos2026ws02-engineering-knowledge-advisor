@@ -26,24 +26,22 @@ def test_record_classes_and_anchor_are_read():
         "AssemblyInstance",
         "CadFile",
         "KnowledgeItem",
-        "Guideline",
     ]
     assert onto.anchor_class == "AssemblyGroup"
-    assert onto.extractable_classes == ["KnowledgeItem", "Guideline"]
-    assert onto.guideline_classes == ["Guideline"]
+    assert onto.extractable_classes == ["KnowledgeItem"]
+    assert onto.classes == {*onto.record_classes, "AssemblyProperties"}
     assert onto.properties[("AssemblyGroup", "name")].identity
     assert onto.properties[("KnowledgeItem", "appliesTo")].is_parent_link
     assert onto.properties[("KnowledgeItem", "appliesToInstance")].is_parent_link
     assert onto.properties[("AssemblyInstance", "instanceOf")].is_parent_link
     assert onto.properties[("CadFile", "partOf")].is_parent_link
-    assert onto.properties[("Guideline", "sourceDocumentId")].provenance
+    assert not onto.properties[("KnowledgeItem", "source")].provenance
     assert onto.get_identity_property_names() == {
         "Machine": ["identifier", "name"],
         "AssemblyGroup": ["identifier", "name"],
-        "AssemblyInstance": ["name"],
+        "AssemblyInstance": ["name", "path"],
         "CadFile": [],
         "KnowledgeItem": [],
-        "Guideline": [],
     }
 
 
@@ -108,7 +106,7 @@ def test_labels_are_read():
     assert onto.class_labels["CadFile"].comment
     assert onto.properties[("AssemblyProperties", "sizeX")].display_name == "size x"
     assert onto.properties[("AssemblyProperties", "sizeX")].comment
-    assert onto.properties[("MachineProperties", "sizeX")].display_name == "size x"
+    assert ("Machine", "properties") not in onto.properties
 
 
 @pytest.mark.parametrize(
@@ -156,7 +154,7 @@ def test_file_on_a_class_that_is_no_record_class_is_refused():
         ("og:AssemblyGroup", {}, ("AssemblyGroup", "guideline", "anchor")),
         (
             "og:KnowledgeItem",
-            {"og:guidelineWhen": {"itemType": ["requirement"]}},
+            {"og:guidelineWhen": {"source": ["manual"]}},
             ("KnowledgeItem", "guideline", "guidelineWhen"),
         ),
     ],
@@ -225,10 +223,10 @@ def test_labels_of_the_wrong_shape_are_refused(
 
 def test_search_modes_default_by_range():
     onto: Ontology = build_ontology_with({**NOTE, "og:search": []})
-    assert onto.properties[("KnowledgeProperties", "statement")].search == ("semantic",)
+    assert onto.properties[("Machine", "description")].search == ("semantic",)
     assert onto.properties[("AssemblyProperties", "sizeX")].search == ("filter",)
     assert onto.properties[("AssemblyInstance", "partOf")].search == ()
-    assert onto.properties[("InstanceProperties", "occurrenceId")].search == ()
+    assert onto.properties[("AssemblyInstance", "occurrenceId")].search == ()
     assert onto.properties[("Machine", "note")].search == ()
     assert "lexical" in (onto.properties[("AssemblyGroup", "identifier")].search or ())
 
@@ -367,7 +365,7 @@ def test_guideline_when_naming_properties_its_class_lacks_is_refused():
     for item in document["@graph"]:
         if item["@id"] == "og:KnowledgeItem":
             item["og:guidelineWhen"] = {
-                "itemType": ["requirement"],
+                "source": ["manual"],
                 "scop": ["global"],
                 "dimensions": ["12"],
             }
@@ -428,3 +426,51 @@ def test_a_file_without_a_json_object_is_refused(tmp_path: Path):
     path.write_text(json.dumps([load_document()]), "utf-8")
     with pytest.raises(OntologyError):
         Ontology.load(path)
+
+
+def test_knowledge_item_schema():
+    fields = load_ontology().describe()["KnowledgeItem"].properties
+    assert set(fields) == {
+        "statement",
+        "buckets",
+        "source",
+        "reference",
+        "editorName",
+        "editorEmail",
+        "appliesTo",
+        "appliesToInstance",
+        "appliesToMachine",
+    }
+    for key in ("statement", "buckets", "reference"):
+        assert fields[key].search == ("semantic", "lexical")
+    assert fields["source"].search == ("lexical",)
+    assert fields["editorName"].search == fields["editorEmail"].search == ()
+
+
+def test_bucket_definitions_and_multiple_values():
+    graph = load_document()["@graph"]
+    assert {p["@id"] for p in graph if p.get("og:multiple")} == {
+        "og:buckets",
+        "og:appliesTo",
+        "og:appliesToMachine",
+        "og:appliesToInstance",
+    }
+    buckets = next(p for p in graph if p["@id"] == "og:buckets")
+    assert buckets["range"] == "schema:Text"
+    assert [entry["id"] for entry in buckets["enum"]] == [
+        "purpose",
+        "productHandled",
+        "process",
+        "performance",
+        "processSettings",
+        "conceptAndTechnology",
+        "environment",
+        "safety",
+        "operation",
+        "buildAndService",
+        "costAndTime",
+        "reuse",
+        "problem",
+    ]
+    for entry in buckets["enum"]:
+        assert entry["displayName"].strip() and entry["comment"].strip()

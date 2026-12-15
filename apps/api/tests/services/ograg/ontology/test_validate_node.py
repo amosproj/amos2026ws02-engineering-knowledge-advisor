@@ -1,7 +1,7 @@
 from typing import Any
 
 import pytest
-from fakes import load_ontology
+from fakes import build_ontology_with, load_ontology
 from helpers import assert_mentions
 
 from services import JsonValue, Link
@@ -31,7 +31,7 @@ def test_links_are_kept_as_ids():
         {
             "@type": "KnowledgeItem",
             "@id": ITEM_ID,
-            "properties": {"statement": "Chamfer the nest."},
+            "statement": "Chamfer the nest.",
             "appliesTo": [GROUP_ID, {"@id": OTHER_GROUP_ID}],
         },
         "KnowledgeItem",
@@ -72,19 +72,25 @@ def test_unknown_properties_and_types_are_dropped_with_a_warning():
 
 
 def test_allowed_values_are_matched_ignoring_case_and_others_dropped():
-    graph, warnings = load_ontology().validate_node(
+    status = {
+        "@id": "og:status",
+        "@type": "rdf:Property",
+        "domain": ["og:AssemblyGroup", "og:AssemblyProperties"],
+        "range": "schema:Text",
+        "enum": ["in review", "approved"],
+    }
+    graph, warnings = build_ontology_with(status).validate_node(
         {
-            "@type": "KnowledgeItem",
-            "itemType": "requirment",
-            "properties": {"confidence": "Rule of Thumb", "statement": "x"},
+            "@type": "AssemblyGroup",
+            "status": "typo",
+            "properties": {"status": "In Review"},
         }
     )
-    # the ontology's spelling, also in a nested node
     nested: JsonValue = graph["properties"]
-    assert isinstance(nested, dict) and nested["confidence"] == "rule of thumb"
-    assert "itemType" not in graph
+    assert isinstance(nested, dict) and nested["status"] == "in review"
+    assert "status" not in graph
     assert len(warnings) == 1
-    assert_mentions(warnings[0], "itemType", "requirment")
+    assert_mentions(warnings[0], "status", "typo")
 
 
 @pytest.mark.parametrize(
@@ -120,13 +126,7 @@ def test_strip_text():
 
 @pytest.mark.parametrize("blank", ["  ", "\n\t", ["", " "]])
 def test_drop_blank_text(blank: JsonValue):
-    graph, warnings = load_ontology().validate_node(
-        {
-            "@type": "KnowledgeItem",
-            "itemType": "requirement",
-            "properties": {"name": blank},
-        }
-    )
+    graph, warnings = validate_payload(blank)
     assert "properties" not in graph  # nothing else was left in it
     assert warnings == []
 
@@ -147,26 +147,28 @@ def test_text_is_kept_as_given_the_store_decides_what_it_can_store():
 
 
 def test_strip_nested_text_and_lists():
-    graph, warnings = load_ontology().validate_node(
+    note = {
+        "@id": "og:note",
+        "@type": "rdf:Property",
+        "domain": "og:AssemblyProperties",
+        "range": "schema:Text",
+    }
+    graph, warnings = build_ontology_with(note).validate_node(
         {
-            "@type": "KnowledgeItem",
-            "properties": {
-                "statement": " Chamfer the nest. ",
-                "condition": [" Small parts ", "  ", "Thin walls"],
-            },
+            "@type": "AssemblyGroup",
+            "properties": {"note": [" Small parts ", "  ", "Thin walls"]},
         }
     )
     nested: JsonValue = graph["properties"]
     assert isinstance(nested, dict) and warnings == []
-    assert nested["statement"] == "Chamfer the nest."
-    assert nested["condition"] == ["Small parts", "Thin walls"]
+    assert nested["note"] == ["Small parts", "Thin walls"]
 
 
 def test_strip_links():
     graph, warnings = load_ontology().validate_node(
         {
             "@type": "KnowledgeItem",
-            "properties": {"statement": "Chamfer the nest."},
+            "statement": "Chamfer the nest.",
             "appliesTo": [f" {GROUP_ID} ", {"@id": f"{OTHER_GROUP_ID}  "}],
             "appliesToMachine": "  ",
         },

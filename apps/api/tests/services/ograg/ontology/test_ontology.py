@@ -104,14 +104,21 @@ def test_describe_lists_every_class_with_its_properties():
     item: ClassDescription = described["KnowledgeItem"]
     assert item.extractable and not item.guideline
     assert not item.properties["appliesTo"].delete_with_parent
-    assert described["KnowledgeProperties"].properties["confidence"].enum
+    assert item.properties["buckets"].enum
+    assert item.properties["statement"].range == "Text"
 
-    guideline: ClassDescription = described["Guideline"]
-    assert guideline.guideline and guideline.extractable and guideline.record
+    assert "Guideline" not in described
 
 
 def test_every_record_of_a_guideline_class_takes_the_guideline_lane():
-    onto: Ontology = load_ontology()
+    onto = build_ontology_with(
+        {
+            "@id": "og:Guideline",
+            "@type": "rdfs:Class",
+            "og:record": True,
+            "og:guideline": True,
+        }
+    )
     guideline: dict[str, Any] = {
         "@type": "Guideline",
         "@id": "GL-1",
@@ -120,7 +127,7 @@ def test_every_record_of_a_guideline_class_takes_the_guideline_lane():
     item: dict[str, Any] = {
         "@type": "KnowledgeItem",
         "@id": ITEM_ID,
-        "itemType": "requirement",
+        "statement": "Support two variants.",
     }
     group: dict[str, Any] = {
         "@type": "AssemblyGroup",
@@ -137,11 +144,11 @@ def test_lane_by_guideline_when():
     document: dict[str, Any] = load_document()
     for entry in document["@graph"]:
         if entry["@id"] == "og:KnowledgeItem":
-            entry["og:guidelineWhen"] = {"itemType": ["requirement", "consideration"]}
+            entry["og:guidelineWhen"] = {"source": ["manual", "transcript"]}
     onto: Ontology = Ontology.from_jsonld(document)
     item: dict[str, Any] = {"@type": "KnowledgeItem", "@id": ITEM_ID}
-    assert onto.get_lane({**item, "itemType": "consideration"}) is Lane.GUIDELINE
-    assert onto.get_lane({**item, "itemType": "lesson learned"}) is Lane.FACT
+    assert onto.get_lane({**item, "source": "transcript"}) is Lane.GUIDELINE
+    assert onto.get_lane({**item, "source": "report"}) is Lane.FACT
     assert onto.get_lane(item) is Lane.FACT
 
 
