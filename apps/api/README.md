@@ -7,6 +7,7 @@ FastAPI backend. Requires Python 3.13 and [uv](https://docs.astral.sh/uv/).
 | Variable                             | Values                                                                            | Default         |
 | ------------------------------------ | --------------------------------------------------------------------------------- | --------------- |
 | `API_PROFILE`                        | `dev`, `prod`                                                                     | `dev`           |
+| `MAX_UPLOAD_SIZE_BYTES`              | Max CAD file size in bytes; browser/API reject larger files, Nginx 1 MiB overhead | `5368709120`    |
 | `API_DATABASE_URL`                   | `postgresql+psycopg://user:pw@host/db`                                            | none (required) |
 | `API_ONTOLOGY_PATH`                  | JSON-LD ontology file                                                             | none (required) |
 | `API_CAD_QUEUE__MAX_CONCURRENT_JOBS` | positive integer; maximum concurrent CAD imports across worker processes          | `1`             |
@@ -73,9 +74,10 @@ Enums define names for columns, tables, indices, row-dict keys. Model attributes
 
 The `ograg_*` tables hold the OG-RAG hypergraph derived from `records`. Their vector size is `API_EMBEDDING_DIMENSIONS` (default 768 for `intfloat/multilingual-e5-base`). Changing it after the table has been created requires a migration of the vector column and its indexes. The hypergraph tables are not a backup priority.
 
-Text columns: `String` (`varchar` without a length) for ids and short values, `Text` for free form text. Postgres stores both the same way. To set a limit, use ``varchar(n)``.
+Text columns: `String` (`varchar` without a length) for ids and short values, `Text` for free form text. Postgres stores both the same way. To set a limit, use `varchar(n)`.
 
 To rename a table or column:
+
 1. Change the enum value in `db/names.py`.
 2. Rename the model attribute in `db/models.py` and its uses in queries.
 3. Add a new revision that renames (`op.alter_column(table, old, new_column_name=new)`, `op.rename_table(old, new)`). Autogenerate writes DROP + ADD, which loses the data.
@@ -85,23 +87,24 @@ To rename a table or column:
 
 Loaded on start with the ontology. Invalid ontology stops the start. JSON fields, query and path parameters are camelCase.
 
-| Route                                               | What                                                                       |
-|-----------------------------------------------------|----------------------------------------------------------------------------|
-| `POST /api/v1/records`                              | Create a record with a generated id                                        |
-| `PUT /api/v1/records/{id}`                          | Upsert a record with client's id, links must be valid                      |
-| `PATCH /api/v1/records/{id}`                        | Change only sent properties (JSON Merge Patch / RFC 7396)                  |
-| `GET /api/v1/records[?cls=&parentId=&include=]`     | All records by id, or those of a class / with a parent link to `parentId`  |
-| `GET /api/v1/records/{id}[?include=]`               | One record                                                                 |
-| `GET /api/v1/records/{id}/tree[?depth=]`            | The record with every record below it                                      |
-| `GET /api/v1/records/{id}/ancestors[?depth=]`       | The record with its parents up to the top                                  |
-| `GET /api/v1/records/review`                        | Records that lost their last parent link and await review                  |
-| `DELETE /api/v1/records/{id}[?deleteOrphans=true]`  | Delete record, orphan records left without a parent link are marked for review or deleted |
-| `POST /api/v1/records/{id}/upload-form`             | Upload form for the file of an `og:file` record                            |
-| `POST /api/v1/records/{id}/complete`                | Confirm the upload, queue the file for processing                          |
-| `GET /api/v1/records/{id}/preview`                  | Preview image (PNG) of the file, `404` without one                         |
-| `GET /api/v1/ontology`                              | Every class with its properties and annotations                            |
+| Route                                              | What                                                                                      |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `POST /api/v1/records`                             | Create a record with a generated id                                                       |
+| `PUT /api/v1/records/{id}`                         | Upsert a record with client's id, links must be valid                                     |
+| `PATCH /api/v1/records/{id}`                       | Change only sent properties (JSON Merge Patch / RFC 7396)                                 |
+| `GET /api/v1/records[?cls=&parentId=&include=]`    | All records by id, or those of a class / with a parent link to `parentId`                 |
+| `GET /api/v1/records/{id}[?include=]`              | One record                                                                                |
+| `GET /api/v1/records/{id}/tree[?depth=]`           | The record with every record below it                                                     |
+| `GET /api/v1/records/{id}/ancestors[?depth=]`      | The record with its parents up to the top                                                 |
+| `GET /api/v1/records/review`                       | Records that lost their last parent link and await review                                 |
+| `DELETE /api/v1/records/{id}[?deleteOrphans=true]` | Delete record, orphan records left without a parent link are marked for review or deleted |
+| `POST /api/v1/records/{id}/upload-form`            | Upload form for the file of an `og:file` record                                           |
+| `POST /api/v1/records/{id}/complete`               | Confirm the upload, queue the file for processing                                         |
+| `GET /api/v1/records/{id}/preview`                 | Preview image (PNG) of the file, `404` without one                                        |
+| `GET /api/v1/ontology`                             | Every class with its properties and annotations                                           |
 
 `include=status,children,upload` wraps each record as `{"record": ..., "status": ..., "children": [...], "upload": ...}`:
+
 - `status`: current most urgent upload status of its files and parents the file records point to
 - `children`: records whose parent link points to it, file records included
 - `upload`: upload metadata on file records
@@ -184,15 +187,15 @@ uv run --project apps/api python scripts/import_seed_data.py private/seed.jsonl 
 
 How an item maps onto a record (`POST /records`, one `KnowledgeItem` per line):
 
-| Item field                | Record                                                                                     |
-|---------------------------|--------------------------------------------------------------------------------------------|
-| —                         | `@type: KnowledgeItem`.                                                                     |
-| `id`                      | Not sent, only used in the script's output.                                                 |
-| `author`                  | `editorName`. Without it, `--editor-name` and `--editor-email` if given.                     |
-| any other field (`itemType`, `properties`, `source`, …) | Sent as is. The API validates the values (e.g. `confidence`: `established practice`, `rule of thumb`, `unverified`), drops the fields and values it does not know and reports them as warnings, which the script prints. |
-| `appliesTo: [names]`      | `appliesTo: [group ids]`. Each name is an assembly group's CAD definition name (`identifier`). |
-| `appliesToMachine: true`  | `appliesToMachine: [machine id]`.                                                           |
-| (from the two above)      | Also `appliesToInstance`: every instance placing those groups (`…:1`, `…:2`), plus the machine's root instance if `appliesToMachine` is true. The machine page lists knowledge by instance, so this is what makes the items show there. |
+| Item field                                              | Record                                                                                                                                                                                                                                  |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| —                                                       | `@type: KnowledgeItem`.                                                                                                                                                                                                                 |
+| `id`                                                    | Not sent, only used in the script's output.                                                                                                                                                                                             |
+| `author`                                                | `editorName`. Without it, `--editor-name` and `--editor-email` if given.                                                                                                                                                                |
+| any other field (`itemType`, `properties`, `source`, …) | Sent as is. The API validates the values (e.g. `confidence`: `established practice`, `rule of thumb`, `unverified`), drops the fields and values it does not know and reports them as warnings, which the script prints.                |
+| `appliesTo: [names]`                                    | `appliesTo: [group ids]`. Each name is an assembly group's CAD definition name (`identifier`).                                                                                                                                          |
+| `appliesToMachine: true`                                | `appliesToMachine: [machine id]`.                                                                                                                                                                                                       |
+| (from the two above)                                    | Also `appliesToInstance`: every instance placing those groups (`…:1`, `…:2`), plus the machine's root instance if `appliesToMachine` is true. The machine page lists knowledge by instance, so this is what makes the items show there. |
 
 Database IDs are never taken from the file; they are read from the API by name. Without `--step-file` and `--machine`, or if no machine or several machines match, the script lists the uploaded machines and stops before importing. An item whose statement is already on the machine is skipped, so it can run again safely. An item that cannot be imported is printed and the next one is tried. Exit code 0 means no item failed, 1 means some failed, 2 means nothing was imported (including a failed STEP upload or processing).
 
@@ -201,7 +204,9 @@ Database IDs are never taken from the file; they are read from the API by name. 
 `POST /records` is for generated IDs and takes the same bodies.
 
 ### Machine
+
 `PUT /records/RC-01`
+
 ```json
 {
   "@type": "Machine",
@@ -209,14 +214,16 @@ Database IDs are never taken from the file; they are read from the API by name. 
   "name": "Robot cell",
   "description": "Robot cell for loading anodised aluminium housings",
   "customer": "Example GmbH",
-  "properties": {"sizeX": 4.2, "sizeY": 3.1, "sizeZ": 2.5}
+  "properties": { "sizeX": 4.2, "sizeY": 3.1, "sizeZ": 2.5 }
 }
 ```
 
 ### AssemblyGroup and AssemblyInstance
+
 A group is a design, an instance is one placement of it. The instances form the tree of the machine.
 
 `PUT /records/AG-IT-003`
+
 ```json
 {
   "@type": "AssemblyGroup",
@@ -224,10 +231,12 @@ A group is a design, an instance is one placement of it. The instances form the 
   "name": "Input tray",
   "description": "Drawer tray that feeds anodised housings to the robot",
   "definedIn": "RC-01",
-  "properties": {"sizeX": 0.8, "sizeY": 0.6, "sizeZ": 0.2}
+  "properties": { "sizeX": 0.8, "sizeY": 0.6, "sizeZ": 0.2 }
 }
 ```
+
 `PUT /records/AG-IT-003-01`
+
 ```json
 {
   "@type": "AssemblyGroup",
@@ -236,29 +245,35 @@ A group is a design, an instance is one placement of it. The instances form the 
   "definedIn": "RC-01"
 }
 ```
+
 `PUT /records/AI-1`, the root instance (one per machine)
+
 ```json
 {
   "@type": "AssemblyInstance",
   "name": "AG-IT-003:1",
   "instanceOf": "AG-IT-003",
   "rootOf": "RC-01",
-  "properties": {"path": "AG-IT-003:1"}
+  "properties": { "path": "AG-IT-003:1" }
 }
 ```
+
 `PUT /records/AI-2`, same for `AI-3` with `AG-IT-003-01:2`
+
 ```json
 {
   "@type": "AssemblyInstance",
   "name": "AG-IT-003-01:1",
   "instanceOf": "AG-IT-003-01",
   "partOf": "AI-1",
-  "properties": {"path": "AG-IT-003:1/AG-IT-003-01:1"}
+  "properties": { "path": "AG-IT-003:1/AG-IT-003-01:1" }
 }
 ```
 
 ### CadFile
+
 `PUT /records/CF-RC-01`
+
 ```json
 {
   "@type": "CadFile",
@@ -268,14 +283,19 @@ A group is a design, an instance is one placement of it. The instances form the 
   "partOf": "RC-01"
 }
 ```
+
 `POST /records/CF-RC-01/upload-form`
+
 ```json
-{"size": 1048576}
+{ "size": 1048576 }
 ```
+
 After upload: `POST /records/CF-RC-01/complete`.
 
 ### KnowledgeItem
+
 `PUT /records/KI-1`
+
 ```json
 {
   "@type": "KnowledgeItem",
@@ -292,7 +312,9 @@ After upload: `POST /records/CF-RC-01/complete`.
   "appliesTo": ["AG-IT-003-01"]
 }
 ```
+
 `PUT /records/KI-2`
+
 ```json
 {
   "@type": "KnowledgeItem",
@@ -307,7 +329,9 @@ After upload: `POST /records/CF-RC-01/complete`.
   "appliesToMachine": ["RC-01"]
 }
 ```
+
 `PUT /records/KI-3`, about one placement only
+
 ```json
 {
   "@type": "KnowledgeItem",
@@ -321,7 +345,9 @@ After upload: `POST /records/CF-RC-01/complete`.
 ```
 
 ### Guideline
+
 `PUT /records/GL-1`
+
 ```json
 {
   "@type": "Guideline",
@@ -331,6 +357,7 @@ After upload: `POST /records/CF-RC-01/complete`.
 ```
 
 ### Misc
+
 - `PATCH /records/AG-IT-003` JSON Merge Patch with given body. Key by key, links and lists replaced as a whole.
 - `GET /records?cls=Machine&include=status,children`: machines with their upload status and direct children.
 - `GET /records?parentId=AG-IT-003`: records linking to `AG-IT-003`.
