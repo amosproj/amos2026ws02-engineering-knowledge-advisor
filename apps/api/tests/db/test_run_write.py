@@ -207,8 +207,9 @@ def test_two_writes_that_deadlock_both_commit_after_a_retry():
                 reviews: list[str] = list(
                     await session.scalars(select(RecordModel.review))
                 )
-        # Postgres aborted one write as the deadlock victim and it ran again
-        assert len(attempts) == 3
+        # Postgres aborted one write as the deadlock victim and it ran again. Its retry can start before the other
+        # write commits, then fails with a serialization failure and runs a third time.
+        assert len(attempts) >= 3
         assert (
             sorted(sorted(review) for review in reviews)
             == [sorted(FIRST_ID + SECOND_ID)] * 2
