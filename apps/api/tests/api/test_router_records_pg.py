@@ -9,16 +9,17 @@ from typing import Any
 
 import psycopg
 import pytest
-from fakes import load_ontology
+from fakes import ONTOLOGY_PATH, load_ontology
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from helpers import EXTENSIONS
+from helpers import EXTENSIONS, S3_ENV
 from httpx2 import Response
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from api.router_files import v1_files_router
 from api.router_records import v1_records_router
+from config.settings import get_settings
 from db import ModelBase, TableName
 from db.session import create_sessionmaker
 from handler.exception_handler import register
@@ -115,7 +116,14 @@ def storage(sync_engine: Engine) -> FakeStorage:
 
 
 @pytest.fixture
-def client(storage: FakeStorage) -> Iterator[TestClient]:
+def client(
+    storage: FakeStorage, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[TestClient]:
+    monkeypatch.setenv("API_ONTOLOGY_PATH", str(ONTOLOGY_PATH))
+    for name, value in S3_ENV.items():
+        monkeypatch.setenv(name, value)
+    get_settings.cache_clear()
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         engine: AsyncEngine = create_async_engine(URL)
@@ -143,8 +151,11 @@ def client(storage: FakeStorage) -> Iterator[TestClient]:
     register_service(app)
     app.include_router(v1_records_router)
     app.include_router(v1_files_router)
-    with TestClient(app, backend_options=SELECTOR_LOOP) as client:
-        yield client
+    try:
+        with TestClient(app, backend_options=SELECTOR_LOOP) as client:
+            yield client
+    finally:
+        get_settings.cache_clear()
 
 
 def create_record(client: TestClient, node: dict[str, Any]) -> str:

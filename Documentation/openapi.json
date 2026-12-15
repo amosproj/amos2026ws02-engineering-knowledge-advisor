@@ -891,6 +891,16 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "File exceeds the configured maximum upload size.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }

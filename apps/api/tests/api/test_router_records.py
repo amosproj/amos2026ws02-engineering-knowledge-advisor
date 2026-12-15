@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.router_files import v1_files_router
 from api.router_records import v1_records_router
+from config.settings import get_max_upload_size_bytes
 from db.session import get_session
 from handler.exception_handler import register
 from handler.service_exception_handler import register as register_service
@@ -83,6 +84,7 @@ def app(service: OgRagService, catalog: CatalogService) -> FastAPI:
         yield SESSION
 
     app.dependency_overrides[get_session] = session
+    app.dependency_overrides[get_max_upload_size_bytes] = lambda: 300
     return app
 
 
@@ -691,6 +693,22 @@ def test_only_a_file_record_gets_an_upload_form(
     put_record(client, "CF-1", CAD_FILE)
     assert_problem(
         client.post(f"{RECORDS_URL}/CF-1/upload-form", json={"size": 0}), 422
+    )
+
+
+def test_upload_form_rejects_files_over_the_configured_limit(
+    client: TestClient, service: OgRagService
+):
+    seed_machine_and_group(service)
+    put_record(client, "CF-1", CAD_FILE)
+
+    response: Response = client.post(
+        f"{RECORDS_URL}/CF-1/upload-form", json={"size": 301}
+    )
+
+    assert response.status_code == 413
+    assert response.json()["detail"] == (
+        "File exceeds the configured maximum upload size."
     )
 
 

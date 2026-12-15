@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_EMBEDDING_MODEL: str = "onnx-community/multilingual-e5-base-ONNX"
 DEFAULT_EMBEDDING_DIMENSIONS: int = 768
+DEFAULT_MAX_UPLOAD_SIZE_BYTES: int = 5 * 1024 * 1024 * 1024
 
 DEFAULT_SEARCH_TOP_K: int = 10
 DEFAULT_SEARCH_MAX_EDGES: int = 8
@@ -129,6 +130,11 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
 
     ontology_path: Path
+    max_upload_size_bytes: int = Field(
+        default=DEFAULT_MAX_UPLOAD_SIZE_BYTES,
+        gt=0,
+        le=DEFAULT_MAX_UPLOAD_SIZE_BYTES,
+    )
     # dim in get_schema_settings().embedding_dimensions
     embedding_model: str = DEFAULT_EMBEDDING_MODEL
 
@@ -206,6 +212,10 @@ class SchemaSettings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()  # pyright: ignore[reportCallIssue]
+
+
+def get_max_upload_size_bytes() -> int:
+    return get_settings().max_upload_size_bytes
 
 
 @lru_cache

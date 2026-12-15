@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+
+: "${MAX_UPLOAD_SIZE_BYTES:?MAX_UPLOAD_SIZE_BYTES must be set}"
+
+case "$MAX_UPLOAD_SIZE_BYTES" in
+    ''|*[!0-9]*)
+        echo "MAX_UPLOAD_SIZE_BYTES must be a positive integer." >&2
+        exit 1
+        ;;
+esac
+
+if [ "$MAX_UPLOAD_SIZE_BYTES" -lt 1 ]; then
+    echo "MAX_UPLOAD_SIZE_BYTES must be a positive integer." >&2
+    exit 1
+fi
+
+if [ "$MAX_UPLOAD_SIZE_BYTES" -gt 5368709120 ]; then
+    echo "MAX_UPLOAD_SIZE_BYTES cannot exceed the supported 5 GiB maximum." >&2
+    exit 1
+fi
+
+export NGINX_MAX_BODY_SIZE_BYTES=$((MAX_UPLOAD_SIZE_BYTES + 1048576))

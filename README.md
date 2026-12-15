@@ -93,6 +93,7 @@ docker compose <COMMAND>
 ```
 
 ` <COMMAND>`:
+
 - `down` - stops, removes containers and networks, but retains volumes
 - `down -v` - **Warning:** also deletes volumes
 - `stop` - stops services, retains containers and volumes
