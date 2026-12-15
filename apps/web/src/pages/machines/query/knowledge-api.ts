@@ -5,37 +5,21 @@ import { queryMaker } from '@queries/query-maker'
 
 import { machinesQueryKey } from './machine-api'
 
-export const ITEM_TYPES = [
-    'requirement',
-    'consideration',
-    'design decision',
-    'lesson learned',
-] as const
-
-export const CONFIDENCE_LEVELS = ['established practice', 'rule of thumb', 'unverified'] as const
-
-export const DETAIL_FIELDS = ['reasoning', 'condition', 'consequence', 'recommendation'] as const
-
-const itemType = z.enum(ITEM_TYPES)
-const confidence = z.enum(CONFIDENCE_LEVELS)
-
-const knowledgePropertiesSchema = z.looseObject({
-    statement: z.string(),
-    name: z.string().optional(),
-    reasoning: z.string().optional(),
-    condition: z.string().optional(),
-    consequence: z.string().optional(),
-    recommendation: z.string().optional(),
-    confidence: confidence.optional(),
+const knowledgeCollections = z.object({
+    buckets: z.array(z.string()),
+    appliesTo: z.array(z.string()),
+    appliesToMachine: z.array(z.string()),
+    appliesToInstance: z.array(z.string()),
 })
 
 const knowledgeItemSchema = z.looseObject({
     '@id': z.string(),
-    itemType: itemType.optional(),
+    statement: z.string().optional(),
+    source: z.string().optional(),
     reference: z.string().optional(),
     editorName: z.string().optional(),
     editorEmail: z.string().optional(),
-    properties: knowledgePropertiesSchema,
+    ...knowledgeCollections.shape,
 })
 
 const knowledgeItemViewSchema = z.object({
@@ -51,42 +35,23 @@ const writtenSchema = z.object({
 
 const knowledgeItemBody = z.object({
     '@type': z.literal('KnowledgeItem'),
-    itemType: itemType.optional(),
+    statement: z.string(),
+    source: z.string().optional(),
     reference: z.string().optional(),
     editorName: z.string().optional(),
     editorEmail: z.string().optional(),
-    properties: z.object({
-        statement: z.string(),
-        name: z.string().optional(),
-        reasoning: z.string().optional(),
-        condition: z.string().optional(),
-        consequence: z.string().optional(),
-        recommendation: z.string().optional(),
-        confidence: confidence.optional(),
-    }),
-    appliesToInstance: z.string(),
+    ...knowledgeCollections.partial().shape,
 })
 
-// JSON Merge Patch: null removes a value, nested properties merge key by key
 const knowledgeItemChanges = z.object({
-    itemType: itemType.nullable(),
-    reference: z.string().nullable(),
-    editorName: z.string().nullable(),
-    editorEmail: z.string().nullable(),
-    properties: z.object({
-        statement: z.string(),
-        name: z.string().nullable(),
-        reasoning: z.string().nullable(),
-        condition: z.string().nullable(),
-        consequence: z.string().nullable(),
-        recommendation: z.string().nullable(),
-        confidence: confidence.nullable(),
-    }),
+    statement: z.string().optional(),
+    source: z.string().nullish(),
+    reference: z.string().nullish(),
+    editorName: z.string().nullish(),
+    editorEmail: z.string().nullish(),
+    ...knowledgeCollections.partial().shape,
 })
 
-export type ItemType = z.output<typeof itemType>
-export type Confidence = z.output<typeof confidence>
-export type DetailField = (typeof DETAIL_FIELDS)[number]
 export type KnowledgeItemView = z.output<typeof knowledgeItemViewSchema>
 export type KnowledgeItemBody = z.input<typeof knowledgeItemBody>
 export type KnowledgeItemChanges = z.input<typeof knowledgeItemChanges>
