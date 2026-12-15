@@ -91,7 +91,11 @@ To rename a table or column:
 
 ## Knowledge Records
 
-Loaded on start with the ontology. Invalid ontology stops the start. JSON fields, query and path parameters are camelCase.
+The API loads the ontology at startup and rejects invalid definitions. JSON fields, query and path parameters are camelCase.
+
+`GET /api/v1/ontology` lists allowed strings or `{id, displayName, comment}` entries in `enum`. Send the exact IDs for enriched enums.
+`multiple` is `true` for lists, `false` for single values and `null` when unspecified. Multiple links also accept a single ID.
+Invalid enum values or cardinality return HTTP 422. PATCH with `{"buckets": []}` clears the selection.
 
 | Route                                              | What                                                                                      |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -221,8 +225,7 @@ Database IDs are never taken from the file; they are read from the API by name. 
   "identifier": "RC-01",
   "name": "Robot cell",
   "description": "Robot cell for loading anodised aluminium housings",
-  "customer": "Example GmbH",
-  "properties": { "sizeX": 4.2, "sizeY": 3.1, "sizeZ": 2.5 }
+  "customer": "Example GmbH"
 }
 ```
 
@@ -262,11 +265,12 @@ A group is a design, an instance is one placement of it. The instances form the 
   "name": "AG-IT-003:1",
   "instanceOf": "AG-IT-003",
   "rootOf": "RC-01",
-  "properties": { "path": "AG-IT-003:1" }
+  "occurrenceId": "0:1:1:1",
+  "path": "AG-IT-003:1"
 }
 ```
 
-`PUT /records/AI-2`, same for `AI-3` with `AG-IT-003-01:2`
+`PUT /records/AI-2`, for `AI-3` use `AG-IT-003-01:2` in the name and path and `0:1:1:1/0:1:1:1:2` as `occurrenceId`
 
 ```json
 {
@@ -274,7 +278,8 @@ A group is a design, an instance is one placement of it. The instances form the 
   "name": "AG-IT-003-01:1",
   "instanceOf": "AG-IT-003-01",
   "partOf": "AI-1",
-  "properties": { "path": "AG-IT-003:1/AG-IT-003-01:1" }
+  "occurrenceId": "0:1:1:1/0:1:1:1:1",
+  "path": "AG-IT-003:1/AG-IT-003-01:1"
 }
 ```
 
@@ -307,16 +312,9 @@ After upload: `POST /records/CF-RC-01/complete`.
 ```json
 {
   "@type": "KnowledgeItem",
-  "itemType": "lesson learned",
-  "reference": "Walkthrough RC-01",
-  "properties": {
-    "name": "Nest chamfer for anodised parts",
-    "statement": "Chamfer the nest edges, anodised parts jam on sharp edges.",
-    "reasoning": "The anodised layer scratches and the part tilts in the nest.",
-    "consequence": "Parts jam and the cell stops.",
-    "recommendation": "0.5 mm chamfer on all nest edges.",
-    "confidence": "established practice"
-  },
+  "statement": "Chamfer the nest edges by 0.5 mm to prevent anodised parts from jamming.",
+  "buckets": ["process", "problem"],
+  "source": "Walkthrough RC-01",
   "appliesTo": ["AG-IT-003-01"]
 }
 ```
@@ -326,13 +324,8 @@ After upload: `POST /records/CF-RC-01/complete`.
 ```json
 {
   "@type": "KnowledgeItem",
-  "itemType": "design decision",
-  "properties": {
-    "name": "Drawer feeding instead of a conveyor",
-    "statement": "The cell is fed by drawers, not by a conveyor.",
-    "reasoning": "Small batches; the operator refills one drawer while the robot empties the other.",
-    "condition": "Batches below 500 parts per shift."
-  },
+  "statement": "For small batches, the operator refills one drawer while the robot empties the other.",
+  "buckets": ["conceptAndTechnology"],
   "appliesTo": ["AG-IT-003"],
   "appliesToMachine": ["RC-01"]
 }
@@ -343,11 +336,8 @@ After upload: `POST /records/CF-RC-01/complete`.
 ```json
 {
   "@type": "KnowledgeItem",
-  "itemType": "lesson learned",
-  "properties": {
-    "name": "Left drawer slide hits the fence",
-    "statement": "The left slide touches the safety fence when fully open."
-  },
+  "statement": "The left slide touches the safety fence when fully open.",
+  "buckets": ["safety", "problem"],
   "appliesToInstance": ["AI-2"]
 }
 ```
@@ -359,7 +349,8 @@ After upload: `POST /records/CF-RC-01/complete`.
 ```json
 {
   "@type": "Guideline",
-  "description": "Above 3 m width, transport becomes very expensive.",
+  "statement": "Transport costs increase sharply for loads wider than 3 m.",
+  "buckets": ["costAndTime"],
   "reference": "Logistics handbook"
 }
 ```
