@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import override
 from uuid import UUID
@@ -24,6 +24,7 @@ from services import (
 )
 from services.graph.fact_selector import add_facts_sharing_matches, select_facts
 from services.graph.graph_builder import (
+    PROPERTY_KEY_PATTERN,
     GraphBuilder,
     PropertyPair,
     VectorBatch,
@@ -63,6 +64,11 @@ class PgKnowledgeIndex(KnowledgeIndex):
         self.embeddings = embeddings
         self.queue = queue
         self.builder = GraphBuilder(ontology, embeddings)
+        self.identity_classes: dict[str, str] = {
+            PROPERTY_KEY_PATTERN.format(cls=domain, name=name): domain
+            for (domain, name), prop in ontology.properties.items()
+            if prop.identity
+        }
 
     @override
     async def index_records(
@@ -76,20 +82,17 @@ class PgKnowledgeIndex(KnowledgeIndex):
 
         async with get_transaction(self.sessions, None) as read_tx:
             found: list[Record] = await self.records.get_records(requested_ids, read_tx)
-            linking: list[Record] = await self.records.get_linking_records(
-                requested_ids, read_tx
-            )
-            records_to_index = list(
-                {record.id: record for record in [*found, *linking]}.values()
-            )
             identity_pairs: dict[str, list[PropertyPair]] = await self._identity_pairs(
-                records_to_index, read_tx
+                found, read_tx
             )
             facts: list[FactRow]
             vector_texts: VectorTextsDict
-            facts, vector_texts = self.builder.build(records_to_index, identity_pairs)
+            facts, vector_texts = self.builder.build(found, identity_pairs)
             unstored_texts: VectorTextsDict = await self._get_unstored_texts(
                 vector_texts, read_tx
+            )
+            linked_ids: list[str] = await self._get_linked_ids_to_queue(
+                found, facts, read_tx
             )
         found_ids: set[str] = {record.id for record in found}
         deleted_ids: list[str] = [
@@ -108,10 +111,9 @@ class PgKnowledgeIndex(KnowledgeIndex):
                     kind, self.embeddings.name, ids, matrix, write_tx
                 )
             await self.graph.replace_facts(
-                [*(record.id for record in records_to_index), *deleted_ids],
-                facts,
-                write_tx,
+                [*(record.id for record in found), *deleted_ids], facts, write_tx
             )
+            await self.queue.ensure_queued(linked_ids, write_tx)
 
     @override
     async def is_index_complete(self) -> bool:
@@ -135,34 +137,122 @@ class PgKnowledgeIndex(KnowledgeIndex):
             if vector_key not in stored
         }
 
+    async def _get_linked_ids_to_queue(
+        self, records: Sequence[Record], facts: Sequence[FactRow], tx: Tx | None
+    ) -> list[str]:
+        """The records whose facts copy identity pairs that changed in the facts of ``records``.
+
+        A record of the same class as a parent counts a parent's change as its own, so its grandchildren may be
+        queued without need.
+        """
+        stored: dict[str, set[tuple[str, str]]] = await self.graph.get_record_pairs(
+            [record.id for record in records], tx
+        )
+        built: dict[str, set[tuple[str, str]]] = {
+            fact.record_id: {(node.key, node.value) for node in fact.nodes}
+            for fact in facts
+        }
+        own_changed_ids: list[str] = []
+        parent_changed_ids: list[str] = []
+        for record in records:
+            changed_classes: set[str] = {
+                self.identity_classes[key]
+                for key, _ in stored.get(record.id, set()) ^ built.get(record.id, set())
+                if key in self.identity_classes
+            }
+            if record.cls in changed_classes:
+                own_changed_ids.append(record.id)
+            elif changed_classes & self._get_parent_classes(record.cls):
+                parent_changed_ids.append(record.id)
+
+        children: list[Record] = await self._get_children(own_changed_ids, tx)
+        grandchildren: list[Record] = await self._get_children(
+            [record.id for record in children], tx
+        )
+        parent_children: list[Record] = await self._get_children(parent_changed_ids, tx)
+        indexed_ids: set[str] = {record.id for record in records}
+        return [
+            record_id
+            for record_id in dict.fromkeys(
+                record.id for record in [*children, *parent_children, *grandchildren]
+            )
+            if record_id not in indexed_ids
+        ]
+
+    def _get_parent_classes(self, cls: str) -> set[str]:
+        return {
+            prop.range
+            for prop in self.ontology.get_properties_of(cls)
+            if prop.is_parent_link
+        }
+
+    async def _get_children(
+        self, record_ids: Sequence[str], tx: Tx | None
+    ) -> list[Record]:
+        """The records whose parent links point to one of ``record_ids``."""
+        if not record_ids:
+            return []
+        targets: set[str] = set(record_ids)
+        return [
+            record
+            for record in await self.records.get_linking_records(record_ids, tx)
+            if any(
+                link.target_id in targets
+                and self._is_parent_link(record, link.property_name)
+                for link in record.links
+            )
+        ]
+
     async def _identity_pairs(
         self, records: Sequence[Record], tx: Tx | None
     ) -> dict[str, list[PropertyPair]]:
+        """The identity pairs of each record's parents and of their parents."""
+        parents: dict[str, Record] = await self._get_parents(records, tx)
+        grandparents: dict[str, Record] = await self._get_parents(
+            list(parents.values()), tx
+        )
+        identities: dict[str, list[PropertyPair]] = {}
+        for record in records:
+            for parent in self._find_parents(record, parents):
+                pairs: list[PropertyPair] = identities.setdefault(record.id, [])
+                pairs.extend(
+                    self.builder.collect_property_pairs(
+                        parent.cls, parent.graph, identity_only=True
+                    )
+                )
+                for grandparent in self._find_parents(parent, grandparents):
+                    pairs.extend(
+                        self.builder.collect_property_pairs(
+                            grandparent.cls, grandparent.graph, identity_only=True
+                        )
+                    )
+        return identities
+
+    async def _get_parents(
+        self, records: Sequence[Record], tx: Tx | None
+    ) -> dict[str, Record]:
         parent_ids: set[str] = {
             link.target_id
             for record in records
             for link in record.links
             if self._is_parent_link(record, link.property_name)
         }
-        parents: dict[str, Record] = {
+        if not parent_ids:
+            return {}
+        return {
             record.id: record
             for record in await self.records.get_records(sorted(parent_ids), tx)
         }
 
-        identities: dict[str, list[PropertyPair]] = {}
-        for record in records:
-            for link in record.links:
-                if not self._is_parent_link(record, link.property_name):
-                    continue
-                parent: Record | None = parents.get(link.target_id)
-                if parent is None:
-                    continue
-                identities.setdefault(record.id, []).extend(
-                    self.builder.collect_property_pairs(
-                        parent.cls, parent.graph, identity_only=True
-                    )
-                )
-        return identities
+    def _find_parents(
+        self, record: Record, parents: Mapping[str, Record]
+    ) -> list[Record]:
+        return [
+            parents[link.target_id]
+            for link in record.links
+            if self._is_parent_link(record, link.property_name)
+            and link.target_id in parents
+        ]
 
     def _is_parent_link(self, record: Record, property_name: str) -> bool:
         prop: Property | None = self.ontology.properties.get(

@@ -118,6 +118,13 @@ class GraphStore(Protocol):
         ...
 
     @abstractmethod
+    async def get_record_pairs(
+        self, record_ids: Sequence[str], tx: Tx | None = None
+    ) -> dict[str, set[tuple[str, str]]]:
+        """Returns the (key, value) pairs of the stored facts of each record. Records without facts are left out."""
+        ...
+
+    @abstractmethod
     async def get_hypernodes_by_vectors(
         self, key_ids: Sequence[UUID], value_ids: Sequence[UUID]
     ) -> list[HypernodeView]:
