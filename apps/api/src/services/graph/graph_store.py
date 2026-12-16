@@ -252,26 +252,18 @@ class PgGraphStore(GraphStore):
         if limit <= 0:
             return []
 
-        similarity: ColumnElement[float] = func.similarity(HypernodeModel.value, query)
-        lexical_match: ColumnElement[bool] = HypernodeModel.value.bool_op("%")(query)
+        # Word similarity scores the value against its best matching part of the query.
+        # A trigram index cannot serve this direction, so lexical values are scanned.
+        similarity: ColumnElement[float] = func.word_similarity(
+            HypernodeModel.value, query
+        )
         stmt: Select[HypernodeModel, float] = (
             select(HypernodeModel, similarity.label("similarity"))
-            .where(
-                HypernodeModel.lexical.is_(True),
-                lexical_match,
-                similarity >= min_similarity,
-            )
-            .order_by(similarity.desc(), HypernodeModel.id)
+            .where(HypernodeModel.lexical, similarity >= min_similarity)
+            .order_by(similarity.desc(), HypernodeModel.value, HypernodeModel.id)
             .limit(limit)
         )
         async with get_transaction(self.sessions, None) as session:
-            await session.execute(
-                select(
-                    func.set_config(
-                        "pg_trgm.similarity_threshold", str(min_similarity), True
-                    )
-                )
-            )
             rows: Sequence[Row[HypernodeModel, float]] = (
                 await session.execute(stmt)
             ).all()

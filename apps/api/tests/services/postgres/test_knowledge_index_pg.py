@@ -1,4 +1,5 @@
 import asyncio
+from uuid import NAMESPACE_URL, uuid5
 
 import numpy as np
 from fakes import (
@@ -8,11 +9,19 @@ from fakes import (
     load_ontology,
 )
 from helpers import get_fact_record_ids, needs_database, open_fresh_tables, run_async
-from sqlalchemy import TextClause, select, text, update
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy import TextClause, insert, select, text, update
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from config.settings import SearchSettings
-from db import FactModel, IndexQueueModel, RecordModel, VectorModel
+from db import (
+    CommonColumn,
+    FactModel,
+    HypernodeColumn,
+    HypernodeModel,
+    IndexQueueModel,
+    RecordModel,
+    VectorModel,
+)
 from db.session import create_sessionmaker
 from services import GraphStore, JsonObject, Link, Record, VectorKind
 from services.graph.graph_store import PgGraphStore
@@ -292,6 +301,48 @@ def test_retrieve_facts_searches_postgres_backed_graph_end_to_end() -> None:
 
             assert retrieval.best_similarity >= SearchSettings().min_similarity
             assert {fact.record_id for fact in retrieval.facts} == {GROUP_ID, ITEM_ID}
+
+    run_async(check)
+
+
+async def add_lexical_values(engine: AsyncEngine, values: list[str]) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(
+            insert(HypernodeModel),
+            [
+                {
+                    CommonColumn.ID: uuid5(NAMESPACE_URL, value),
+                    HypernodeColumn.KEY: "AssemblyGroup identifier",
+                    CommonColumn.VALUE: value,
+                    HypernodeColumn.KEY_VID: uuid5(NAMESPACE_URL, "identifier"),
+                    HypernodeColumn.VALUE_VID: None,
+                    HypernodeColumn.LEXICAL: True,
+                }
+                for value in values
+            ],
+        )
+
+
+def test_lexical_search_picks_the_named_identifier_among_many_with_its_prefix() -> None:
+    async def check() -> None:
+        async with open_fresh_tables() as engine:
+            await add_lexical_values(
+                engine, [f"G02_{number:03}" for number in range(50)]
+            )
+            graph = PgGraphStore(create_sessionmaker(engine))
+
+            hits = await graph.search_lexical_hypernodes(
+                "knowledge about G02_007", 0.6, 10
+            )
+            misses = await graph.search_lexical_hypernodes(
+                "knowledge about chamfers", 0.6, 10
+            )
+
+            assert [(node.value, score) for node, score in hits[:1]] == [
+                ("G02_007", 1.0)
+            ]
+            assert all(score < 1.0 for _, score in hits[1:])
+            assert misses == []
 
     run_async(check)
 

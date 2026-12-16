@@ -291,6 +291,7 @@ class HypernodeModel(ModelBase):
 
 def _define_spelling_index() -> None:
     """Defines a partial GIN trigram index on lexical values of ``hypernodes`` rows."""
+    # TODO: not needed, search_lexical_hypernodes scans the lexical values
     Index(
         f"{TableName.HYPERNODES}_value_trgm",
         HypernodeModel.value,
