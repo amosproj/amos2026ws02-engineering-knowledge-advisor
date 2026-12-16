@@ -9,10 +9,30 @@ const envSchema = z.object({
         .transform((value) => value || '/api'),
 })
 
+declare global {
+    interface Window {
+        __APP_CONFIG__?: {
+            maxUploadSizeBytes?: number
+        }
+    }
+}
+
 const parsed = envSchema.safeParse(import.meta.env)
 
 if (!parsed.success) {
     throw new Error(`Invalid frontend environment:\n${z.prettifyError(parsed.error)}`)
 }
 
-export const env = parsed.data
+export const env = {
+    ...parsed.data,
+    MAX_UPLOAD_SIZE_BYTES: z
+        .number()
+        .int()
+        .positive()
+        .max(5 * 1024 * 1024 * 1024)
+        .parse(
+            typeof window === 'undefined'
+                ? 5 * 1024 * 1024 * 1024
+                : window.__APP_CONFIG__?.maxUploadSizeBytes,
+        ),
+}

@@ -1,8 +1,20 @@
+import asyncio
+import os
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
+from contextlib import asynccontextmanager
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from sqlalchemy import CursorResult, insert
+import pytest
+from sqlalchemy import Connection, CursorResult, insert, select
 from sqlalchemy import text as sql
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from db import (
     CommonColumn,
@@ -17,9 +29,19 @@ from db import (
     RecordModel,
     TableName,
 )
+from db.session import ISOLATION_LEVEL, create_sessionmaker, run_write
 from services import Lane
 
+URL: str = os.environ.get("API_TEST_DATABASE_URL", "")
+needs_database: pytest.MarkDecorator = pytest.mark.skipif(
+    not URL,
+    reason="set API_TEST_DATABASE_URL to a scratch Postgres",
+)
+# Async psycopg refuses Windows' default ProactorEventLoop.
+SELECTOR_LOOP: dict[str, object] = {"loop_factory": asyncio.SelectorEventLoop}
 EXTENSIONS: tuple[str, ...] = ("vector", "pg_trgm")
+# longer than a write
+OVERLAP_SECONDS: float = 0.5
 NAME_KEY: str = "AssemblyGroup name"
 S3_ENV: dict[str, str] = {
     "API_S3_ENDPOINT_URL": "http://localhost:9000",
@@ -39,17 +61,75 @@ def assert_mentions(text: str, *words: str) -> None:
     assert not missing, f"{missing} not in {text!r}"
 
 
+def assert_one_refused(results: list[object], error: type[Exception]) -> None:
+    """Asserts that of writes run together, exactly one was refused with ``error`` and the others succeeded."""
+    assert sum(isinstance(result, error) for result in results) == 1
+    assert sum(isinstance(result, Exception) for result in results) == 1
+
+
 def to_id(text: str) -> UUID:
     return uuid5(NAMESPACE_URL, text)
 
 
-async def recreate_tables(conn: AsyncConnection) -> None:
+def run_async(check: Callable[[], Coroutine[object, object, None]]) -> None:
+    asyncio.run(check(), loop_factory=asyncio.SelectorEventLoop)
+
+
+def recreate_tables(conn: Connection) -> None:
     """Drops all tables of ``TableName`` and creates ``ModelBase`` tables with all extensions."""
     for name in TableName:
-        await conn.execute(sql(f'DROP TABLE IF EXISTS "{name}" CASCADE'))
+        conn.execute(sql(f'DROP TABLE IF EXISTS "{name}" CASCADE'))
     for extension in EXTENSIONS:
-        await conn.execute(sql(f"CREATE EXTENSION IF NOT EXISTS {extension}"))
-    await conn.run_sync(ModelBase.metadata.create_all)
+        conn.execute(sql(f"CREATE EXTENSION IF NOT EXISTS {extension}"))
+    ModelBase.metadata.create_all(conn)
+
+
+def create_test_engine() -> AsyncEngine:
+    """Engine on ``URL`` in the isolation level of production."""
+    return create_async_engine(URL, isolation_level=ISOLATION_LEVEL)
+
+
+@asynccontextmanager
+async def open_fresh_tables() -> AsyncGenerator[AsyncEngine]:
+    """Engine on ``URL`` with freshly created tables, disposed afterwards."""
+    engine: AsyncEngine = create_test_engine()
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(recreate_tables)
+        yield engine
+    finally:
+        await engine.dispose()
+
+
+class SqlStateError(Exception):
+    """Stands in for the driver's error, which carries the SQLSTATE."""
+
+    def __init__(self, sqlstate: str) -> None:
+        super().__init__(sqlstate)
+        self.sqlstate: str = sqlstate
+
+
+def create_database_error(sqlstate: str) -> DBAPIError:
+    return DBAPIError("UPDATE", None, SqlStateError(sqlstate))
+
+
+async def get_fact_text(
+    sessions: async_sessionmaker[AsyncSession], record_id: str
+) -> str:
+    """The fact texts of ``record_id``, one per line. Fails if it has none."""
+    async with sessions() as session:
+        texts = list(
+            await session.scalars(
+                select(FactModel.text).where(FactModel.record_id == record_id)
+            )
+        )
+    assert texts, f"no facts of {record_id}"
+    return "\n".join(texts)
+
+
+async def get_fact_record_ids(sessions: async_sessionmaker[AsyncSession]) -> set[str]:
+    async with sessions() as session:
+        return set(await session.scalars(select(FactModel.record_id)))
 
 
 async def add_record(conn: AsyncConnection, record_id: str) -> None:
@@ -118,4 +198,34 @@ async def add_membership(
                 CommonColumn.POSITION: position,
             }
         )
+    )
+
+
+async def run_together(
+    engine: AsyncEngine, *writes: Callable[[AsyncSession], Awaitable[object]]
+) -> list[object]:
+    """Runs each write through ``run_write`` at once. Each first attempt waits before it commits, so they overlap.
+
+    Returns each write's result or error.
+    """
+    sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
+
+    def overlap(
+        write: Callable[[AsyncSession], Awaitable[object]],
+    ) -> Callable[[AsyncSession], Awaitable[object]]:
+        attempts: int = 0
+
+        async def run(session: AsyncSession) -> object:
+            nonlocal attempts
+            attempts += 1
+            result: object = await write(session)
+            if attempts == 1:
+                await asyncio.sleep(OVERLAP_SECONDS)
+            return result
+
+        return run
+
+    return await asyncio.gather(
+        *(run_write(sessions, overlap(write)) for write in writes),
+        return_exceptions=True,
     )

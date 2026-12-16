@@ -4,24 +4,31 @@ FastAPI backend. Requires Python 3.13 and [uv](https://docs.astral.sh/uv/).
 
 ## Configuration
 
-| Variable                             | Values                                                                            | Default         |
-| ------------------------------------ | --------------------------------------------------------------------------------- | --------------- |
-| `API_PROFILE`                        | `dev`, `prod`                                                                     | `dev`           |
-| `API_DATABASE_URL`                   | `postgresql+psycopg://user:pw@host/db`                                            | none (required) |
-| `API_ONTOLOGY_PATH`                  | JSON-LD ontology file                                                             | none (required) |
-| `API_CAD_QUEUE__MAX_CONCURRENT_JOBS` | positive integer; maximum concurrent CAD imports across worker processes          | `1`             |
-| `API_EMBEDDING_DIMENSIONS`           | embedding model vector dimensionality                                             | `768`           |
-| `API_SEARCH__TOP_K`                  | relevant hypernodes: values (from the candidates) + keys closest in meaning, each | `10`            |
-| `API_SEARCH__MAX_EDGES`              | facts given to the LLM as context                                                 | `8`             |
-| `API_SEARCH__CANDIDATE_POOL`         | nearest value embeddings fetched per request, >= `TOP_K`                          | `50`            |
-| `API_SEARCH__MIN_SIMILARITY`         | semantic similarity a request needs (0 to 1)                                      | `0.72`          |
-| `API_SEARCH__LEXICAL_MIN_SIMILARITY` | spelling similarity of a lexical value (0 to 1)                                   | `0.6`           |
-| `API_S3_ENDPOINT_URL`                | S3 endpoint, e.g. `http://minio:9000`                                             | none (required) |
-| `API_S3_BUCKET`                      | bucket of the uploaded files                                                      | none (required) |
-| `API_S3_ACCESS_KEY`                  | S3 access key                                                                     | none (required) |
-| `API_S3_SECRET_KEY`                  | S3 secret key                                                                     | none (required) |
-| `API_S3_REGION`                      | S3 region, e.g. `us-east-1`                                                       | none (required) |
-| `API_S3_PUBLIC_URL`                  | where the browser reaches the storage, e.g. `/storage`                            | none (required) |
+| Variable                              | Values                                                                            | Default         |
+| ------------------------------------- | --------------------------------------------------------------------------------- | --------------- |
+| `API_PROFILE`                         | `dev`, `prod`                                                                     | `dev`           |
+| `MAX_UPLOAD_SIZE_BYTES`               | Max CAD file size in bytes; browser/API reject larger files, Nginx 1 MiB overhead | `5368709120`    |
+| `API_DATABASE_URL`                    | `postgresql+psycopg://user:pw@host/db`                                            | none (required) |
+| `API_ONTOLOGY_PATH`                   | JSON-LD ontology file                                                             | none (required) |
+| `API_CAD_QUEUE__MAX_CONCURRENT_JOBS`  | positive integer; maximum concurrent CAD imports across worker processes          | `1`             |
+| `API_INDEXER__POLL_SECONDS`           | pause between index rounds while the queue is empty                               | `1.0`           |
+| `API_INDEXER__BATCH_SIZE`             | count of records indexed per round                                                | `50`            |
+| `API_INDEXER__MAX_ATTEMPTS`           | failed attempts after which a record is parked                                    | `3`             |
+| `API_INDEXER__RETRY_PARKED_SECONDS`   | a parked record is retried after this time even if not saved again                | `3600`          |
+| `API_INDEXER__PRUNE_INTERVAL_SECONDS` | least time between two prunes of unused hypernodes and vectors                    | `3600`          |
+| `API_INDEXER__REPORT_PARKED_SECONDS`  | time between two logs listing the parked records                                  | `3600`          |
+| `API_EMBEDDING_DIMENSIONS`            | embedding model vector dimensionality                                             | `768`           |
+| `API_SEARCH__TOP_K`                   | relevant hypernodes: values (from the candidates) + keys closest in meaning, each | `10`            |
+| `API_SEARCH__MAX_EDGES`               | facts given to the LLM as context                                                 | `8`             |
+| `API_SEARCH__CANDIDATE_POOL`          | nearest value embeddings fetched per request, >= `TOP_K`                          | `50`            |
+| `API_SEARCH__MIN_SIMILARITY`          | semantic similarity a request needs (0 to 1)                                      | `0.72`          |
+| `API_SEARCH__LEXICAL_MIN_SIMILARITY`  | spelling similarity of a lexical value (0 to 1)                                   | `0.6`           |
+| `API_S3_ENDPOINT_URL`                 | S3 endpoint, e.g. `http://minio:9000`                                             | none (required) |
+| `API_S3_BUCKET`                       | bucket of the uploaded files                                                      | none (required) |
+| `API_S3_ACCESS_KEY`                   | S3 access key                                                                     | none (required) |
+| `API_S3_SECRET_KEY`                   | S3 secret key                                                                     | none (required) |
+| `API_S3_REGION`                       | S3 region, e.g. `us-east-1`                                                       | none (required) |
+| `API_S3_PUBLIC_URL`                   | where the browser reaches the storage, e.g. `/storage`                            | none (required) |
 
 Settings are read in this order:
 
@@ -56,7 +63,7 @@ uv run --project apps/api pytest                  # tests only
 uv run --project apps/api --env-file .env pytest  # tests only (with env vars)
 ```
 
-Postgres tests `tests/services/postgres/test_pg.py` run only when the environment variable `API_TEST_DATABASE_URL` is set. Test database is wiped on test run.
+Tests that need Postgres are skipped unless `API_TEST_DATABASE_URL` is set. The test database is wiped on each run.
 
 ## Database
 
@@ -73,9 +80,10 @@ Enums define names for columns, tables, indices, row-dict keys. Model attributes
 
 The `ograg_*` tables hold the OG-RAG hypergraph derived from `records`. Their vector size is `API_EMBEDDING_DIMENSIONS` (default 768 for `intfloat/multilingual-e5-base`). Changing it after the table has been created requires a migration of the vector column and its indexes. The hypergraph tables are not a backup priority.
 
-Text columns: `String` (`varchar` without a length) for ids and short values, `Text` for free form text. Postgres stores both the same way. To set a limit, use ``varchar(n)``.
+Text columns: `String` (`varchar` without a length) for ids and short values, `Text` for free form text. Postgres stores both the same way. To set a limit, use `varchar(n)`.
 
 To rename a table or column:
+
 1. Change the enum value in `db/names.py`.
 2. Rename the model attribute in `db/models.py` and its uses in queries.
 3. Add a new revision that renames (`op.alter_column(table, old, new_column_name=new)`, `op.rename_table(old, new)`). Autogenerate writes DROP + ADD, which loses the data.
@@ -85,23 +93,24 @@ To rename a table or column:
 
 Loaded on start with the ontology. Invalid ontology stops the start. JSON fields, query and path parameters are camelCase.
 
-| Route                                               | What                                                                       |
-|-----------------------------------------------------|----------------------------------------------------------------------------|
-| `POST /api/v1/records`                              | Create a record with a generated id                                        |
-| `PUT /api/v1/records/{id}`                          | Upsert a record with client's id, links must be valid                      |
-| `PATCH /api/v1/records/{id}`                        | Change only sent properties (JSON Merge Patch / RFC 7396)                  |
-| `GET /api/v1/records[?cls=&parentId=&include=]`     | All records by id, or those of a class / with a parent link to `parentId`  |
-| `GET /api/v1/records/{id}[?include=]`               | One record                                                                 |
-| `GET /api/v1/records/{id}/tree[?depth=]`            | The record with every record below it                                      |
-| `GET /api/v1/records/{id}/ancestors[?depth=]`       | The record with its parents up to the top                                  |
-| `GET /api/v1/records/review`                        | Records that lost their last parent link and await review                  |
-| `DELETE /api/v1/records/{id}[?deleteOrphans=true]`  | Delete record, orphan records left without a parent link are marked for review or deleted |
-| `POST /api/v1/records/{id}/upload-form`             | Upload form for the file of an `og:file` record                            |
-| `POST /api/v1/records/{id}/complete`                | Confirm the upload, queue the file for processing                          |
-| `GET /api/v1/records/{id}/preview`                  | Preview image (PNG) of the file, `404` without one                         |
-| `GET /api/v1/ontology`                              | Every class with its properties and annotations                            |
+| Route                                              | What                                                                                      |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `POST /api/v1/records`                             | Create a record with a generated id                                                       |
+| `PUT /api/v1/records/{id}`                         | Upsert a record with client's id, links must be valid                                     |
+| `PATCH /api/v1/records/{id}`                       | Change only sent properties (JSON Merge Patch / RFC 7396)                                 |
+| `GET /api/v1/records[?cls=&parentId=&include=]`    | All records by id, or those of a class / with a parent link to `parentId`                 |
+| `GET /api/v1/records/{id}[?include=]`              | One record                                                                                |
+| `GET /api/v1/records/{id}/tree[?depth=]`           | The record with every record below it                                                     |
+| `GET /api/v1/records/{id}/ancestors[?depth=]`      | The record with its parents up to the top                                                 |
+| `GET /api/v1/records/review`                       | Records that lost their last parent link and await review                                 |
+| `DELETE /api/v1/records/{id}[?deleteOrphans=true]` | Delete record, orphan records left without a parent link are marked for review or deleted |
+| `POST /api/v1/records/{id}/upload-form`            | Upload form for the file of an `og:file` record                                           |
+| `POST /api/v1/records/{id}/complete`               | Confirm the upload, queue the file for processing                                         |
+| `GET /api/v1/records/{id}/preview`                 | Preview image (PNG) of the file, `404` without one                                        |
+| `GET /api/v1/ontology`                             | Every class with its properties and annotations                                           |
 
 `include=status,children,upload` wraps each record as `{"record": ..., "status": ..., "children": [...], "upload": ...}`:
+
 - `status`: current most urgent upload status of its files and parents the file records point to
 - `children`: records whose parent link points to it, file records included
 - `upload`: upload metadata on file records
@@ -132,9 +141,11 @@ A record of a class marked `og:file` (CadFile) carries one file, upload state in
 
 Uploaded files are stored in S3 (MinIO in Docker). The `migrate` service applies the migrations, then creates the bucket if it does not exist yet (`python -m services.s3`).
 
-The `cad-file-worker` service (`python -m cad_file_worker`, code in `src/cad_file_worker/`) checks the uploaded STEP files, parses them in a child process and imports their assembly tree under the machine, and, every hour, deletes abandoned uploads and orphan objects, but their records stay. It touches `/tmp/cad-file-worker-heartbeat` every 10 s, and the container is reported unhealthy when the file is older than one minute.
+The `worker` service (`python -m worker`, code in `src/worker/`) checks the uploaded STEP files, parses them in a child process and imports their assembly tree under the machine, and, every hour, deletes abandoned uploads and orphan objects, but their records stay. It also runs the indexer, which rebuilds the search facts of saved records from the index queue. It touches `/tmp/worker-heartbeat` every 10 s, and the container is reported unhealthy when the file is older than one minute.
 
-`API_CAD_QUEUE__MAX_CONCURRENT_JOBS` limits the number of CAD imports running at once. The default `1` processes jobs sequentially; any positive integer greater than `1` permits that many concurrent jobs. PostgreSQL coordinates claims across worker processes and containers, preserves FIFO order, and recovers jobs left `processing` after a worker stops. Set the same value on every worker that uses the database. For resource-constrained hardware, keep the value at `1` (for example, `API_CAD_QUEUE__MAX_CONCURRENT_JOBS=1` in `.env`).
+`API_CAD_QUEUE__MAX_CONCURRENT_JOBS` limits the number of CAD imports running at once. The default `1` processes jobs sequentially; any positive integer greater than `1` permits that many concurrent jobs. PostgreSQL coordinates claims across worker processes and containers, preserves FIFO order, and recovers jobs left `processing` after a worker stops. Set the same value on every worker that uses the database. Workers recognize each other's live connections in `pg_stat_activity`, so all of them must connect as the same database role, or as roles with `pg_read_all_stats`: otherwise a running worker looks gone and its file or indexer lead is taken over. Connect the workers directly, not through a transaction-pooling proxy such as PgBouncer in transaction mode, as a worker's claim lives as long as its connection. For resource-constrained hardware, keep the value at `1` (for example, `API_CAD_QUEUE__MAX_CONCURRENT_JOBS=1` in `.env`).
+
+The indexer logs an ERROR when parking a record and an outage or a stalled leader. Failed attempts are WARNING, the lag, repeated rounds and the recovery INFO.
 
 ## LLM integration
 
@@ -184,15 +195,15 @@ uv run --project apps/api python scripts/import_seed_data.py private/seed.jsonl 
 
 How an item maps onto a record (`POST /records`, one `KnowledgeItem` per line):
 
-| Item field                | Record                                                                                     |
-|---------------------------|--------------------------------------------------------------------------------------------|
-| —                         | `@type: KnowledgeItem`.                                                                     |
-| `id`                      | Not sent, only used in the script's output.                                                 |
-| `author`                  | `editorName`. Without it, `--editor-name` and `--editor-email` if given.                     |
-| any other field (`itemType`, `properties`, `source`, …) | Sent as is. The API validates the values (e.g. `confidence`: `established practice`, `rule of thumb`, `unverified`), drops the fields and values it does not know and reports them as warnings, which the script prints. |
-| `appliesTo: [names]`      | `appliesTo: [group ids]`. Each name is an assembly group's CAD definition name (`identifier`). |
-| `appliesToMachine: true`  | `appliesToMachine: [machine id]`.                                                           |
-| (from the two above)      | Also `appliesToInstance`: every instance placing those groups (`…:1`, `…:2`), plus the machine's root instance if `appliesToMachine` is true. The machine page lists knowledge by instance, so this is what makes the items show there. |
+| Item field                                              | Record                                                                                                                                                                                                                                  |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| —                                                       | `@type: KnowledgeItem`.                                                                                                                                                                                                                 |
+| `id`                                                    | Not sent, only used in the script's output.                                                                                                                                                                                             |
+| `author`                                                | `editorName`. Without it, `--editor-name` and `--editor-email` if given.                                                                                                                                                                |
+| any other field (`itemType`, `properties`, `source`, …) | Sent as is. The API validates the values (e.g. `confidence`: `established practice`, `rule of thumb`, `unverified`), drops the fields and values it does not know and reports them as warnings, which the script prints.                |
+| `appliesTo: [names]`                                    | `appliesTo: [group ids]`. Each name is an assembly group's CAD definition name (`identifier`).                                                                                                                                          |
+| `appliesToMachine: true`                                | `appliesToMachine: [machine id]`.                                                                                                                                                                                                       |
+| (from the two above)                                    | Also `appliesToInstance`: every instance placing those groups (`…:1`, `…:2`), plus the machine's root instance if `appliesToMachine` is true. The machine page lists knowledge by instance, so this is what makes the items show there. |
 
 Database IDs are never taken from the file; they are read from the API by name. Without `--step-file` and `--machine`, or if no machine or several machines match, the script lists the uploaded machines and stops before importing. An item whose statement is already on the machine is skipped, so it can run again safely. An item that cannot be imported is printed and the next one is tried. Exit code 0 means no item failed, 1 means some failed, 2 means nothing was imported (including a failed STEP upload or processing).
 
@@ -201,7 +212,9 @@ Database IDs are never taken from the file; they are read from the API by name. 
 `POST /records` is for generated IDs and takes the same bodies.
 
 ### Machine
+
 `PUT /records/RC-01`
+
 ```json
 {
   "@type": "Machine",
@@ -209,14 +222,16 @@ Database IDs are never taken from the file; they are read from the API by name. 
   "name": "Robot cell",
   "description": "Robot cell for loading anodised aluminium housings",
   "customer": "Example GmbH",
-  "properties": {"sizeX": 4.2, "sizeY": 3.1, "sizeZ": 2.5}
+  "properties": { "sizeX": 4.2, "sizeY": 3.1, "sizeZ": 2.5 }
 }
 ```
 
 ### AssemblyGroup and AssemblyInstance
+
 A group is a design, an instance is one placement of it. The instances form the tree of the machine.
 
 `PUT /records/AG-IT-003`
+
 ```json
 {
   "@type": "AssemblyGroup",
@@ -224,10 +239,12 @@ A group is a design, an instance is one placement of it. The instances form the 
   "name": "Input tray",
   "description": "Drawer tray that feeds anodised housings to the robot",
   "definedIn": "RC-01",
-  "properties": {"sizeX": 0.8, "sizeY": 0.6, "sizeZ": 0.2}
+  "properties": { "sizeX": 0.8, "sizeY": 0.6, "sizeZ": 0.2 }
 }
 ```
+
 `PUT /records/AG-IT-003-01`
+
 ```json
 {
   "@type": "AssemblyGroup",
@@ -236,29 +253,35 @@ A group is a design, an instance is one placement of it. The instances form the 
   "definedIn": "RC-01"
 }
 ```
+
 `PUT /records/AI-1`, the root instance (one per machine)
+
 ```json
 {
   "@type": "AssemblyInstance",
   "name": "AG-IT-003:1",
   "instanceOf": "AG-IT-003",
   "rootOf": "RC-01",
-  "properties": {"path": "AG-IT-003:1"}
+  "properties": { "path": "AG-IT-003:1" }
 }
 ```
+
 `PUT /records/AI-2`, same for `AI-3` with `AG-IT-003-01:2`
+
 ```json
 {
   "@type": "AssemblyInstance",
   "name": "AG-IT-003-01:1",
   "instanceOf": "AG-IT-003-01",
   "partOf": "AI-1",
-  "properties": {"path": "AG-IT-003:1/AG-IT-003-01:1"}
+  "properties": { "path": "AG-IT-003:1/AG-IT-003-01:1" }
 }
 ```
 
 ### CadFile
+
 `PUT /records/CF-RC-01`
+
 ```json
 {
   "@type": "CadFile",
@@ -268,14 +291,19 @@ A group is a design, an instance is one placement of it. The instances form the 
   "partOf": "RC-01"
 }
 ```
+
 `POST /records/CF-RC-01/upload-form`
+
 ```json
-{"size": 1048576}
+{ "size": 1048576 }
 ```
+
 After upload: `POST /records/CF-RC-01/complete`.
 
 ### KnowledgeItem
+
 `PUT /records/KI-1`
+
 ```json
 {
   "@type": "KnowledgeItem",
@@ -292,7 +320,9 @@ After upload: `POST /records/CF-RC-01/complete`.
   "appliesTo": ["AG-IT-003-01"]
 }
 ```
+
 `PUT /records/KI-2`
+
 ```json
 {
   "@type": "KnowledgeItem",
@@ -307,7 +337,9 @@ After upload: `POST /records/CF-RC-01/complete`.
   "appliesToMachine": ["RC-01"]
 }
 ```
+
 `PUT /records/KI-3`, about one placement only
+
 ```json
 {
   "@type": "KnowledgeItem",
@@ -321,7 +353,9 @@ After upload: `POST /records/CF-RC-01/complete`.
 ```
 
 ### Guideline
+
 `PUT /records/GL-1`
+
 ```json
 {
   "@type": "Guideline",
@@ -331,6 +365,7 @@ After upload: `POST /records/CF-RC-01/complete`.
 ```
 
 ### Misc
+
 - `PATCH /records/AG-IT-003` JSON Merge Patch with given body. Key by key, links and lists replaced as a whole.
 - `GET /records?cls=Machine&include=status,children`: machines with their upload status and direct children.
 - `GET /records?parentId=AG-IT-003`: records linking to `AG-IT-003`.

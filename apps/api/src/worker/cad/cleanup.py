@@ -2,9 +2,11 @@ import asyncio
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from db.session import run_write
 from logger import logger
 from services import ConflictError
 from services.catalog import CatalogService
@@ -19,12 +21,16 @@ ORPHAN_OBJECT_AGE: timedelta = timedelta(hours=24)
 
 async def expire_abandoned_uploads(
     sessions: async_sessionmaker[AsyncSession],
+    read_sessions: async_sessionmaker[AsyncSession],
     catalog: CatalogService,
     stopping: threading.Event,
     on_progress: Callable[[], None],
 ) -> None:
-    """Delete the uploads still uploading 24 h after their creation, with their folder. The file records stay."""
-    async with sessions() as session:
+    """Delete the uploads still uploading 24 h after their creation, with their folder. The file records stay.
+
+    Lists them with ``read_sessions`` and deletes each in a write of ``sessions``, which checks it again.
+    """
+    async with read_sessions() as session:
         cad_file_ids: Sequence[str] = await catalog.uploads.get_abandoned_ids(
             ABANDONED_UPLOAD_AGE, session
         )
@@ -36,16 +42,13 @@ async def expire_abandoned_uploads(
         on_progress()
         # one transaction per file, so a conflict with a deletion from the API only skips this file
         try:
-            async with sessions() as session, session.begin():
-                upload: Upload | None = await catalog.uploads.lock_abandoned(
-                    cad_file_id, ABANDONED_UPLOAD_AGE, session
-                )
-                if upload is None:
-                    continue
-                source_key: str = upload.source_key
-                await catalog.uploads.delete_upload(cad_file_id, session)
+            source_key: str | None = await run_write(
+                sessions, partial(_expire_upload, catalog, cad_file_id)
+            )
         except ConflictError:
             logger.warning(f"Could not expire CAD file {cad_file_id}, retrying later")
+            continue
+        if source_key is None:
             continue
         # if the storage fails, the objects left are removed later as orphans
         await asyncio.to_thread(catalog.delete_source_folders, [source_key])
@@ -55,8 +58,21 @@ async def expire_abandoned_uploads(
         logger.info(f"Expired {expired} abandoned uploads")
 
 
+async def _expire_upload(
+    catalog: CatalogService, cad_file_id: str, session: AsyncSession
+) -> str | None:
+    """Deletes the upload if it is still abandoned. Returns its source key, ``None`` if it is not."""
+    upload: Upload | None = await catalog.uploads.get_abandoned(
+        cad_file_id, ABANDONED_UPLOAD_AGE, session
+    )
+    if upload is None:
+        return None
+    await catalog.uploads.delete_upload(cad_file_id, session)
+    return upload.source_key
+
+
 async def delete_orphan_objects(
-    sessions: async_sessionmaker[AsyncSession],
+    read_sessions: async_sessionmaker[AsyncSession],
     catalog: CatalogService,
     stopping: threading.Event,
     on_progress: Callable[[], None],
@@ -87,7 +103,7 @@ async def delete_orphan_objects(
             cad_file_ids[obj.key] = cad_file_id
 
         if cad_file_ids:
-            async with sessions() as session:
+            async with read_sessions() as session:
                 kept_ids: set[str] = await catalog.uploads.get_kept_ids(
                     sorted(set(cad_file_ids.values())), session
                 )

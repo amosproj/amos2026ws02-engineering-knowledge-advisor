@@ -14,6 +14,7 @@ class EmbeddingService(Protocol):
               Stored with every vector and part of vector ids. New embedding model requires re-running embedding.
     """
 
+    # TODO do we need this?
     name: str
 
     @abstractmethod

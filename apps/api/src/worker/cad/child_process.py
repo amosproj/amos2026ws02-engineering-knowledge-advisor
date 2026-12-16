@@ -4,7 +4,7 @@ import time
 from collections.abc import Callable
 from multiprocessing.context import SpawnContext
 
-from cad_file_worker.errors import ChildTimeoutError, StopRequested
+from worker.cad.errors import ChildTimeoutError, StopRequested
 
 POLL_SECONDS: float = 0.5
 

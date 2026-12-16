@@ -209,9 +209,6 @@ async def check_every_save_gives_a_new_version(store: RecordStore) -> None:
     await store.save_records([MACHINE])
     second: Record = await get_stored_record(store, MACHINE_ID)
     assert first.version and second.version != first.version
-    async with store.open_transaction() as tx:
-        assert await store.lock_record(MACHINE_ID, tx) == second.version
-        assert await store.lock_record("missing", tx) is None
 
 
 Check = Callable[[RecordStore], Awaitable[None]]

@@ -6,10 +6,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from cad_file_worker.child_process import run_in_child
-from cad_file_worker.errors import ChildTimeoutError, ConversionTimeoutError
 from services.cad.errors import StepImportError
 from services.cad.model import CadModel
+from worker.cad.child_process import run_in_child
+from worker.cad.errors import ChildTimeoutError, ConversionTimeoutError
 
 TEMP_RESULT_FILE_NAME: str = "conversion.pickle"
 
@@ -52,7 +52,7 @@ def convert_step_file(
     result_path.unlink(missing_ok=True)
     try:
         exitcode: int | None = run_in_child(
-            _convert,
+            _convert_step_to_glb,
             (step_path, glb_path, result_path),
             timeout,
             stopping,
@@ -77,7 +77,7 @@ def _read_result(result_path: Path, exitcode: int | None) -> Conversion:
     return result
 
 
-def _convert(step_path: Path, glb_path: Path, result_path: Path) -> None:
+def _convert_step_to_glb(step_path: Path, glb_path: Path, result_path: Path) -> None:
     # Open CASCADE is loaded in the child only
     from services.cad.glb_generator import GlbGenerator
     from services.cad.step_parser import StepParser

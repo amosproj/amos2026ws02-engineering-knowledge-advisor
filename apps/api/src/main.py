@@ -18,6 +18,7 @@ from db.session import (
     create_engine,
     create_llm_service,
     create_ograg_service,
+    create_read_only_sessionmaker,
     create_sessionmaker,
 )
 from handler import exception_handler, service_exception_handler
@@ -34,6 +35,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
     engine: AsyncEngine = create_engine(settings)
     app.state.sessions = create_sessionmaker(engine)
+    app.state.read_sessions = create_read_only_sessionmaker(engine)
     app.state.ograg = create_ograg_service(settings, app.state.sessions)
     app.state.llm = create_llm_service(settings)
     app.state.catalog = create_catalog_service(settings, app.state.ograg)

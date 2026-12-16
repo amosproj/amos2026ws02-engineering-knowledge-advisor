@@ -372,7 +372,7 @@ Leaving during the upload stops the upload.</bpmn:text>
       <bpmndi:BPMNShape id="U_upload_cancelled_di" bpmnElement="U_upload_cancelled">
         <dc:Bounds x="1822" y="422" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1750" y="426" width="80" height="27" />
+          <dc:Bounds x="1730" y="433" width="84" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="U_failed_di" bpmnElement="U_failed">

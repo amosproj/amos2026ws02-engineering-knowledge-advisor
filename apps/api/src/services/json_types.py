@@ -3,11 +3,12 @@ Parameters a function only reads take ``Mapping[str, JsonValue]`` and not ``dict
 """
 
 from typing import Annotated
+from uuid import UUID
 
 from pydantic import Field
 
 type JsonValue = Annotated[
-    str | int | float | bool | None | list[JsonValue] | dict[str, JsonValue],
+    str | int | float | bool | None | list[JsonValue] | dict[str, JsonValue] | UUID,
     Field(description="Any JSON value."),
 ]
 type JsonObject = Annotated[dict[str, JsonValue], Field(description="JSON object.")]

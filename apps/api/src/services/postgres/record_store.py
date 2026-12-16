@@ -68,9 +68,10 @@ class PgRecordStore(RecordStore):
         if not records:
             return
         async with get_transaction(self.sessions, tx) as session:
-            await session.execute(
-                self._build_upsert(), [self._to_row(rec) for rec in records]
-            )
+            rows: list[dict[str, object]] = [
+                self._to_row(rec) for rec in sorted(records, key=lambda rec: rec.id)
+            ]
+            await session.execute(self._build_upsert(), rows)
             await self._replace_links(session, records)
 
     @override
@@ -207,16 +208,6 @@ class PgRecordStore(RecordStore):
     ) -> list[Record]:
         async with get_transaction(self.sessions, tx) as session:
             return await self._fetch_records(session, RecordModel.cls == cls)
-
-    @override
-    async def lock_record(self, record_id: str, tx: Tx) -> str | None:
-        stmt: Select[str] = (
-            select(RecordModel.version)
-            .where(RecordModel.id == record_id)
-            .with_for_update()
-        )
-        async with get_transaction(self.sessions, tx) as session:
-            return await session.scalar(stmt)
 
     @override
     async def find_record_ids(

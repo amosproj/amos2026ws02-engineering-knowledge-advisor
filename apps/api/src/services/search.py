@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
@@ -9,7 +9,6 @@ from typing import Protocol
 from config.settings import SearchSettings
 from services.database import Tx
 from services.hypergraph import FactView
-from services.records import Record
 
 
 class SearchMode(StrEnum):
@@ -42,19 +41,28 @@ class KnowledgeIndex(Protocol):
     """Writes and reads the knowledge hypergraph. Call to keep in sync with stored records."""
 
     @abstractmethod
-    async def write_records(
+    async def index_records(
         self,
-        records: Sequence[Record],
-        deleted_ids: Sequence[str],
-        tx: Tx | None = None,
+        record_ids: Sequence[str],
+        fence: Callable[[Tx], Awaitable[None]] | None = None,
     ) -> None:
-        """Indexes ``records`` and drops records of ``deleted_ids``, including everything that depends on them.
+        """Rebuilds the facts of ``record_ids`` and of the records linking to them from their committed state.
+
+        Reads, then builds and embeds outside a transaction, then writes in one short transaction. Ids without a
+        record count as deleted: their facts are dropped.
 
         Args:
-            records: the records to index.
-            deleted_ids: records that were previously deleted, their facts are dropped, facts that copy or anchor to them are rebuilt.
-            tx: transaction, or ``None``.
+            record_ids: records whose facts may have changed, duplicates allowed.
+            fence: called first in the write transaction. Raising there cancels the write.
+
+        Raises:
+            ConflictError: detected concurrent write.
         """
+        ...
+
+    @abstractmethod
+    async def is_index_complete(self) -> bool:
+        """Whether no record waits for indexing. Records the indexer gave up on are ignored."""
         ...
 
     @abstractmethod

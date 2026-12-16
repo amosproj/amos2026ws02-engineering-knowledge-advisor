@@ -13,7 +13,7 @@ from services.catalog.records import (
     delete_tree,
     get_children,
     get_record,
-    lock_tree,
+    get_tree_to_delete,
     update_record,
 )
 from services.catalog.service import get_files_status
@@ -193,7 +193,7 @@ async def test_deleting_a_machine_deletes_its_tree_and_keeps_knowledge():
     root_id: str = await add_instance(ograg, "Tray:1", group_id, rootOf=machine_id)
     await add_item(ograg, group_id)
 
-    tree: list[Record] = await lock_tree(ograg, TX, machine_id)
+    tree: list[Record] = await get_tree_to_delete(ograg, TX, machine_id)
     assert tree[0].id == machine_id
     assert sorted(rec.id for rec in tree[1:]) == sorted(
         [group_id, root_id, cad_file_id]
@@ -214,7 +214,7 @@ async def test_deleting_an_instance_deletes_the_instances_inside_it_first():
     innermost_id: str = await add_instance(ograg, "Finger:1", group_id, partOf=inner_id)
 
     # the group they are instances of stays
-    tree: list[Record] = await lock_tree(ograg, TX, root_id)
+    tree: list[Record] = await get_tree_to_delete(ograg, TX, root_id)
     assert [rec.id for rec in tree] == [root_id, inner_id, innermost_id]
     result: DeleteResult = await delete_tree(ograg, TX, tree)
     assert result.deleted_ids == [innermost_id, inner_id, root_id]
@@ -355,7 +355,9 @@ async def test_a_record_never_appears_below_itself():
     ancestors: TreeNode = await make_catalog(ograg).get_ancestors(TX, "AI-A")
     assert get_shape(ancestors) == {machine_id: {}, "AI-B": {}}
     # a loop of deleteWithParent links can't be sorted: only the record itself is deleted
-    assert [rec.id for rec in await lock_tree(ograg, TX, machine_id)] == [machine_id]
+    assert [rec.id for rec in await get_tree_to_delete(ograg, TX, machine_id)] == [
+        machine_id
+    ]
 
 
 async def test_a_record_with_another_parent_left_is_kept_with_what_hangs_below_it():
@@ -369,14 +371,14 @@ async def test_a_record_with_another_parent_left_is_kept_with_what_hangs_below_i
     )
     below_id: str = await add_instance(ograg, "Below:1", group_id, partOf=shared_id)
 
-    tree: list[Record] = await lock_tree(ograg, TX, first_id)
+    tree: list[Record] = await get_tree_to_delete(ograg, TX, first_id)
     assert [rec.id for rec in tree] == [first_id]
     await delete_tree(ograg, TX, tree)
     shared: Record = await get_record(ograg, TX, shared_id)
     assert shared.graph["partOf"] == [second_id] and not shared.review
 
     # once the last such parent goes, it goes too, with what hangs below it
-    whole: list[Record] = await lock_tree(ograg, TX, machine_id)
+    whole: list[Record] = await get_tree_to_delete(ograg, TX, machine_id)
     assert {rec.id for rec in whole} >= {second_id, shared_id, below_id}
 
 

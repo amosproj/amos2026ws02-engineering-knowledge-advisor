@@ -9,6 +9,8 @@ class TableName(StrEnum):
     HYPERNODES = "ograg_hypernodes"
     FACTS = "ograg_facts"
     FACT_NODES = "ograg_fact_nodes"
+    INDEX_QUEUE = "ograg_index_queue"
+    WORKER_LEADS = "worker_leads"
 
 
 class CommonColumn(StrEnum):
@@ -62,6 +64,37 @@ class FactColumn(StrEnum):
 
 class FactNodeColumn(StrEnum):
     FACT_ID = "fact_id"
+
+
+class IndexQueueColumn(StrEnum):
+    ENQUEUED_AT = "enqueued_at"
+    ATTEMPTS = "attempts"
+    LAST_ERROR = "last_error"
+    PARKED_AT = "parked_at"
+
+
+class ActivityColumn(StrEnum):
+    """Columns of PostgreSQL's ``pg_stat_activity`` view, one row per backend."""
+
+    PID = "pid"
+    BACKEND_START = "backend_start"
+
+
+class WorkerColumn(StrEnum):
+    """The backend of the worker connection that owns a row."""
+
+    WORKER_PID = "worker_pid"
+    WORKER_STARTED_AT = "worker_started_at"
+
+
+class WorkerLeadColumn(StrEnum):
+    TASK = "task"
+
+
+class WorkerTask(StrEnum):
+    """Tasks that one worker at a time runs."""
+
+    INDEXER = "indexer"
 
 
 class UploadColumn(StrEnum):

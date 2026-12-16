@@ -204,14 +204,6 @@ class RecordStore(Protocol):
         ...
 
     @abstractmethod
-    async def lock_record(self, record_id: str, tx: Tx) -> str | None:
-        """Locks the record's row until ``tx`` ends, so concurrent writers of this record and of its children wait.
-
-        Returns its version, or ``None`` if there is no such record.
-        """
-        ...
-
-    @abstractmethod
     async def query_records(
         self,
         query: str,

@@ -3,11 +3,11 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, RootModel, StringConstraints
 from pydantic.alias_generators import to_camel
 
+from config.settings import DEFAULT_MAX_UPLOAD_SIZE_BYTES
 from services import JsonObject
 from services.ograg.ontology import JSONLD_ID, JSONLD_TYPE
 from services.uploads import UpAxis
 
-FILE_MAX_SIZE: int = 5 * 1024 * 1024 * 1024  # 5 GiB
 REQUEST_MAX_LENGTH: int = 2000
 
 
@@ -49,7 +49,10 @@ class RecordChanges(RootModel[JsonObject]):
 class FileToUpload(CamelModel):
     """Body of ``POST /records/{id}/upload-form``."""
 
-    size: Annotated[int, Field(ge=1, le=FILE_MAX_SIZE, description="Size in bytes.")]
+    size: Annotated[
+        int,
+        Field(ge=1, le=DEFAULT_MAX_UPLOAD_SIZE_BYTES, description="Size in bytes."),
+    ]
 
 
 class UploadChanges(CamelModel):

@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_EMBEDDING_MODEL: str = "onnx-community/multilingual-e5-base-ONNX"
 DEFAULT_EMBEDDING_DIMENSIONS: int = 768
+DEFAULT_MAX_UPLOAD_SIZE_BYTES: int = 5 * 1024 * 1024 * 1024
 
 DEFAULT_SEARCH_TOP_K: int = 10
 DEFAULT_SEARCH_MAX_EDGES: int = 8
@@ -112,6 +113,26 @@ class CadQueueSettings(BaseModel):
     max_concurrent_jobs: int = Field(default=1, gt=0)
 
 
+class IndexerSettings(BaseModel):
+    """Settings of the worker's indexer that can be configured with ``API_INDEXER__*``.
+
+    Attributes:
+        poll_seconds: pause between rounds while the queue is empty.
+        batch_size: count of records indexed per round.
+        max_attempts: after how many attempts a record is parked.
+        retry_parked_seconds: when parked records are retried.
+        prune_interval_seconds: time between unused hypernodes + vectors prunes.
+        report_parked_seconds: time between parked record logs.
+    """
+
+    poll_seconds: float = Field(default=1.0, gt=0)
+    batch_size: int = Field(default=50, gt=0)
+    max_attempts: int = Field(default=3, gt=0)
+    retry_parked_seconds: float = Field(default=3600, gt=0)
+    prune_interval_seconds: float = Field(default=3600, gt=0)
+    report_parked_seconds: float = Field(default=3600, gt=0)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="API_",
@@ -129,11 +150,17 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
 
     ontology_path: Path
+    max_upload_size_bytes: int = Field(
+        default=DEFAULT_MAX_UPLOAD_SIZE_BYTES,
+        gt=0,
+        le=DEFAULT_MAX_UPLOAD_SIZE_BYTES,
+    )
     # dim in get_schema_settings().embedding_dimensions
     embedding_model: str = DEFAULT_EMBEDDING_MODEL
 
     search: SearchSettings = Field(default_factory=SearchSettings)
     cad_queue: CadQueueSettings = Field(default_factory=CadQueueSettings)
+    indexer: IndexerSettings = Field(default_factory=IndexerSettings)
 
     s3_endpoint_url: str
     s3_bucket: str
@@ -206,6 +233,10 @@ class SchemaSettings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()  # pyright: ignore[reportCallIssue]
+
+
+def get_max_upload_size_bytes() -> int:
+    return get_settings().max_upload_size_bytes
 
 
 @lru_cache

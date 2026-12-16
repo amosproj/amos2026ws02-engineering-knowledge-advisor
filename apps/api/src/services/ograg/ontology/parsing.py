@@ -428,9 +428,9 @@ class Declarations:
     def _validate_parent_links(self) -> None:
         """
         Raises:
-            OntologyError: parent links lead back to their class through other classes, which could produce deadlocks.
-                A parent link to the own class (a tree, e.g. groups in groups) is allowed: the record service refuses
-                a record that would become its own ancestor.
+            OntologyError: parent links lead back to their class through other classes. The record service checks
+                for loops within one class only: a parent link to the own class (a tree, e.g. groups in groups) is
+                allowed, and a record that would become its own ancestor is refused.
         """
         parent_classes: dict[str, list[str]] = {}
         for prop in self.properties.values():

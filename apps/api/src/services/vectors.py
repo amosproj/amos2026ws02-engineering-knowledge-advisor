@@ -49,12 +49,15 @@ class VectorStore(Protocol):
             ids: one id per vector.
             vectors: ``len(ids)``-many L2-normalised float32 rows / embeddings.
             tx: transaction, or ``None``.
+
+        Raises:
+            ConflictError: detected concurrent write.
         """
         ...
 
     @abstractmethod
     async def delete_vectors(self, kind: VectorKind, ids: list[UUID]) -> None:
-        """Deletes vectors by id. Ids that are not stored are ignored."""
+        """Deletes vectors by id. Ids that are not stored are ignored. Only the indexer may call it, behind its write fence."""
         ...
 
     @abstractmethod
@@ -79,7 +82,6 @@ class VectorStore(Protocol):
 
         Run after ``GraphStore.prune_nodes()`` when records were deleted, so their now unused vectors go too.
         Must not run concurrently with indexing writes: it can delete a vector that a not-yet-committed write just
-        referenced. Implementations take an exclusive lock for the prune; indexing writes must hold the matching
-        shared lock (Postgres: ``pg_advisory_xact_lock_shared(VECTOR_LOCK_ID)``) in their transaction.
+        referenced. Only the indexer writes and prunes the index, so it runs the prune between its writes.
         """
         ...

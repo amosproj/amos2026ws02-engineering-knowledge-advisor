@@ -1,3 +1,4 @@
+import asyncio
 import json
 from collections.abc import AsyncGenerator, Generator, Iterator, Sequence
 from contextlib import asynccontextmanager
@@ -10,8 +11,10 @@ from uuid import UUID
 import numpy as np
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config.settings import get_schema_settings
 from services import Record, RecordLinkedError, RecordStore, Tx, UnstorableValueError
 from services.catalog import CatalogService
+from services.index_queue import IndexQueue
 from services.object_storage import ObjectStorage, StoredObject
 from services.ograg.ontology import Ontology, to_list
 from services.ograg.service import OgRagService
@@ -24,6 +27,7 @@ from services.vectors import (
     VectorStore,
 )
 
+EMBEDDING_MODEL_NAME: str = "test:embeddings"
 ONTOLOGY_PATH: Path = Path(__file__).parents[1] / "ontology_v0.jsonld"
 ERROR_ESCAPE_SEQUENCE: str = (
     "cannot store the value: unsupported Unicode escape sequence"
@@ -47,6 +51,23 @@ def _check_storable(value: object) -> None:
     elif isinstance(value, (list, tuple)):
         for val in value:
             _check_storable(val)
+
+
+class MemoryIndexQueue(IndexQueue):
+    """Records the ids that were enqueued. ``tx`` is ignored (there is nothing to join)."""
+
+    def __init__(self) -> None:
+        self.enqueued: list[str] = []
+        self.enqueued_all: int = 0
+
+    @override
+    async def enqueue_records(self, record_ids: Sequence[str], tx: Tx) -> None:
+        self.enqueued.extend(record_ids)
+
+    @override
+    async def enqueue_all_records(self, tx: Tx) -> int:
+        self.enqueued_all += 1
+        return 0
 
 
 class MemoryRecordStore(RecordStore):
@@ -149,12 +170,6 @@ class MemoryRecordStore(RecordStore):
         return [rec for rec in await self.get_all_records() if rec.cls == cls]
 
     @override
-    async def lock_record(self, record_id: str, tx: Tx) -> str | None:
-        # nothing runs concurrently in memory
-        found: Record | None = self.rows.get(record_id)
-        return None if found is None else found.version
-
-    @override
     async def find_record_ids(
         self, cls: str, text: str, tx: Tx | None = None
     ) -> list[str]:
@@ -217,13 +232,14 @@ def build_ontology_with(*items: dict[str, Any]) -> Ontology:
 def make_service(
     ontology: Ontology | None = None, store: RecordStore | None = None
 ) -> OgRagService:
-    """A record service on the in-memory store (or on ``store``), without an index."""
+    """A record service on the in-memory store (or on ``store``) and an in-memory queue."""
     ontology = ontology or load_ontology()
     return OgRagService(
         ontology,
         store
         if store is not None
         else MemoryRecordStore(ontology.get_identity_property_names()),
+        MemoryIndexQueue(),
     )
 
 
@@ -232,11 +248,6 @@ class MemoryUploadStore(UploadStore):
 
     def __init__(self) -> None:
         self.uploads: dict[str, Upload] = {}
-
-    @override
-    @asynccontextmanager
-    async def limit_lock_wait(self, tx: Tx) -> AsyncGenerator[None]:
-        yield
 
     @override
     async def start_upload(
@@ -291,10 +302,6 @@ class MemoryUploadStore(UploadStore):
         return self.uploads[file_id]
 
     @override
-    async def lock_next_to_process(self, tx: Tx) -> Upload | None:
-        raise NotImplementedError
-
-    @override
     async def claim_next_to_process(
         self, max_concurrent_jobs: int, tx: Tx
     ) -> Upload | None:
@@ -320,11 +327,7 @@ class MemoryUploadStore(UploadStore):
         }
 
     @override
-    async def lock_processing(self, file_id: str, tx: Tx) -> Upload | None:
-        raise NotImplementedError
-
-    @override
-    async def release_job_lock(self, file_id: str, tx: Tx) -> None:
+    async def get_claimed(self, file_id: str, tx: Tx) -> Upload | None:
         raise NotImplementedError
 
     @override
@@ -359,7 +362,7 @@ class MemoryUploadStore(UploadStore):
         raise NotImplementedError
 
     @override
-    async def lock_abandoned(
+    async def get_abandoned(
         self, file_id: str, max_age: timedelta, tx: Tx
     ) -> Upload | None:
         raise NotImplementedError
@@ -487,3 +490,30 @@ class MemoryVectorStore(VectorStore):
                 del stored[vid]
                 count += 1
         return count
+
+
+class FixedEmbeddingService:
+    name: str = EMBEDDING_MODEL_NAME
+
+    async def embed_texts(self, texts: list[str]) -> np.ndarray:
+        dimensions: int = get_schema_settings().embedding_dimensions
+        vectors: np.ndarray = np.zeros((len(texts), dimensions), dtype=np.float32)
+        for index in range(len(texts)):
+            vectors[index, index % dimensions] = 1.0
+        return vectors
+
+    async def embed_query(self, query_text: str) -> np.ndarray:
+        raise NotImplementedError
+
+
+class WaitingEmbeddingService(FixedEmbeddingService):
+    """Embeds only after ``released`` is set, and sets ``started`` when it begins waiting."""
+
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        self.released = asyncio.Event()
+
+    async def embed_texts(self, texts: list[str]) -> np.ndarray:
+        self.started.set()
+        await self.released.wait()
+        return await super().embed_texts(texts)

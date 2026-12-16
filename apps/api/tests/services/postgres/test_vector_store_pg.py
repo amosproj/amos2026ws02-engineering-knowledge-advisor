@@ -1,10 +1,18 @@
-import asyncio
 from collections.abc import Sequence
 from uuid import UUID
 
 import numpy as np
 import pytest
-from helpers import add_fact, add_hypernode, add_membership, add_record, to_id
+from helpers import (
+    add_fact,
+    add_hypernode,
+    add_membership,
+    add_record,
+    needs_database,
+    open_fresh_tables,
+    run_async,
+    to_id,
+)
 from sqlalchemy import (
     ColumnElement,
     Compiled,
@@ -17,7 +25,6 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.ext.asyncio import AsyncEngine
-from test_pg import URL, open_fresh_tables, run_async
 
 from config.settings import get_schema_settings
 from db import (
@@ -30,12 +37,9 @@ from db import (
 )
 from db.session import create_sessionmaker
 from services import UnstorableValueError, VectorCountMismatchError, VectorKind
-from services.postgres.vector_store import VECTOR_LOCK_ID, PgVectorStore
+from services.postgres.vector_store import PgVectorStore
 
-pytestmark = pytest.mark.skipif(
-    not URL,
-    reason="set API_TEST_DATABASE_URL to a scratch Postgres",
-)
+pytestmark = needs_database
 
 MODEL: str = "fastembed:intfloat/multilingual-e5-base"
 DIMS: int = get_schema_settings().embedding_dimensions
@@ -44,10 +48,6 @@ OTHER_RECORD_ID: str = "AG-2"
 VALUE_INDEX: str = f"{TableName.VECTORS}_{VectorKind.VALUE}_hnsw"
 INLINE_VALUE_KIND: str = f"= '{VectorKind.VALUE}'"
 KIND_BIND_PREFIX: str = f"{VectorColumn.KIND}_"
-# How long prune must stay blocked while an indexing write holds the shared lock.
-LOCK_WAIT_SECONDS: float = 0.5
-# How long prune may take to finish once the shared lock is released.
-PRUNE_FINISH_SECONDS: float = 5.0
 
 
 def unit(i: int) -> np.ndarray:
@@ -386,24 +386,5 @@ def test_prune_on_empty_tables_returns_zero() -> None:
         async with open_fresh_tables() as engine:
             store = PgVectorStore(create_sessionmaker(engine))
             assert await store.prune_vectors() == 0
-
-    run_async(check)
-
-
-def test_prune_waits_for_shared_lock() -> None:
-    async def check() -> None:
-        async with open_fresh_tables() as engine:
-            store = PgVectorStore(create_sessionmaker(engine))
-            async with engine.begin() as writer:
-                # stand-in for an indexing write in progress
-                await writer.execute(
-                    select(func.pg_advisory_xact_lock_shared(VECTOR_LOCK_ID))
-                )
-                prune: asyncio.Task[int] = asyncio.create_task(store.prune_vectors())
-                finished: tuple[
-                    set[asyncio.Task[int]], set[asyncio.Task[int]]
-                ] = await asyncio.wait({prune}, timeout=LOCK_WAIT_SECONDS)
-                assert not finished[0]
-            assert await asyncio.wait_for(prune, PRUNE_FINISH_SECONDS) == 0
 
     run_async(check)

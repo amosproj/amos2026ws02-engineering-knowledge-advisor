@@ -1,6 +1,6 @@
-"""CAD file worker: checks uploaded STEP files and cleans up abandoned uploads and orphan objects.
+"""Worker: checks uploaded STEP files, cleans up abandoned uploads and orphan objects, and indexes saved records.
 
-Run with `python -m cad_file_worker`. See the "Storage and background jobs" section of the api/README.
+Run with `python -m worker`. See the "Storage and background jobs" section of the api/README.
 """
 
 import asyncio
@@ -15,26 +15,38 @@ from pathlib import Path
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from cad_file_worker.cleanup import delete_orphan_objects, expire_abandoned_uploads
-from cad_file_worker.errors import StopRequested
-from cad_file_worker.processing import process_next_cad_upload
 from config.settings import Settings, get_settings
 from db.session import (
     create_catalog_service,
     create_engine,
+    create_knowledge_index,
     create_ograg_service,
+    create_read_committed_sessionmaker,
+    create_read_only_sessionmaker,
     create_sessionmaker,
 )
 from logger import logger
 from services import ConflictError
 from services.catalog import CatalogService
+from services.graph.graph_store import PgGraphStore
 from services.object_storage import ObjectStorageError
+from services.ograg.service import OgRagService
+from services.postgres.index_queue import PgIndexQueue
+from services.postgres.record_store import PgRecordStore
+from services.postgres.vector_store import PgVectorStore
+from worker import pause_worker
+from worker.cad.cleanup import delete_orphan_objects, expire_abandoned_uploads
+from worker.cad.errors import StopRequested
+from worker.cad.processing import process_next_cad_upload
+from worker.indexing.indexer import Indexer, run_indexer
 
+LOG_WORKER_STARTED: str = "Worker started"
+LOG_WORKER_STOPPED: str = "Worker stopped"
 PROCESSING_POLL_SECONDS: int = 2
 RETRY_PAUSE_SECONDS: int = 30
 CLEANUP_INTERVAL_SECONDS: int = 60 * 60
 
-HEARTBEAT_FILE: Path = Path("/tmp/cad-file-worker-heartbeat")
+HEARTBEAT_FILE: Path = Path("/tmp/worker-heartbeat")
 HEARTBEAT_INTERVAL_SECONDS: int = 10
 HEARTBEAT_STALE_SECONDS: int = 45
 
@@ -71,16 +83,27 @@ async def run() -> None:
     settings: Settings = get_settings()
     engine: AsyncEngine = create_engine(settings)
     sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
-    catalog: CatalogService = create_catalog_service(
-        settings, create_ograg_service(settings, sessions)
-    )
+    ograg: OgRagService = create_ograg_service(settings, sessions)
+    catalog: CatalogService = create_catalog_service(settings, ograg)
     jobs: int = settings.cad_queue.max_concurrent_jobs
-    heartbeat: Heartbeat = Heartbeat(HEARTBEAT_FILE, jobs + 1)
+    heartbeat = Heartbeat(HEARTBEAT_FILE, jobs + 2)
+    indexer: Indexer = _create_indexer(
+        settings,
+        create_read_committed_sessionmaker(engine),
+        ograg,
+        partial(heartbeat.beat, jobs + 1),
+    )
     try:
         async with asyncio.TaskGroup() as tasks:
             tasks.create_task(
-                _run_cleanup_loop(sessions, catalog, partial(heartbeat.beat, jobs))
+                _run_cleanup_loop(
+                    sessions,
+                    create_read_only_sessionmaker(engine),
+                    catalog,
+                    partial(heartbeat.beat, jobs),
+                )
             )
+            tasks.create_task(run_indexer(engine, indexer, stopping))
             for job in range(jobs):
                 tasks.create_task(
                     _run_jobs(
@@ -94,7 +117,31 @@ async def run() -> None:
                 )
     finally:
         await engine.dispose()
-    logger.info("CAD file worker stopped")
+    logger.info(LOG_WORKER_STOPPED)
+
+
+def _create_indexer(
+    settings: Settings,
+    sessions: async_sessionmaker[AsyncSession],
+    ograg: OgRagService,
+    beat: Callable[[], None],
+) -> Indexer:
+    records = PgRecordStore(
+        sessions,
+        identity_property_names=ograg.ontology.get_identity_property_names(),
+    )
+    queue = PgIndexQueue(sessions)
+    return Indexer(
+        queue,
+        partial(
+            create_knowledge_index, settings, sessions, ograg.ontology, records, queue
+        ),
+        records,
+        PgGraphStore(sessions),
+        PgVectorStore(sessions),
+        settings.indexer,
+        beat=beat,
+    )
 
 
 async def _run_jobs(
@@ -110,7 +157,6 @@ async def _run_jobs(
         try:
             processed: bool = await process_next_cad_upload(
                 engine,
-                sessions,
                 catalog,
                 stopping,
                 beat,
@@ -120,14 +166,15 @@ async def _run_jobs(
             return
         except TRANSIENT_ERRORS:
             logger.exception(f"Processing failed, retrying in {RETRY_PAUSE_SECONDS} s")
-            await _pause(RETRY_PAUSE_SECONDS)
+            await pause_worker(stopping, RETRY_PAUSE_SECONDS)
             continue
         if not processed:
-            await _pause(PROCESSING_POLL_SECONDS)
+            await pause_worker(stopping, PROCESSING_POLL_SECONDS)
 
 
 async def _run_cleanup_loop(
     sessions: async_sessionmaker[AsyncSession],
+    read_sessions: async_sessionmaker[AsyncSession],
     catalog: CatalogService,
     beat: Callable[[], None],
 ) -> None:
@@ -135,26 +182,24 @@ async def _run_cleanup_loop(
     while not stopping.is_set():
         beat()
         if time.monotonic() >= next_cleanup:
-            await _run_cleanup(sessions, catalog, beat)
+            await _run_cleanup(sessions, read_sessions, catalog, beat)
             next_cleanup = time.monotonic() + CLEANUP_INTERVAL_SECONDS
-        await _pause(min(PROCESSING_POLL_SECONDS, next_cleanup - time.monotonic()))
+        await pause_worker(
+            stopping, min(PROCESSING_POLL_SECONDS, next_cleanup - time.monotonic())
+        )
 
 
 async def _run_cleanup(
     sessions: async_sessionmaker[AsyncSession],
+    read_sessions: async_sessionmaker[AsyncSession],
     catalog: CatalogService,
     beat: Callable[[], None],
 ) -> None:
     try:
-        await expire_abandoned_uploads(sessions, catalog, stopping, beat)
-        await delete_orphan_objects(sessions, catalog, stopping, beat)
+        await expire_abandoned_uploads(sessions, read_sessions, catalog, stopping, beat)
+        await delete_orphan_objects(read_sessions, catalog, stopping, beat)
     except TRANSIENT_ERRORS:
         logger.exception("Cleanup failed, retrying at the next interval")
-
-
-async def _pause(seconds: float) -> None:
-    """Sleep, but wake up as soon as the worker is asked to stop."""
-    await asyncio.to_thread(stopping.wait, seconds)
 
 
 def _stop(*_: object) -> None:
@@ -164,5 +209,5 @@ def _stop(*_: object) -> None:
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     signal.signal(signal.SIGTERM, _stop)
-    logger.info("CAD file worker started")
+    logger.info(LOG_WORKER_STARTED)
     asyncio.run(run())

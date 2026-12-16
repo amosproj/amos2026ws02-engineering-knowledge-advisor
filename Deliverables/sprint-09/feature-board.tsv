@@ -1,0 +1,49 @@
+Title	URL	Assignees	Status	Estimated size	Real size	Milestone	Type
+S10-1 Connect answers to the knowledge graph query	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/195		Product Backlog	2		E4 Ask and find	Feature
+S10-2 Say clearly when there is no grounded answer	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/183		Product Backlog	2		E4 Ask and find	Feature
+S10-3 Change the type and buckets of a saved knowledge item	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/196		Product Backlog	2		E1 Knowledge capture	Feature
+S10-4 Find machines by assembly group name	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/161		Product Backlog	3		E4 Ask and find	Feature
+S10-5 Explore how to measure how well an answer matches the question	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/214		Product Backlog	3		E4 Ask and find	Feature
+S10-6 Answer questions with sources	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/182		Product Backlog	5		E4 Ask and find	Feature
+S10-7 Extract and classify engineering knowledge	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/221		Product Backlog	3		E1 Knowledge capture	Feature
+S10-8 Review and approve AI-generated knowledge cards	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/222		Product Backlog	2		E1 Knowledge capture	Feature
+S11-1 Find similar machines for a described engineering task, with an explained match	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/13		Product Backlog	8		E5 Reuse recommendation	Feature
+Refactoring	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/147		Product Backlog			E7 Platform and quality	
+Design rationale: considered alternatives and problems encountered	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/150		Product Backlog	2		E9 Second phase (optional)	Feature
+Remove unused variables from .env.example	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/163		Product Backlog	1		E7 Platform and quality	Task
+Define validation for ontology-driven inputs	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/110		Product Backlog	5		E3 Retrieval foundation	
+Run the test suite locally with one command against a disposable pgvector database	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/176		Product Backlog	2		E7 Platform and quality	Feature
+Glossary file in the repository	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/92		Product Backlog	2		E7 Platform and quality	Task
+Set up the demo dataset with one command	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/179		Product Backlog	1		E5 Reuse recommendation	Feature
+S9-1 Query the knowledge graph	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/173	ChristianJPohl	In Progress	8		E4 Ask and find	Feature
+S9-5 Add buckets and the problem type to the knowledge model and the side panel	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/205	franktronics	In Progress	5		E1 Knowledge capture	Feature
+S8-9 Evaluate speech-to-text for engineering knowledge capture	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/181	mgulbazilyas	Awaiting PR Review	5		E1 Knowledge capture	Task
+S9-4 Explore how to let the AI sort each knowledge item into a type and buckets	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/193	franktronics, mgulbazilyas	Awaiting PR Review	3		E1 Knowledge capture	Feature
+S9-3 Display search results	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/14	franktronics	Awaiting PR Review	3		E4 Ask and find	Feature
+S8-3 Populate the knowledge graph from records	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/177	ChristianJPohl	Awaiting Review	5		E3 Retrieval foundation	
+Limit uploads	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/187	Jost-Na	Awaiting Review	2		E7 Platform and quality	Feature
+S7-4 Vector store on pgvector	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/152	mgulbazilyas	Feature Archive	2	3	E3 Retrieval foundation	Feature
+S7-8 Queue CAD parsing	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/155	Jost-Na	Feature Archive	5	3	E3 Retrieval foundation	Feature
+S7-9 Define the answer and citation API	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/156	le-db	Feature Archive	3	3	E4 Ask and find	Task
+S7-12 Test Strategy	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/146	mgulbazilyas	Feature Archive	3	2	E7 Platform and quality	
+S8-0 Show the selected CAD element while adding knowledge	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/174	franktronics	Feature Archive	3	3	E1 Knowledge capture	Feature
+S8-5 Import the seed knowledge set	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/90	mgulbazilyas	Feature Archive	3	2	E2 Seed knowledge	Feature
+S8-7 Show who last edited a knowledge item	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/165	franktronics	Feature Archive	3	2	E1 Knowledge capture	Feature
+S8-13 Support several models per LLM provider	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/204	Jost-Na	Feature Archive	2	2	E7 Platform and quality	
+S7-10 Create the final project release plan	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/157	tombln292, yanmcruz	Feature Archive	5	5	E8 Final release and demo day	Task
+S6-13 Embed keys and values of record properties	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/128	ChristianJPohl	Feature Archive	3	2	E3 Retrieval foundation	
+S7-7 Typed backend tables and queries	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/154	le-db	Feature Archive	3	3	E7 Platform and quality	Task
+S7-11 Frontend Consistency	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/148	franktronics	Feature Archive	3	2	E7 Platform and quality	
+S9-5 Improve the side panel for the selected element	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/194		Feature Archive	3		E1 Knowledge capture	Feature
+S6-3 Validate the Mid-Project Demo Workflow	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/119	mgulbazilyas	Feature Archive		1	E0 Mid-project foundation	
+S6-10 Prepare the Mid-Project Release	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/126	tombln292, yanmcruz	Feature Archive	1	2	E0 Mid-project foundation	
+S6-9 Document the Current Software Design	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/125	Jost-Na	Feature Archive	2	2	E0 Mid-project foundation	
+S6-4 Clean Up Configuration and Document the Build Process	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/120	Jost-Na	Feature Archive	3	2	E0 Mid-project foundation	
+S6-7 Document the User Workflow	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/123	Jost-Na, tombln292	Feature Archive	2	2	E0 Mid-project foundation	
+S6-12 Define knowledge graphs schemas	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/127	le-db	Feature Archive	2	3	E3 Retrieval foundation	
+S6-5 Finalize SBOM and provide Legal Notices	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/121	ChristianJPohl	Feature Archive	3	3	E0 Mid-project foundation	
+S6-1 Show and add knowledge in the machine view	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/77	mgulbazilyas	Feature Archive	3	3	E1 Knowledge capture	Feature
+S5-1 Store knowledge items on an element	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/11	mgulbazilyas	Feature Archive	5	1	E1 Knowledge capture	Feature
+S6-14 Show preview images for machine int the list	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/141	franktronics	Feature Archive		3	E0 Mid-project foundation	
+S5-4 Write the seed knowledge set	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/89	yanmcruz	Feature Archive	3	2	E2 Seed knowledge	Task
+Implement lexical search for stored records	https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor/issues/109	ChristianJPohl	Feature Archive	2	2	E4 Ask and find	
