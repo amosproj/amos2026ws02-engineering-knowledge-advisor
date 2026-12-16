@@ -159,7 +159,7 @@ async def post_record(
 ) -> RecordWritten:
     """Creates a record with a generated id. Links hold target ids.
 
-    ``@type`` defaults to anchor class. A sent ``@id`` is ignored.
+    A sent ``@id`` is ignored.
     """
     created: CreatedRecord = await run_write(
         sessions, lambda session: catalog.create_record(session, node.to_node())
@@ -193,7 +193,6 @@ async def put_record(
 ) -> RecordWritten:
     """PUTs a record. Links hold target ids.
 
-    ``@type`` defaults to anchor class.
     ``@id`` is ``record_id``.
     Link targets must already exist.
     """

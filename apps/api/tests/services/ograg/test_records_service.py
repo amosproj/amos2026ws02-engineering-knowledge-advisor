@@ -115,13 +115,11 @@ async def test_returned_records_have_id():
     assert await service.get_records() == [{**MACHINE, "@id": MACHINE_ID}]
 
 
-async def test_type_defaults_to_the_anchor_class():
+async def test_a_record_without_type_is_refused():
     service: OgRagService = make_service()
-    await service.upsert_record(MACHINE_ID, MACHINE)
-    group: dict[str, Any] = GROUP.copy()
-    del group["@type"]
-    await service.upsert_record(GROUP_ID, group)
-    assert (await get_stored_record(service, GROUP_ID)).cls == "AssemblyGroup"
+    with pytest.raises(RecordError) as raised:
+        await service.upsert_record(GROUP_ID, {"name": "Gripper"})
+    assert_mentions(str(raised.value), "@type", "AssemblyGroup")
 
 
 @pytest.mark.parametrize(
