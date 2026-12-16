@@ -127,7 +127,7 @@ export function PartPanel({
                         icon={ArrowLeft01Icon}
                         strokeWidth={2}
                         data-icon="inline-end"
-                        className={cn('transition-transform', !knowledgeOpen && 'rotate-180')}
+                        className={cn('transition-transform', knowledgeOpen && 'rotate-180')}
                     />
                 </Button>
             </div>

@@ -49,6 +49,7 @@ export function KnowledgeItemCard({
     const scope = knowledgeScope(item)
     const hasDetails = !!(record.source || record.reference)
     const extraBuckets = record.buckets.slice(3)
+    const expandable = clamped || expanded || hasDetails || extraBuckets.length > 0
     const bucketBadge = (id: string) => (
         <Badge
             variant="secondary"
@@ -129,19 +130,50 @@ export function KnowledgeItemCard({
                             )}
                         </p>
                     </div>
-                    {record.buckets.length > 0 && (
-                        <div className="flex flex-wrap gap-x-1 pt-2">
-                            {record.buckets.slice(0, 3).map(bucketBadge)}
-                            {extraBuckets.length > 0 && (
-                                <span
-                                    aria-hidden={expanded}
-                                    className={cn(
-                                        'flex overflow-hidden transition-[height,opacity] duration-200 ease-in-out motion-reduce:transition-none',
-                                        expanded ? 'h-0 opacity-0' : 'h-6',
-                                    )}
+                    {(record.buckets.length > 0 || expandable) && (
+                        <div className="@container flex items-start gap-1 pt-2">
+                            <div className="flex min-w-0 flex-wrap gap-x-1">
+                                {record.buckets.slice(0, 3).map(bucketBadge)}
+                                {extraBuckets.length > 0 && (
+                                    <span
+                                        aria-hidden={expanded}
+                                        className={cn(
+                                            'flex overflow-hidden transition-[height,opacity] duration-200 ease-in-out motion-reduce:transition-none',
+                                            expanded ? 'h-0 opacity-0' : 'h-6',
+                                        )}
+                                    >
+                                        <Badge variant="secondary">+{extraBuckets.length}</Badge>
+                                    </span>
+                                )}
+                            </div>
+                            {expandable && (
+                                <Button
+                                    variant="ghost"
+                                    size="xs"
+                                    className="text-muted-foreground -mr-1.5 ml-auto"
+                                    aria-expanded={expanded}
+                                    aria-controls={contentId}
+                                    onClick={onToggle}
                                 >
-                                    <Badge variant="secondary">+{extraBuckets.length}</Badge>
-                                </span>
+                                    <span
+                                        className={
+                                            record.buckets.length
+                                                ? '@max-[220px]:sr-only'
+                                                : undefined
+                                        }
+                                    >
+                                        {expanded ? 'Show less' : 'Show more'}
+                                    </span>
+                                    <HugeiconsIcon
+                                        icon={ArrowDown01Icon}
+                                        strokeWidth={2}
+                                        data-icon="inline-end"
+                                        className={cn(
+                                            'transition-transform duration-200 ease-in-out motion-reduce:transition-none',
+                                            expanded && 'rotate-180',
+                                        )}
+                                    />
+                                </Button>
                             )}
                         </div>
                     )}
@@ -161,34 +193,9 @@ export function KnowledgeItemCard({
                         )}
                     </CollapsibleContent>
                 </Collapsible>
-                <div className="text-muted-foreground flex min-h-6 flex-wrap items-center justify-between gap-x-2 text-xs">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                        {record.editorName ? (
-                            <LastEditedBy name={record.editorName} email={record.editorEmail} />
-                        ) : null}
-                    </div>
-                    {clamped || expanded || hasDetails || extraBuckets.length > 0 ? (
-                        <Button
-                            variant="ghost"
-                            size="xs"
-                            className="-mr-1.5 ml-auto"
-                            aria-expanded={expanded}
-                            aria-controls={contentId}
-                            onClick={onToggle}
-                        >
-                            {expanded ? 'Show less' : 'Show more'}
-                            <HugeiconsIcon
-                                icon={ArrowDown01Icon}
-                                strokeWidth={2}
-                                data-icon="inline-end"
-                                className={cn(
-                                    'transition-transform duration-200 ease-in-out motion-reduce:transition-none',
-                                    expanded && 'rotate-180',
-                                )}
-                            />
-                        </Button>
-                    ) : null}
-                </div>
+                {record.editorName && (
+                    <LastEditedBy name={record.editorName} email={record.editorEmail} />
+                )}
             </Card>
             <ConfirmationPopup
                 open={deleting}
