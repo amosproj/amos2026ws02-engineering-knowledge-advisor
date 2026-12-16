@@ -108,13 +108,9 @@ class GraphStoreSpy(PgGraphStore):
 
     @override
     async def get_hypernodes_by_vectors(
-        self, key_ids: Sequence[UUID], value_ids: Sequence[UUID]
+        self, value_ids: Sequence[UUID]
     ) -> list[HypernodeView]:
-        return [
-            node
-            for node in self.hypernodes
-            if node.key_vid in key_ids or node.value_vid in value_ids
-        ]
+        return [node for node in self.hypernodes if node.value_vid in value_ids]
 
     @override
     async def search_lexical_hypernodes(
@@ -450,7 +446,6 @@ async def test_retrieve_facts_includes_facts_sharing_identity_matches() -> None:
     graph.hypernodes = [node_one, node_two]
     vectors.search_hits = {
         VectorKind.VALUE: [(value_one, 0.94), (value_two, 0.82)],
-        VectorKind.KEY: [(key_two, 0.88), (key_one, 0.77)],
     }
     first_fact = FactView(
         1,
@@ -475,11 +470,8 @@ async def test_retrieve_facts_includes_facts_sharing_identity_matches() -> None:
     )
 
     assert embeddings.query_texts == ["input tray code"]
-    assert [call[0] for call in vectors.search_calls] == [
-        VectorKind.VALUE,
-        VectorKind.KEY,
-    ]
-    assert [call[2] for call in vectors.search_calls] == [3, 2]
+    assert [call[0] for call in vectors.search_calls] == [VectorKind.VALUE]
+    assert [call[2] for call in vectors.search_calls] == [3]
     assert result.best_similarity == 0.94
     assert result.facts == [first_fact, related_fact]
     assert graph.fact_id_calls == [[node_one.id, node_two.id]]

@@ -49,7 +49,9 @@
 - [arXiv:2412.15235](https://arxiv.org/abs/2412.15235), [GitHub: `microsoft/ograg2`](https://github.com/microsoft/ograg2)
 - unit of retrieval is an ontology-shaped fact
 - facts also carry identity information of what the fact is about, copied from parents and grandparents
-- set cover chooses facts that together cover all the matched keys and values of the request
+- set cover chooses facts that together cover all the matched hypernodes of the request
+- hypernodes are matched by their value only, by meaning or by spelling
+  * key vectors are stored but not searched: a key match alone would select every fact with that property, whatever its value
 - **Additions to paper:**
   * **Gate 1:**
     - before LLM inference

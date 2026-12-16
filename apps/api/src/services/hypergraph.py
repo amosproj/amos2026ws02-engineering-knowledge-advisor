@@ -126,9 +126,9 @@ class GraphStore(Protocol):
 
     @abstractmethod
     async def get_hypernodes_by_vectors(
-        self, key_ids: Sequence[UUID], value_ids: Sequence[UUID]
+        self, value_ids: Sequence[UUID]
     ) -> list[HypernodeView]:
-        """Returns matching key nodes and semantic value matches."""
+        """Returns semantic value matches."""
         ...
 
     @abstractmethod

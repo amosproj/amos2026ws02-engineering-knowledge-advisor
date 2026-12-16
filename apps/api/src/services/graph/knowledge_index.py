@@ -285,12 +285,7 @@ class PgKnowledgeIndex(KnowledgeIndex):
         value_hits: list[tuple[UUID, float]] = await self.vectors.search_vectors(
             VectorKind.VALUE, query_embedding, settings.candidate_pool
         )
-        key_hits: list[tuple[UUID, float]] = await self.vectors.search_vectors(
-            VectorKind.KEY, query_embedding, settings.top_k
-        )
-        best_similarity: float = max(
-            (score for _, score in [*value_hits, *key_hits]), default=0.0
-        )
+        best_similarity: float = max((score for _, score in value_hits), default=0.0)
         best_lexical: float = max((score for _, score in lexical_hits), default=0.0)
         if (
             best_similarity < settings.min_similarity
@@ -301,19 +296,13 @@ class PgKnowledgeIndex(KnowledgeIndex):
         value_vector_ids: list[UUID] = self._qualified_vector_ids(
             value_hits, settings.min_similarity, settings.top_k
         )
-        key_vector_ids: list[UUID] = self._qualified_vector_ids(
-            key_hits, settings.min_similarity, settings.top_k
-        )
         hypernodes: list[HypernodeView] = await self.graph.get_hypernodes_by_vectors(
-            key_vector_ids, value_vector_ids
+            value_vector_ids
         )
         node_by_id: dict[UUID, HypernodeView] = {}
         value_vector_id_set: set[UUID] = set(value_vector_ids)
-        key_vector_id_set: set[UUID] = set(key_vector_ids)
         for node in hypernodes:
-            if node.key_vid in key_vector_id_set or (
-                node.value_vid is not None and node.value_vid in value_vector_id_set
-            ):
+            if node.value_vid is not None and node.value_vid in value_vector_id_set:
                 node_by_id[node.id] = node
 
         for node, _ in lexical_hits:

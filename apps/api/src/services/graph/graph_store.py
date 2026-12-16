@@ -224,15 +224,10 @@ class PgGraphStore(GraphStore):
 
     @override
     async def get_hypernodes_by_vectors(
-        self, key_ids: Sequence[UUID], value_ids: Sequence[UUID]
+        self, value_ids: Sequence[UUID]
     ) -> list[HypernodeView]:
-        if not key_ids and not value_ids:
+        if not value_ids:
             return []
-        conditions: list[ColumnElement[bool]] = []
-        if key_ids:
-            conditions.append(Conditions.match_any(HypernodeModel.key_vid, key_ids))
-        if value_ids:
-            conditions.append(Conditions.match_any(HypernodeModel.value_vid, value_ids))
         stmt: Select[UUID, str, str, UUID, UUID | None] = (
             select(
                 HypernodeModel.id,
@@ -241,7 +236,7 @@ class PgGraphStore(GraphStore):
                 HypernodeModel.key_vid,
                 HypernodeModel.value_vid,
             )
-            .where(or_(*conditions))
+            .where(Conditions.match_any(HypernodeModel.value_vid, value_ids))
             .order_by(HypernodeModel.id)
         )
         async with get_transaction(self.sessions, None) as session:
