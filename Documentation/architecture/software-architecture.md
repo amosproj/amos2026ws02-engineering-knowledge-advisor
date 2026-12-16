@@ -248,6 +248,9 @@ folders.
   adds the record to the `ograg_index_queue` table in its own transaction. The
   worker holding the indexer lead rebuilds facts and vectors from that queue,
   and each of its writes checks the lead first.
+  When it takes the lead and the stored vectors come from another embedding
+  model or vector size, it deletes them, changes the vector column if needed
+  and queues all records.
   Each record is written in its own transaction. A failing record stays
   queued and is tried again after a pause. Reasons in
   [`knowledge-retrieval.md`](knowledge-retrieval.md), logs and settings in

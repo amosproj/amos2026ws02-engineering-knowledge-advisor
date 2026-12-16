@@ -104,8 +104,20 @@ class PgGraphStore(GraphStore):
             }
             for node_id, spec in sorted(specs.items())
         ]
-        statement: Insert = insert(HypernodeModel).on_conflict_do_nothing(
-            index_elements=[HypernodeModel.id]
+        statement: Insert = insert(HypernodeModel)
+        # the vector ids change with the embedding model, and the search modes with the ontology
+        statement = statement.on_conflict_do_update(
+            index_elements=[HypernodeModel.id],
+            set_={
+                HypernodeColumn.KEY_VID: statement.excluded.key_vid,
+                HypernodeColumn.VALUE_VID: statement.excluded.value_vid,
+                HypernodeColumn.LEXICAL: statement.excluded.lexical,
+            },
+            where=or_(
+                HypernodeModel.key_vid.is_distinct_from(statement.excluded.key_vid),
+                HypernodeModel.value_vid.is_distinct_from(statement.excluded.value_vid),
+                HypernodeModel.lexical.is_distinct_from(statement.excluded.lexical),
+            ),
         )
         for start in range(0, len(rows), BATCH_SIZE):
             await session.execute(statement, rows[start : start + BATCH_SIZE])

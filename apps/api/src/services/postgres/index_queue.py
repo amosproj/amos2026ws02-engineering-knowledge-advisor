@@ -122,6 +122,14 @@ class PgIndexQueue(IndexQueue):
                 )
             )
 
+    async def clear_errors(self, tx: Tx) -> None:
+        """Clears the error of every row, so its record is tried like a new save."""
+        await tx.execute(
+            update(self.table)
+            .where(_has_failed(self.table))
+            .values({IndexQueueColumn.LAST_ERROR: None})
+        )
+
     async def has_pending(self) -> bool:
         """Whether a row waits for its first try."""
         async with get_transaction(self.sessions, None) as tx:

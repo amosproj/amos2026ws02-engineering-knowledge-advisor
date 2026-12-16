@@ -95,10 +95,9 @@
 
 - `ograg_vectors` table: keeps used model name per embedding row
 - only current embedding model's vectors are kept
-- backend drops vectors and re-embeds everything if configured model differs at startup
+- indexer drops vectors and re-embeds everything if `EMBEDDING_MODEL` or `EMBEDDING_DIMENSIONS` differs from stored vectors when it takes the lead
 - during re-embedding, search uses vectors embedded so far and reports an incomplete index
-- change of model to one with a new dimensionality requires:
-  * database migration of the vector column in `ograg_vectors` table
+- a new `EMBEDDING_DIMENSIONS` changes the vector column at the same time, no migration
 
 ## Indexer
 

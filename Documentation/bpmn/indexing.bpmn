@@ -13,6 +13,10 @@
       <bpmn:text>PRUNE_INTERVAL_SECONDS</bpmn:text>
     </bpmn:textAnnotation>
     <bpmn:association id="A_prune_as" sourceRef="A_prune" targetRef="I_upkeep" />
+    <bpmn:textAnnotation id="A_lead">
+      <bpmn:text>Once the lead is taken: if the embedding model or vector size changed, deletes all vectors and queues all records.</bpmn:text>
+    </bpmn:textAnnotation>
+    <bpmn:association id="A_lead_as" sourceRef="A_lead" targetRef="I_take" />
     <bpmn:association id="A_index_as" sourceRef="A_index" targetRef="E_index" />
     <bpmn:textAnnotation id="A_claim">
       <bpmn:text>BATCH_SIZE, oldest first, failed last and only after RETRY_SECONDS</bpmn:text>
@@ -607,9 +611,17 @@
         <dc:Bounds x="2685" y="773" width="205" height="40" />
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="A_lead_di" bpmnElement="A_lead">
+        <dc:Bounds x="600" y="548" width="240" height="57" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="A_prune_as_di" bpmnElement="A_prune_as">
         <di:waypoint x="2685" y="790" />
         <di:waypoint x="2660" y="790" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="A_lead_as_di" bpmnElement="A_lead_as">
+        <di:waypoint x="680" y="605" />
+        <di:waypoint x="680" y="630" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNShape id="A_index_di" bpmnElement="A_index">
         <dc:Bounds x="1720" y="410" width="179" height="43" />

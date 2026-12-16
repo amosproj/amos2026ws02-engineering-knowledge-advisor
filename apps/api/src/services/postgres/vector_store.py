@@ -14,13 +14,14 @@ from sqlalchemy import (
     func,
     literal,
     select,
+    text,
 )
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import InstrumentedAttribute
 
 from db.models import HypernodeModel, VectorModel
-from db.names import CommonColumn, VectorColumn
+from db.names import CommonColumn, TableName, VectorColumn
 from services import Tx
 from services.postgres.shared import Conditions
 from services.postgres.transaction import BATCH_SIZE, get_transaction
@@ -39,6 +40,15 @@ MIN_EF_SEARCH: int = 40
 MAX_EF_SEARCH: int = 1000
 EF_SEARCH_SETTING: str = "hnsw.ef_search"
 SIMILARITY_LABEL: str = "similarity"
+# pgvector keeps the dimensions of a vector column as its type modifier
+GET_DIMENSIONS_SQL: str = (
+    "SELECT atttypmod FROM pg_attribute"
+    " WHERE attrelid = CAST(:table AS regclass) AND attname = :column"
+)
+SET_DIMENSIONS_SQL: str = (
+    f"ALTER TABLE {TableName.VECTORS} ALTER COLUMN {VectorColumn.EMBEDDING}"
+    " TYPE vector({dimensions})"
+)
 # Hypernode column that references each kind of vector. A new ``VectorKind`` raises ``KeyError`` in prune.
 HYPERNODE_VECTOR_COLUMNS: dict[VectorKind, InstrumentedAttribute[UUID | None]] = {
     VectorKind.KEY: HypernodeModel.key_vid,
@@ -155,6 +165,29 @@ class PgVectorStore(VectorStore):
                         Conditions.match_any(VectorModel.id, batch),
                     )
                 )
+
+    async def get_stored_model(self, tx: Tx) -> str | None:
+        """Returns the embedding model of a stored vector, ``None`` without vectors. All vectors share one model."""
+        return await tx.scalar(select(VectorModel.model).limit(1))
+
+    async def get_dimensions(self, tx: Tx) -> int:
+        return (
+            await tx.execute(
+                text(GET_DIMENSIONS_SQL),
+                {
+                    "table": TableName.VECTORS.value,
+                    "column": VectorColumn.EMBEDDING.value,
+                },
+            )
+        ).scalar_one()
+
+    async def delete_all_vectors(self, tx: Tx) -> None:
+        """Only the indexer may call this, after its lead check."""
+        await tx.execute(delete(VectorModel))
+
+    async def set_dimensions(self, dimensions: int, tx: Tx) -> None:
+        """Changes the vector size of the vector column, which must hold no vectors. Its indexes are rebuilt."""
+        await tx.execute(text(SET_DIMENSIONS_SQL.format(dimensions=dimensions)))
 
     @override
     async def prune_vectors(self, tx: Tx | None = None) -> int:
