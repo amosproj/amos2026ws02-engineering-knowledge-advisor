@@ -286,7 +286,12 @@ export function KnowledgeForm({
                                         Cancel
                                     </Button>
                                 ) : null}
-                                <SubscribeForm size="sm">{item ? 'Save' : 'Add'}</SubscribeForm>
+                                <SubscribeForm
+                                    size="sm"
+                                    disabled={!changed || !values.statement.trim()}
+                                >
+                                    {item ? 'Save' : 'Add'}
+                                </SubscribeForm>
                             </div>
                         </fieldset>
                     </form>

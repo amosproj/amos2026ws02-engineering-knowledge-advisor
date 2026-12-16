@@ -3,7 +3,15 @@ import { useMutation } from '@tanstack/react-query'
 import { ArrowDown01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 
-import { Badge, Button, Card, ConfirmationPopup, toast } from '@components'
+import {
+    Badge,
+    Button,
+    Card,
+    Collapsible,
+    CollapsibleContent,
+    ConfirmationPopup,
+    toast,
+} from '@components'
 import { cn } from 'cn'
 
 import { knowledgeScope, scopeLabels } from '../models/knowledge-model'
@@ -40,15 +48,26 @@ export function KnowledgeItemCard({
     const contentId = useId()
     const scope = knowledgeScope(item)
     const hasDetails = !!(record.source || record.reference)
-    const visibleBuckets = expanded ? record.buckets : record.buckets.slice(0, 3)
+    const extraBuckets = record.buckets.slice(3)
+    const bucketBadge = (id: string) => (
+        <Badge
+            variant="secondary"
+            className="mb-1 h-auto max-w-full wrap-anywhere whitespace-normal"
+            key={id}
+        >
+            {buckets?.find((bucket) => bucket.id === id)?.displayName ?? id}
+        </Badge>
+    )
+
     const contentRef = useCallback((content: HTMLDivElement | null) => {
         const inner = content?.firstElementChild
         if (!content || !(inner instanceof HTMLElement)) return
         const observer = new ResizeObserver(() => {
             content.style.setProperty('--content-height', `${inner.offsetHeight}px`)
-            setClamped(inner.offsetHeight > content.clientHeight + 1)
+            setClamped(
+                inner.offsetHeight > 2 * parseFloat(getComputedStyle(content).lineHeight) + 1,
+            )
         })
-        observer.observe(content)
         observer.observe(inner)
         return () => observer.disconnect()
     }, [])
@@ -93,57 +112,62 @@ export function KnowledgeItemCard({
                         ]}
                     />
                 </div>
-                <div id={contentId} className="grid min-w-0 gap-1">
+                <Collapsible open={expanded} id={contentId} className="min-w-0">
                     <div
                         ref={contentRef}
                         className={cn(
-                            'overflow-hidden transition-[height] duration-200 ease-out motion-reduce:transition-none',
-                            expanded ? 'h-(--content-height)' : 'h-[2lh]',
+                            'overflow-hidden transition-[height] duration-200 ease-in-out motion-reduce:transition-none',
+                            expanded
+                                ? 'h-(--content-height)'
+                                : 'h-[min(2lh,var(--content-height,2lh))]',
                             !expanded && clamped && 'mask-b-from-40%',
                         )}
                     >
-                        <div>
-                            <p className="wrap-anywhere whitespace-pre-wrap">
-                                {record.statement || (
-                                    <em className="text-muted-foreground">No statement</em>
-                                )}
-                            </p>
-                        </div>
+                        <p className="wrap-anywhere whitespace-pre-wrap">
+                            {record.statement || (
+                                <em className="text-muted-foreground">No statement</em>
+                            )}
+                        </p>
                     </div>
-                    {visibleBuckets.length > 0 && (
-                        <div className="flex flex-wrap gap-1 py-1">
-                            {visibleBuckets.map((id) => (
-                                <Badge
-                                    variant="secondary"
-                                    className="h-auto max-w-full wrap-anywhere whitespace-normal"
-                                    key={id}
+                    {record.buckets.length > 0 && (
+                        <div className="flex flex-wrap gap-x-1 pt-2">
+                            {record.buckets.slice(0, 3).map(bucketBadge)}
+                            {extraBuckets.length > 0 && (
+                                <span
+                                    aria-hidden={expanded}
+                                    className={cn(
+                                        'flex overflow-hidden transition-[height,opacity] duration-200 ease-in-out motion-reduce:transition-none',
+                                        expanded ? 'h-0 opacity-0' : 'h-6',
+                                    )}
                                 >
-                                    {buckets?.find((bucket) => bucket.id === id)?.displayName ?? id}
-                                </Badge>
-                            ))}
-                            {record.buckets.length > visibleBuckets.length && (
-                                <Badge variant="secondary">
-                                    +{record.buckets.length - visibleBuckets.length}
-                                </Badge>
+                                    <Badge variant="secondary">+{extraBuckets.length}</Badge>
+                                </span>
                             )}
                         </div>
                     )}
-                    {expanded && hasDetails && (
-                        <dl className="mt-1 grid gap-2.5 border-t pt-3">
-                            {record.source && <Detail label="Source">{record.source}</Detail>}
-                            {record.reference && (
-                                <Detail label="Reference">{record.reference}</Detail>
-                            )}
-                        </dl>
-                    )}
-                </div>
+                    <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-200 ease-in-out data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none">
+                        {extraBuckets.length > 0 && (
+                            <div className="flex flex-wrap gap-x-1">
+                                {extraBuckets.map(bucketBadge)}
+                            </div>
+                        )}
+                        {hasDetails && (
+                            <dl className="mt-2 grid gap-2.5 border-t pt-3">
+                                {record.source && <Detail label="Source">{record.source}</Detail>}
+                                {record.reference && (
+                                    <Detail label="Reference">{record.reference}</Detail>
+                                )}
+                            </dl>
+                        )}
+                    </CollapsibleContent>
+                </Collapsible>
                 <div className="text-muted-foreground flex min-h-6 flex-wrap items-center justify-between gap-x-2 text-xs">
                     <div className="flex min-w-0 items-center gap-1.5">
                         {record.editorName ? (
                             <LastEditedBy name={record.editorName} email={record.editorEmail} />
                         ) : null}
                     </div>
-                    {clamped || expanded || hasDetails || record.buckets.length > 3 ? (
+                    {clamped || expanded || hasDetails || extraBuckets.length > 0 ? (
                         <Button
                             variant="ghost"
                             size="xs"
@@ -157,7 +181,10 @@ export function KnowledgeItemCard({
                                 icon={ArrowDown01Icon}
                                 strokeWidth={2}
                                 data-icon="inline-end"
-                                className={cn('transition-transform', expanded && 'rotate-180')}
+                                className={cn(
+                                    'transition-transform duration-200 ease-in-out motion-reduce:transition-none',
+                                    expanded && 'rotate-180',
+                                )}
                             />
                         </Button>
                     ) : null}
