@@ -23,7 +23,12 @@ from services import (
     VectorStore,
 )
 from services.graph.fact_selector import add_facts_sharing_matches, select_facts
-from services.graph.graph_builder import GraphBuilder, PropertyPair, VectorBatch
+from services.graph.graph_builder import (
+    GraphBuilder,
+    PropertyPair,
+    VectorBatch,
+    VectorTextsDict,
+)
 from services.ograg.ontology import Ontology, Property
 from services.postgres.index_queue import PgIndexQueue
 from services.postgres.record_store import PgRecordStore
@@ -80,16 +85,20 @@ class PgKnowledgeIndex(KnowledgeIndex):
             identity_pairs: dict[str, list[PropertyPair]] = await self._identity_pairs(
                 records_to_index, read_tx
             )
+            facts: list[FactRow]
+            vector_texts: VectorTextsDict
+            facts, vector_texts = self.builder.build(records_to_index, identity_pairs)
+            unstored_texts: VectorTextsDict = await self._get_unstored_texts(
+                vector_texts, read_tx
+            )
         found_ids: set[str] = {record.id for record in found}
         deleted_ids: list[str] = [
             record_id for record_id in requested_ids if record_id not in found_ids
         ]
 
-        facts: list[FactRow]
-        vector_batches: dict[VectorKind, VectorBatch]
-        facts, vector_batches = await self.builder.build(
-            records_to_index, identity_pairs
-        )
+        vector_batches: dict[
+            VectorKind, VectorBatch
+        ] = await self.builder.embed_vectors(unstored_texts)
 
         async with get_transaction(self.sessions, None) as write_tx:
             if check_lead is not None:
@@ -107,6 +116,24 @@ class PgKnowledgeIndex(KnowledgeIndex):
     @override
     async def is_index_complete(self) -> bool:
         return not await self.queue.has_pending()
+
+    async def _get_unstored_texts(
+        self, vector_texts: VectorTextsDict, tx: Tx | None
+    ) -> VectorTextsDict:
+        stored: set[tuple[VectorKind, UUID]] = set()
+        for kind in VectorKind:
+            ids: list[UUID] = [
+                vector_id for text_kind, vector_id in vector_texts if text_kind is kind
+            ]
+            stored.update(
+                (kind, vector_id)
+                for vector_id in await self.vectors.get_stored_vector_ids(kind, ids, tx)
+            )
+        return {
+            vector_key: text
+            for vector_key, text in vector_texts.items()
+            if vector_key not in stored
+        }
 
     async def _identity_pairs(
         self, records: Sequence[Record], tx: Tx | None

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -118,6 +118,11 @@ class VectorStoreSpy:
         tx: Tx | None = None,
     ) -> None:
         self.calls.append((kind, model, ids, vectors.copy(), tx))
+
+    async def get_stored_vector_ids(
+        self, kind: VectorKind, ids: Collection[UUID], tx: Tx | None = None
+    ) -> set[UUID]:
+        return set()
 
     async def search_vectors(
         self, kind: VectorKind, vector: np.ndarray, k: int

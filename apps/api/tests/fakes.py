@@ -1,6 +1,12 @@
 import asyncio
 import json
-from collections.abc import AsyncGenerator, Generator, Iterator, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    Collection,
+    Generator,
+    Iterator,
+    Sequence,
+)
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -469,6 +475,12 @@ class MemoryVectorStore(VectorStore):
             )
         for vid, vec in zip(ids, vectors, strict=True):
             self.vectors[kind].setdefault(vid, vec.copy())
+
+    @override
+    async def get_stored_vector_ids(
+        self, kind: VectorKind, ids: Collection[UUID], tx: Tx | None = None
+    ) -> set[UUID]:
+        return set(ids) & self.vectors[kind].keys()
 
     @override
     async def delete_vectors(self, kind: VectorKind, ids: list[UUID]) -> None:
