@@ -91,15 +91,36 @@ export const deleteKnowledgeItem = queryMaker({
     response: z.object({ deletedIds: z.array(z.string()), markedIds: z.array(z.string()) }),
 })
 
-export const knowledgeItemsQueryKey = (instanceId: string) =>
-    [...machinesQueryKey, 'knowledge', instanceId] as const
+const bucket = z.object({ id: z.string(), displayName: z.string(), comment: z.string() })
+export type Bucket = z.output<typeof bucket>
 
-export const knowledgeItemsQuery = (instanceId: string) =>
+const listBuckets = queryMaker({
+    method: 'GET',
+    path: '/v1/ontology/buckets',
+    response: z.array(bucket),
+})
+
+export const bucketsQuery = queryOptions({
+    queryKey: ['ontology', 'buckets'],
+    queryFn: ({ signal }) => listBuckets({ signal }),
+    staleTime: Infinity,
+    gcTime: Infinity,
+})
+
+export const knowledgeItemsQueryKey = [...machinesQueryKey, 'knowledge'] as const
+
+export const knowledgeItemsQuery = (instanceId: string, groupId?: string) =>
     queryOptions({
-        queryKey: knowledgeItemsQueryKey(instanceId),
-        queryFn: ({ signal }) =>
-            listKnowledgeItems({
-                search: { cls: 'KnowledgeItem', parentId: instanceId, include: 'children' },
-                signal,
-            }),
+        queryKey: [...knowledgeItemsQueryKey, instanceId, groupId],
+        queryFn: async ({ signal }) => {
+            const load = (parentId: string) =>
+                listKnowledgeItems({
+                    search: { cls: 'KnowledgeItem', parentId, include: 'children' },
+                    signal,
+                })
+            if (!groupId) return load(instanceId)
+            const [direct, shared] = await Promise.all([load(instanceId), load(groupId)])
+            const ids = new Set(direct.map((item) => item.record['@id']))
+            return [...direct, ...shared.filter((item) => !ids.has(item.record['@id']))]
+        },
     })

@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft01Icon, InformationCircleIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -25,6 +25,7 @@ type PartPanelProps = {
     machineId: string
     machineName: string
     showName: boolean
+    onKnowledgeChange?: (open: boolean) => void
     closing: boolean
     onCloseConfirm: () => void
     onCloseCancel: () => void
@@ -35,6 +36,7 @@ export function PartPanel({
     machineId,
     machineName,
     showName,
+    onKnowledgeChange,
     closing,
     onCloseConfirm,
     onCloseCancel,
@@ -42,11 +44,17 @@ export function PartPanel({
     const [knowledgeOpen, setKnowledgeOpen] = useState(false)
     const chat = useChat()
     const knowledgeToggleRef = useRef<HTMLButtonElement>(null)
-    const knowledge = useQuery(knowledgeItemsQuery(node.id))
+    const knowledge = useQuery(knowledgeItemsQuery(node.id, node.groupId))
     const knowledgeId = useId()
     const hasDraft = useHasKnowledgeDraft(node.id)
 
     if (closing && !knowledgeOpen) setKnowledgeOpen(true)
+
+    useEffect(() => {
+        if (!knowledgeOpen || !onKnowledgeChange) return
+        onKnowledgeChange(true)
+        return () => onKnowledgeChange(false)
+    }, [knowledgeOpen, onKnowledgeChange])
 
     const closeKnowledge = () => {
         if (closing) onCloseCancel()
@@ -123,7 +131,7 @@ export function PartPanel({
                     />
                 </Button>
             </div>
-            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div className="@container-size relative flex min-h-0 flex-1 flex-col overflow-hidden">
                 <div className="flex min-h-0 flex-1 flex-col" inert={knowledgeOpen}>
                     <Chat
                         label={`Chat about ${node.name}`}
@@ -145,12 +153,14 @@ export function PartPanel({
                     aria-label="Knowledge"
                     inert={!knowledgeOpen}
                     className={cn(
-                        'bg-card dark:bg-sidebar absolute inset-y-0 right-0 left-8 flex flex-col border-l shadow-xl transition-[translate] duration-200 ease-out motion-reduce:transition-none',
+                        'bg-card dark:bg-sidebar absolute inset-y-0 right-0 left-0 flex flex-col border-l shadow-xl transition-[translate] duration-200 ease-out motion-reduce:transition-none @min-[260px]:left-8',
                         !knowledgeOpen && 'translate-x-[calc(100%+2rem)]',
                     )}
                 >
                     <KnowledgeMenu
                         instanceId={node.id}
+                        groupId={node.groupId}
+                        open={knowledgeOpen}
                         instanceName={node.name}
                         machineId={machineId}
                         closing={closing}

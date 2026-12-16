@@ -300,13 +300,18 @@ function MachineView({ machineId }: { machineId: string }) {
             onAction={runAction}
         />
     )
-    const details = (node: AssemblyNode, showName: boolean) => (
+    const details = (
+        node: AssemblyNode,
+        showName: boolean,
+        onKnowledgeChange?: (open: boolean) => void,
+    ) => (
         <PartPanel
             key={node.id}
             node={node}
             machineId={machineId}
             machineName={machine.data.record.name}
             showName={showName}
+            onKnowledgeChange={onKnowledgeChange}
             closing={closingId === node.id}
             onCloseConfirm={() => {
                 flushSync(() => {
@@ -350,7 +355,7 @@ function MachineView({ machineId }: { machineId: string }) {
                     drawer={shownDrawer}
                     selected={selected}
                     tree={treeArea}
-                    details={selected ? details(selected, false) : null}
+                    details={(onChange) => (selected ? details(selected, false, onChange) : null)}
                     onDrawerChange={setDrawer}
                 />
             ) : (
