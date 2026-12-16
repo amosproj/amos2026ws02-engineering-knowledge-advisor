@@ -93,7 +93,7 @@ services:
       - CHOWN
       - SETUID
       - SETGID
-    image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${WEB_IMAGE_NAME:-engineering-knowledge-advisor-web}:${IMAGE_TAG:-development}
+    image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${WEB_IMAGE_NAME:-engineering-knowledge-advisor-web}:${IMAGE_TAG:-latest}
     ports:
       - "127.0.0.1:${WEB_PORT:-8080}:80"
     environment:
@@ -107,7 +107,7 @@ services:
 
   api:
     <<: *security-defaults
-    image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${API_IMAGE_NAME:-engineering-knowledge-advisor-api}:${IMAGE_TAG:-development}
+    image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${API_IMAGE_NAME:-engineering-knowledge-advisor-api}:${IMAGE_TAG:-latest}
     environment: *api-application-environment
     depends_on:
       db:
@@ -161,7 +161,7 @@ services:
 
   migrate:
     <<: *security-defaults
-    image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${API_IMAGE_NAME:-engineering-knowledge-advisor-api}:${IMAGE_TAG:-development}
+    image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${API_IMAGE_NAME:-engineering-knowledge-advisor-api}:${IMAGE_TAG:-latest}
     # Also creates the storage bucket when it does not exist yet
     command:
       - sh
@@ -177,8 +177,8 @@ services:
     restart: "no"
 
   worker:
-    <<: *security-defaults
-    image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${API_IMAGE_NAME:-engineering-knowledge-advisor-api}:${IMAGE_TAG:-development}
+    <<: *security-latest
+    image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${API_IMAGE_NAME:-engineering-knowledge-advisor-api}:${IMAGE_TAG:-latest}
     command: ["uv", "run", "--no-sync", "python", "-m", "worker"]
     environment: *api-environment
     depends_on:
