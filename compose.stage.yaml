@@ -170,7 +170,7 @@ services:
     restart: "no"
 
   worker:
-    <<: *security-latest
+    <<: *security-defaults
     image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${API_IMAGE_NAME:-engineering-knowledge-advisor-api}:${IMAGE_TAG:-latest}
     command: ["uv", "run", "--no-sync", "python", "-m", "worker"]
     environment: *api-environment
