@@ -214,9 +214,6 @@ class OntologyClass(CamelModel):
     display_name: str = Field(description=FIELD_DESCRIPTION_DISPLAY_NAME)
     comment: str = Field(description=FIELD_DESCRIPTION_COMMENT)
     record: bool = Field(description="Whether stored as records.")
-    anchor: bool = Field(
-        description="Whether class search results are grouped by this class."
-    )
     file: bool = Field(description="Whether records carry an uploaded file.")
     guideline: bool = Field(description="Whether records are global guidelines.")
     extractable: bool = Field(
@@ -264,7 +261,6 @@ class AnswerFact(CamelModel):
     number: int = Field(ge=1, description="Fact number, cited as [n] in the answer.")
     record_id: str = Field(description="Record the fact comes from.")
     cls: str = Field(description="Class of the record.")
-    anchor_id: str | None = Field(description="Anchor the fact is about, null if none.")
     text: str = Field(description="Fact text as the LLM got it.")
     cited: bool = Field(description="Whether the answer cites the fact.")
 

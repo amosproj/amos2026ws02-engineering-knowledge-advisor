@@ -1,7 +1,6 @@
 """
 Class annotations:
 - ``og:record``: stored as records
-- ``og:anchor``: only one class holds this annotation, this is the grouping key for search results
 - ``og:extractable``: whether the document import extracts records of this class (none marked => none extracted)
 - ``og:file``: records of this class represent an uploaded file
 - ``og:guideline``: every record of this class takes the guideline lane
@@ -45,12 +44,10 @@ COMMENT: str = "comment"
 
 # class annotations
 OG_RECORD: str = "og:record"
-OG_ANCHOR: str = "og:anchor"
 OG_EXTRACTABLE: str = "og:extractable"
 OG_FILE: str = "og:file"
 OG_GUIDELINE: str = "og:guideline"
 CLASS_FLAGS: tuple[str, ...] = (
-    OG_ANCHOR,
     OG_RECORD,
     OG_EXTRACTABLE,
     OG_FILE,

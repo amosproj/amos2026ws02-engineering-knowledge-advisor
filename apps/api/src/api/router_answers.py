@@ -25,7 +25,6 @@ INPUT_TRAY_FACT: AnswerFact = AnswerFact(
     number=1,
     record_id="AG-IT-003",
     cls="AssemblyGroup",
-    anchor_id="AG-IT-003",
     text=(
         "AG-IT-003: AssemblyGroup identifier: AG-IT-003; AssemblyGroup name: Input tray;"
         " AssemblyProperties sizeX: 0.8 | definedIn: Machine name: Robot cell"
@@ -36,7 +35,6 @@ LESSON_FACT: AnswerFact = AnswerFact(
     number=2,
     record_id="KI-1",
     cls="KnowledgeItem",
-    anchor_id="AG-IT-003",
     text=(
         "AG-IT-003: KnowledgeItem statement: Chamfer the nest edges by 0.5 mm"
         " because anodised parts jam on sharp edges."

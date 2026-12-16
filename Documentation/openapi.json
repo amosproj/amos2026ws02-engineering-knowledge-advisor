@@ -1403,7 +1403,6 @@
                           "number": 1,
                           "recordId": "AG-IT-003",
                           "cls": "AssemblyGroup",
-                          "anchorId": "AG-IT-003",
                           "text": "AG-IT-003: AssemblyGroup identifier: AG-IT-003; AssemblyGroup name: Input tray; AssemblyProperties sizeX: 0.8 | definedIn: Machine name: Robot cell",
                           "cited": false
                         },
@@ -1411,7 +1410,6 @@
                           "number": 2,
                           "recordId": "KI-1",
                           "cls": "KnowledgeItem",
-                          "anchorId": "AG-IT-003",
                           "text": "AG-IT-003: KnowledgeItem statement: Chamfer the nest edges by 0.5 mm because anodised parts jam on sharp edges. | appliesTo: AssemblyGroup name: Input tray | definedIn: Machine name: Robot cell",
                           "cited": true
                         }
@@ -1429,7 +1427,6 @@
                           "number": 1,
                           "recordId": "AG-IT-003",
                           "cls": "AssemblyGroup",
-                          "anchorId": "AG-IT-003",
                           "text": "AG-IT-003: AssemblyGroup identifier: AG-IT-003; AssemblyGroup name: Input tray; AssemblyProperties sizeX: 0.8 | definedIn: Machine name: Robot cell",
                           "cited": false
                         }
@@ -1447,7 +1444,6 @@
                           "number": 1,
                           "recordId": "AG-IT-003",
                           "cls": "AssemblyGroup",
-                          "anchorId": "AG-IT-003",
                           "text": "AG-IT-003: AssemblyGroup identifier: AG-IT-003; AssemblyGroup name: Input tray; AssemblyProperties sizeX: 0.8 | definedIn: Machine name: Robot cell",
                           "cited": false
                         },
@@ -1455,7 +1451,6 @@
                           "number": 2,
                           "recordId": "KI-1",
                           "cls": "KnowledgeItem",
-                          "anchorId": "AG-IT-003",
                           "text": "AG-IT-003: KnowledgeItem statement: Chamfer the nest edges by 0.5 mm because anodised parts jam on sharp edges. | appliesTo: AssemblyGroup name: Input tray | definedIn: Machine name: Robot cell",
                           "cited": false
                         }
@@ -1565,18 +1560,6 @@
             "title": "Cls",
             "description": "Class of the record."
           },
-          "anchorId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Anchorid",
-            "description": "Anchor the fact is about, null if none."
-          },
           "text": {
             "type": "string",
             "title": "Text",
@@ -1593,7 +1576,6 @@
           "number",
           "recordId",
           "cls",
-          "anchorId",
           "text",
           "cited"
         ],
@@ -1863,11 +1845,6 @@
             "title": "Record",
             "description": "Whether stored as records."
           },
-          "anchor": {
-            "type": "boolean",
-            "title": "Anchor",
-            "description": "Whether class search results are grouped by this class."
-          },
           "file": {
             "type": "boolean",
             "title": "File",
@@ -1897,7 +1874,6 @@
           "displayName",
           "comment",
           "record",
-          "anchor",
           "file",
           "guideline",
           "extractable",
@@ -2262,7 +2238,9 @@
         },
         "additionalProperties": true,
         "type": "object",
-        "required": ["@type"],
+        "required": [
+          "@type"
+        ],
         "title": "RecordNode",
         "description": "JSON-LD node of a record class. Properties as defined by the ontology. Links hold target ids.\nEvery property besides ``@type`` and ``@id`` is kept as sent."
       },

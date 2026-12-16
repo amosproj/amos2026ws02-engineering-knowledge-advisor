@@ -17,7 +17,6 @@ class CommonColumn(StrEnum):
     ID = "id"
     RECORD_ID = "record_id"
     NODE_ID = "node_id"
-    ANCHOR_ID = "anchor_id"
     LANE = "lane"
     VALUE = "value"
     POSITION = "position"
