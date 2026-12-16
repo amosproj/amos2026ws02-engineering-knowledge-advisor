@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, replace
+from typing import override
 from uuid import UUID
 
 import numpy as np
@@ -27,6 +28,8 @@ from services.postgres.index_queue import PgIndexQueue
 pytestmark = pytest.mark.anyio
 
 GROUP_ID: str = "AG-1"
+INSTANCE_ID: str = "AI-1"
+MACHINE_ID: str = "M-1"
 ITEM_ID: str = "KI-1"
 DELETED_ID: str = "KI-deleted"
 
@@ -34,17 +37,25 @@ DELETED_ID: str = "KI-deleted"
 class RecordStoreSpy:
     def __init__(
         self,
-        linking_records: Sequence[Record] = (),
+        linking_records: Mapping[str, Sequence[Record]] | None = None,
         records: Sequence[Record] = (),
     ) -> None:
-        self.linking_records: list[Record] = list(linking_records)
+        self.linking_records: dict[str, list[Record]] = {
+            target_id: list(linking)
+            for target_id, linking in (linking_records or {}).items()
+        }
         self.records: dict[str, Record] = {record.id: record for record in records}
         self.record_calls: list[tuple[list[str], Tx | None]] = []
 
     async def get_linking_records(
         self, target_ids: Sequence[str], tx: Tx | None = None
     ) -> list[Record]:
-        return self.linking_records
+        found: dict[str, Record] = {
+            record.id: record
+            for target_id in target_ids
+            for record in self.linking_records.get(target_id, [])
+        }
+        return [found[record_id] for record_id in sorted(found)]
 
     async def get_records(
         self, record_ids: Sequence[str], tx: Tx | None = None
@@ -58,7 +69,10 @@ class RecordStoreSpy:
 
 
 class GraphStoreSpy:
-    def __init__(self) -> None:
+    def __init__(
+        self, stored_pairs: Mapping[str, set[tuple[str, str]]] | None = None
+    ) -> None:
+        self.stored_pairs: dict[str, set[tuple[str, str]]] = dict(stored_pairs or {})
         self.calls: list[tuple[list[str], list[FactRow], Tx | None]] = []
         self.hypernodes: list[FakeHypernode] = []
         self.lexical_hits: list[tuple[FakeHypernode, float]] = []
@@ -72,6 +86,15 @@ class GraphStoreSpy:
         self, record_ids: Sequence[str], facts: Sequence[FactRow], tx: Tx | None = None
     ) -> None:
         self.calls.append((list(record_ids), list(facts), tx))
+
+    async def get_record_pairs(
+        self, record_ids: Sequence[str], tx: Tx | None = None
+    ) -> dict[str, set[tuple[str, str]]]:
+        return {
+            record_id: self.stored_pairs[record_id]
+            for record_id in record_ids
+            if record_id in self.stored_pairs
+        }
 
     async def get_hypernodes_by_vectors(
         self, key_ids: Sequence[UUID], value_ids: Sequence[UUID]
@@ -101,6 +124,16 @@ class GraphStoreSpy:
     async def get_facts(self, fact_ids: Sequence[int]) -> list[FactView]:
         self.fact_calls.append(list(fact_ids))
         return [self.facts[fact_id] for fact_id in fact_ids if fact_id in self.facts]
+
+
+class IndexQueueSpy(PgIndexQueue):
+    def __init__(self) -> None:
+        super().__init__(async_sessionmaker())
+        self.calls: list[tuple[list[str], Tx]] = []
+
+    @override
+    async def ensure_queued(self, record_ids: Sequence[str], tx: Tx) -> None:
+        self.calls.append((list(record_ids), tx))
 
 
 class VectorStoreSpy:
@@ -178,6 +211,7 @@ def make_index(
     graph: GraphStoreSpy,
     vectors: VectorStoreSpy,
     embeddings: FixedEmbeddingService,
+    queue: IndexQueueSpy | None = None,
 ) -> PgKnowledgeIndex:
     sessions: async_sessionmaker[AsyncSession] = async_sessionmaker()
     return PgKnowledgeIndex(
@@ -187,11 +221,11 @@ def make_index(
         graph,  # type: ignore[arg-type]
         vectors,  # type: ignore[arg-type]
         embeddings,  # type: ignore[arg-type]
-        PgIndexQueue(sessions),
+        queue or IndexQueueSpy(),
     )
 
 
-async def test_index_records_indexes_linked_records_and_parent_identity() -> None:
+async def test_index_records_indexes_records_with_parent_identity() -> None:
     ontology: Ontology = load_ontology()
     group: Record = make_record(
         GROUP_ID,
@@ -213,15 +247,19 @@ async def test_index_records_indexes_linked_records_and_parent_identity() -> Non
         },
         links=(Link("appliesTo", GROUP_ID),),
     )
-    records = RecordStoreSpy([item], [group])
+    records = RecordStoreSpy({GROUP_ID: [item]}, [group, item])
     graph = GraphStoreSpy()
     vectors = VectorStoreSpy()
     embeddings = FixedEmbeddingService()
     index: PgKnowledgeIndex = make_index(ontology, records, graph, vectors, embeddings)
 
-    await index.index_records([GROUP_ID, DELETED_ID, DELETED_ID])
+    await index.index_records([GROUP_ID, ITEM_ID, DELETED_ID, DELETED_ID])
 
     read_tx: Tx | None = records.record_calls[0][1]
+    assert records.record_calls == [
+        ([GROUP_ID, ITEM_ID, DELETED_ID], read_tx),
+        ([GROUP_ID], read_tx),
+    ]
     assert len(graph.calls) == 1
     replaced_ids: list[str]
     facts: list[FactRow]
@@ -258,6 +296,120 @@ async def test_index_records_indexes_linked_records_and_parent_identity() -> Non
     value_texts: list[str] = embeddings.text_batches[1]
     assert "Chamfer the nest." in value_texts
     assert "1.25" not in value_texts
+
+
+def make_instance_tree() -> tuple[Record, Record, Record, Record]:
+    """A machine, a group defined in it, an instance of the group and an item on the instance."""
+    machine: Record = make_record(
+        MACHINE_ID, "Machine", {"identifier": MACHINE_ID, "name": "Press"}
+    )
+    group: Record = make_record(
+        GROUP_ID,
+        "AssemblyGroup",
+        {"identifier": GROUP_ID, "name": "Input tray", "definedIn": MACHINE_ID},
+        links=(Link("definedIn", MACHINE_ID),),
+    )
+    instance: Record = make_record(
+        INSTANCE_ID,
+        "AssemblyInstance",
+        {"name": "Tray left", "instanceOf": GROUP_ID, "rootOf": MACHINE_ID},
+        links=(Link("instanceOf", GROUP_ID), Link("rootOf", MACHINE_ID)),
+    )
+    item: Record = make_record(
+        ITEM_ID,
+        "KnowledgeItem",
+        {
+            "itemType": "lesson learned",
+            "properties": {"name": "Chamfer", "statement": "Chamfer the nest."},
+            "appliesToInstance": [INSTANCE_ID],
+        },
+        links=(Link("appliesToInstance", INSTANCE_ID),),
+    )
+    return machine, group, instance, item
+
+
+def get_pairs(fact: FactRow) -> list[tuple[str, str]]:
+    return [(node.key, node.value) for node in fact.nodes]
+
+
+async def test_index_records_copies_identity_of_parents_and_their_parents() -> None:
+    machine, group, instance, item = make_instance_tree()
+    records = RecordStoreSpy(records=[machine, group, instance, item])
+    graph = GraphStoreSpy()
+    index: PgKnowledgeIndex = make_index(
+        load_ontology(),
+        records,
+        graph,
+        VectorStoreSpy(),
+        FixedEmbeddingService(),
+    )
+
+    await index.index_records([ITEM_ID])
+
+    pairs: list[tuple[str, str]] = get_pairs(graph.calls[0][1][0])
+    assert ("AssemblyInstance name", "Tray left") in pairs
+    assert ("AssemblyGroup identifier", GROUP_ID) in pairs
+    assert ("AssemblyGroup name", "Input tray") in pairs
+    assert ("Machine identifier", MACHINE_ID) in pairs
+    assert ("Machine name", "Press") in pairs
+    assert len(pairs) == len(set(pairs))
+
+
+async def index_with_stored_facts(
+    record_id: str, records: RecordStoreSpy, stored: Sequence[Record]
+) -> tuple[GraphStoreSpy, IndexQueueSpy]:
+    """Indexes ``stored`` as stored before, then ``record_id`` from ``records``."""
+    ontology: Ontology = load_ontology()
+    before = GraphStoreSpy()
+    await make_index(
+        ontology,
+        RecordStoreSpy(records=stored),
+        before,
+        VectorStoreSpy(),
+        FixedEmbeddingService(),
+    ).index_records([record_id])
+    graph = GraphStoreSpy(
+        {fact.record_id: set(get_pairs(fact)) for fact in before.calls[0][1]}
+    )
+    queue = IndexQueueSpy()
+    await make_index(
+        ontology, records, graph, VectorStoreSpy(), FixedEmbeddingService(), queue
+    ).index_records([record_id])
+    return graph, queue
+
+
+async def test_index_records_queues_children_and_grandchildren_of_a_renamed_record() -> (
+    None
+):
+    machine, group, instance, item = make_instance_tree()
+    renamed: Record = replace(group, graph={**group.graph, "name": "Output tray"})
+    records = RecordStoreSpy(
+        {GROUP_ID: [instance], INSTANCE_ID: [item]},
+        [machine, renamed, instance, item],
+    )
+
+    graph, queue = await index_with_stored_facts(
+        GROUP_ID, records, [machine, group, instance, item]
+    )
+
+    replaced_ids, _, write_tx = graph.calls[0]
+    assert replaced_ids == [GROUP_ID]
+    assert queue.calls == [([INSTANCE_ID, ITEM_ID], write_tx)]
+
+
+async def test_index_records_queues_only_children_on_a_parent_change() -> None:
+    machine, group, instance, item = make_instance_tree()
+    renamed: Record = replace(machine, graph={**machine.graph, "name": "Lathe"})
+    records = RecordStoreSpy(
+        {GROUP_ID: [instance], INSTANCE_ID: [item]},
+        [renamed, group, instance, item],
+    )
+
+    _, queue = await index_with_stored_facts(
+        GROUP_ID, records, [machine, group, instance, item]
+    )
+
+    assert [call[0] for call in queue.calls] == [[INSTANCE_ID]]
 
 
 async def test_retrieve_facts_includes_facts_sharing_identity_matches() -> None:

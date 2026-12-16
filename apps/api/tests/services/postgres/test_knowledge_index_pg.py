@@ -12,7 +12,7 @@ from sqlalchemy import TextClause, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from config.settings import SearchSettings
-from db import FactModel, RecordModel, VectorModel
+from db import FactModel, IndexQueueModel, RecordModel, VectorModel
 from db.session import create_sessionmaker
 from services import GraphStore, JsonObject, Link, Record, VectorKind
 from services.graph.graph_store import PgGraphStore
@@ -76,6 +76,15 @@ def make_item(ontology_version: str) -> Record:
         ontology_version,
         links=(Link("appliesTo", GROUP_ID),),
     )
+
+
+async def get_queued_ids(sessions: async_sessionmaker[AsyncSession]) -> list[str]:
+    async with sessions() as session:
+        return list(
+            await session.scalars(
+                select(IndexQueueModel.record_id).order_by(IndexQueueModel.id)
+            )
+        )
 
 
 def create_index(
@@ -152,6 +161,8 @@ def test_knowledge_index_persists_and_replaces_graph_facts_end_to_end() -> None:
             updated_group: Record = make_group(version, "Updated input tray")
             await records.save_records([updated_group])
             await index.index_records([GROUP_ID])
+            assert await get_queued_ids(sessions) == [ITEM_ID]
+            await index.index_records([ITEM_ID])
 
             async with sessions() as session:
                 updated_ids: list[int] = list(

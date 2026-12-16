@@ -136,6 +136,27 @@ def test_failed_records_take_turns():
     run_async(check)
 
 
+def test_ensure_queued_adds_a_row_only_for_records_without_one():
+    async def check() -> None:
+        async with open_fresh_tables() as engine:
+            sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
+            queue = PgIndexQueue(sessions)
+            await enqueue_records(sessions, queue, [ITEM_ID])
+            failed: list[QueueEntry] = await queue.claim_entries(10)
+            await queue.record_error([entry.id for entry in failed], ERROR, 0)
+
+            async with sessions() as session, session.begin():
+                await queue.ensure_queued([ITEM_ID, GROUP_ID], session)
+
+            claimed: list[QueueEntry] = await queue.claim_entries(10)
+            assert [(entry.record_id, entry.last_error) for entry in claimed] == [
+                (ITEM_ID, ERROR),
+                (GROUP_ID, None),
+            ]
+
+    run_async(check)
+
+
 def test_enqueue_all_adds_a_row_per_stored_record():
     async def check() -> None:
         async with open_fresh_tables() as engine:
