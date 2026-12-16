@@ -144,14 +144,16 @@ def test_search_settings_from_env(
     monkeypatch.setenv("API_SEARCH__MAX_EDGES", "4")
     monkeypatch.setenv("API_SEARCH__CANDIDATE_POOL", "20")
     monkeypatch.setenv("API_SEARCH__MIN_SIMILARITY", "0.8")
-    monkeypatch.setenv("API_SEARCH__LEXICAL_MIN_SIMILARITY", "0.5")
+    monkeypatch.setenv("API_SEARCH__LEXICAL_MIN_SIMILARITY", "0.55")
+    monkeypatch.setenv("API_SEARCH__RELATIVE_MARGIN", "0.1")
     settings = Settings()  # pyright: ignore[reportCallIssue]
     assert settings.search == SearchSettings(
         top_k=5,
         max_edges=4,
         candidate_pool=20,
         min_similarity=0.8,
-        lexical_min_similarity=0.5,
+        lexical_min_similarity=0.55,
+        relative_margin=0.1,
     )
 
 
@@ -163,6 +165,7 @@ def test_search_settings_from_env(
         ("API_SEARCH__CANDIDATE_POOL", "asdf"),
         ("API_SEARCH__MIN_SIMILARITY", "1.5"),
         ("API_SEARCH__LEXICAL_MIN_SIMILARITY", "-0.1"),
+        ("API_SEARCH__RELATIVE_MARGIN", "-0.05"),
     ],
 )
 def test_search_settings_reject_out_of_range(

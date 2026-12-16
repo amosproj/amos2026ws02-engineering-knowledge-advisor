@@ -39,6 +39,7 @@ from services.postgres.transaction import get_transaction
 @dataclass(frozen=True)
 class _HypernodeMatches:
     nodes_by_id: dict[UUID, HypernodeView]
+    scores_by_id: dict[UUID, float]
     best_similarity: float
     best_lexical: float
 
@@ -291,45 +292,50 @@ class PgKnowledgeIndex(KnowledgeIndex):
             best_similarity < settings.min_similarity
             and best_lexical < settings.lexical_min_similarity
         ):
-            return _HypernodeMatches({}, best_similarity, best_lexical)
+            return _HypernodeMatches({}, {}, best_similarity, best_lexical)
 
+        value_floor: float = max(
+            settings.min_similarity, best_similarity - settings.relative_margin
+        )
         value_vector_ids: list[UUID] = self._qualified_vector_ids(
-            value_hits, settings.min_similarity, settings.top_k
+            value_hits, value_floor, settings.top_k
         )
         hypernodes: list[HypernodeView] = await self.graph.get_hypernodes_by_vectors(
             value_vector_ids
         )
         node_by_id: dict[UUID, HypernodeView] = {}
+        node_scores: dict[UUID, float] = {}
+        value_scores: dict[UUID, float] = dict(value_hits)
         value_vector_id_set: set[UUID] = set(value_vector_ids)
         for node in hypernodes:
             if node.value_vid is not None and node.value_vid in value_vector_id_set:
                 node_by_id[node.id] = node
+                node_scores[node.id] = value_scores[node.value_vid]
 
-        for node, _ in lexical_hits:
+        for node, score in lexical_hits:
             node_by_id[node.id] = node
+            node_scores[node.id] = max(node_scores.get(node.id, 0.0), score)
 
-        return _HypernodeMatches(node_by_id, best_similarity, best_lexical)
+        return _HypernodeMatches(node_by_id, node_scores, best_similarity, best_lexical)
 
     async def _select_context(
         self, matches: _HypernodeMatches, settings: SearchSettings
     ) -> list[FactView]:
         """Select facts covering matched pairs and include related candidates."""
-        matched_nodes: list[HypernodeView] = list(matches.nodes_by_id.values())
-        fact_ids: list[int] = await self.graph.get_fact_ids(
-            [node.id for node in matched_nodes]
-        )
+        fact_ids: list[int] = await self.graph.get_fact_ids(list(matches.nodes_by_id))
         if not fact_ids:
             return []
 
         candidates: list[FactView] = await self.graph.get_facts(fact_ids)
-        matched_pairs: set[tuple[str, str]] = {
-            (node.key, node.value) for node in matched_nodes
+        matched_scores: dict[tuple[str, str], float] = {
+            (node.key, node.value): matches.scores_by_id[node_id]
+            for node_id, node in matches.nodes_by_id.items()
         }
         selected: list[FactView] = select_facts(
-            candidates, matched_pairs, settings.max_edges
+            candidates, matched_scores, settings.max_edges
         )
         return add_facts_sharing_matches(
-            selected, candidates, matched_pairs, settings.max_edges
+            selected, candidates, matched_scores, settings.max_edges
         )
 
     @staticmethod

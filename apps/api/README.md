@@ -16,11 +16,12 @@ FastAPI backend. Requires Python 3.13 and [uv](https://docs.astral.sh/uv/).
 | `API_INDEXER__RETRY_SECONDS`          | pause before a failed record is tried again, saving it again ends the pause       | `300`           |
 | `API_INDEXER__PRUNE_INTERVAL_SECONDS` | least time between two prunes of unused hypernodes and vectors                    | `3600`          |
 | `API_EMBEDDING_SERVICE_URL`           | where the API and the worker reach the embedding service                          | `http://embedding:8001` |
-| `API_SEARCH__TOP_K`                   | relevant hypernodes: values (from the candidates) + keys closest in meaning, each | `10`            |
+| `API_SEARCH__TOP_K`                   | maximum candidates retained from each semantic or lexical search                  | `10`            |
 | `API_SEARCH__MAX_EDGES`               | facts given to the LLM as context                                                 | `8`             |
 | `API_SEARCH__CANDIDATE_POOL`          | nearest value embeddings fetched per request, >= `TOP_K`                          | `50`            |
 | `API_SEARCH__MIN_SIMILARITY`          | semantic similarity a request needs (0 to 1)                                      | `0.72`          |
 | `API_SEARCH__LEXICAL_MIN_SIMILARITY`  | spelling similarity of a lexical value (0 to 1)                                   | `0.6`           |
+| `API_SEARCH__RELATIVE_MARGIN`         | how far below the best one a semantic value match may score (0 to 1)              | `0.05`          |
 | `API_S3_ENDPOINT_URL`                 | S3 endpoint, e.g. `http://minio:9000`                                             | none (required) |
 | `API_S3_BUCKET`                       | bucket of the uploaded files                                                      | none (required) |
 | `API_S3_ACCESS_KEY`                   | S3 access key                                                                     | none (required) |

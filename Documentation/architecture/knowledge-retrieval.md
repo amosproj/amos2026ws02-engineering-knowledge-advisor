@@ -50,6 +50,7 @@
 - unit of retrieval is an ontology-shaped fact
 - facts also carry identity information of what the fact is about, copied from parents and grandparents
 - set cover chooses facts that together cover all the matched hypernodes of the request
+  * each matched hypernode counts by its similarity score, so one close match outweighs several loose ones
 - hypernodes are matched by their value only, by meaning or by spelling
   * key vectors are stored but not searched: a key match alone would select every fact with that property, whatever its value
 - **Additions to paper:**
@@ -57,6 +58,7 @@
     - before LLM inference
     - deterministic refusal to answer if neither semantic nor lexical matches pass their similarity thresholds
     - up to `top_k` candidates are taken from each semantic and lexical search, then merged before fact selection
+    - semantic value matches must also score within `relative_margin` of the best one, so loose matches don't crowd out the close ones
   * **Gate 2:**
     - after LLM inference
     - answer must cite at least one given fact

@@ -445,7 +445,7 @@ async def test_retrieve_facts_includes_facts_sharing_identity_matches() -> None:
     )
     graph.hypernodes = [node_one, node_two]
     vectors.search_hits = {
-        VectorKind.VALUE: [(value_one, 0.94), (value_two, 0.82)],
+        VectorKind.VALUE: [(value_one, 0.94), (value_two, 0.91)],
     }
     first_fact = FactView(
         1,
@@ -536,6 +536,48 @@ async def test_retrieve_facts_uses_qualified_lexical_matches() -> None:
     assert graph.lexical_search_calls == [("AG-1", 0.6, 1)]
     assert graph.fact_id_calls == [[node.id]]
     assert graph.fact_calls == [[1]]
+
+
+async def test_retrieve_facts_keeps_value_matches_within_margin_of_the_best() -> None:
+    records = RecordStoreSpy()
+    graph = GraphStoreSpy()
+    vectors = VectorStoreSpy()
+    index: PgKnowledgeIndex = make_index(
+        load_ontology(), records, graph, vectors, FixedEmbeddingService()
+    )
+    best_value: UUID = UUID("00000000-0000-0000-0000-000000000001")
+    far_value: UUID = UUID("00000000-0000-0000-0000-000000000002")
+    best = HypernodeView(
+        UUID("10000000-0000-0000-0000-000000000001"),
+        "AssemblyGroup name",
+        "Input tray",
+        UUID("20000000-0000-0000-0000-000000000001"),
+        best_value,
+    )
+    far = HypernodeView(
+        UUID("10000000-0000-0000-0000-000000000002"),
+        "KnowledgeItem itemType",
+        "lesson learned",
+        UUID("20000000-0000-0000-0000-000000000002"),
+        far_value,
+    )
+    spelled = HypernodeView(
+        UUID("10000000-0000-0000-0000-000000000003"),
+        "AssemblyGroup identifier",
+        "AG-1",
+        UUID("20000000-0000-0000-0000-000000000003"),
+        None,
+    )
+    graph.hypernodes = [best, far, spelled]
+    graph.lexical_hits = [(spelled, 0.65)]
+    vectors.search_hits = {VectorKind.VALUE: [(best_value, 0.95), (far_value, 0.85)]}
+
+    await index.retrieve_facts(
+        "input tray AG-1",
+        SearchSettings(min_similarity=0.72, relative_margin=0.05),
+    )
+
+    assert graph.fact_id_calls == [[best.id, spelled.id]]
 
 
 async def test_retrieve_facts_breaks_equal_set_cover_ties_by_sort_key() -> None:
