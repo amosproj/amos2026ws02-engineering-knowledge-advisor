@@ -28,7 +28,8 @@ class PropertyDescription:
         display_name: name shown to users.
         comment: description shown to users.
         enum: allowed values, empty if any value is allowed.
-        multiple: True for lists, False for single values, None when unspecified.
+        multi_value: whether the property takes a list.
+        required: whether at least one value is required.
         link: range is a record class: the value is a record id.
         edge: kind of link (``parent`` or ``simple``), ``None`` if the property is no link.
         delete_with_parent: deleting the parent deletes the record too.
@@ -42,7 +43,8 @@ class PropertyDescription:
     display_name: str
     comment: str
     enum: tuple[str | EnumEntry, ...]
-    multiple: bool | None
+    multi_value: bool
+    required: bool
     link: bool
     edge: EdgeType | None
     delete_with_parent: bool

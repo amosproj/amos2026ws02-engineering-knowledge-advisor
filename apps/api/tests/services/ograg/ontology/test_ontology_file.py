@@ -413,7 +413,7 @@ def test_knowledge_item_schema():
 
 def test_bucket_definitions_and_multiple_values():
     graph = load_document()["@graph"]
-    assert {p["@id"] for p in graph if p.get("og:multiple")} == {
+    assert {p["@id"] for p in graph if p.get("og:multiValue")} == {
         "og:buckets",
         "og:appliesTo",
         "og:appliesToMachine",

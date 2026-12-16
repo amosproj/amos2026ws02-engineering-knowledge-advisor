@@ -143,7 +143,12 @@ class Worker:
             file_id: str = (
                 await self.catalog.create_record(
                     session,
-                    {"@type": "CadFile", "name": name, "partOf": self.machine_id},
+                    {
+                        "@type": "CadFile",
+                        "format": "STEP",
+                        "name": name,
+                        "partOf": self.machine_id,
+                    },
                 )
             ).record.id
             form: PresignedForm = await self.catalog.create_upload_form(
@@ -320,6 +325,7 @@ def test_a_machine_with_an_assembly_tree_refuses_the_import():
                         {
                             "@type": "AssemblyGroup",
                             "name": "Old",
+                            "identifier": "old",
                             "definedIn": worker.machine_id,
                         },
                     )

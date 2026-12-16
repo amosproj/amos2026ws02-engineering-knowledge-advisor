@@ -42,6 +42,7 @@ MACHINE: dict[str, Any] = {
 }
 GROUP: dict[str, Any] = {
     "@type": "AssemblyGroup",
+    "identifier": GROUP_ID,
     "name": "Input tray",
     "definedIn": MACHINE_ID,
 }
@@ -56,6 +57,7 @@ ITEM: dict[str, Any] = {
 LINKED_ITEM: dict[str, Any] = {**ITEM, "appliesTo": [GROUP_ID]}
 CAD_FILE: dict[str, Any] = {
     "@type": "CadFile",
+    "format": "STEP",
     "name": "cell.step",
     "partOf": MACHINE_ID,
 }
@@ -299,12 +301,11 @@ def test_put_strips_strings(client: TestClient):
     assert stored == {**GROUP, "name": "Tray", "@id": GROUP_ID}
 
 
-def test_refuse_record_with_only_blank_strings(client: TestClient):
-    blank_item: dict[str, Any] = {
-        "@type": "KnowledgeItem",
-        "statement": "  ",
-    }
-    assert_problem(put_record(client, ITEM_ID, blank_item), 422)
+def test_buckets_cannot_replace_a_required_statement(client: TestClient):
+    blank_item = {**ITEM, "statement": "  "}
+    assert_problem(
+        put_record(client, ITEM_ID, blank_item), 422, "KnowledgeItem.statement"
+    )
 
 
 def test_post_creates_a_record_with_a_generated_id(client: TestClient):
@@ -324,11 +325,11 @@ def test_patch_changes_only_the_sent_literal_properties(
 ):
     seed_machine_and_group(service)
     response: Response = client.patch(
-        f"{RECORDS_URL}/{GROUP_ID}", json={"name": " Tray ", "identifier": "AG-1"}
+        f"{RECORDS_URL}/{GROUP_ID}", json={"name": " Tray ", "description": "Small"}
     )
     assert response.status_code == 200
     assert drop_versions(
-        client.patch(f"{RECORDS_URL}/{GROUP_ID}", json={"identifier": None}).json()
+        client.patch(f"{RECORDS_URL}/{GROUP_ID}", json={"description": None}).json()
     ) == {"id": GROUP_ID, "warnings": []}
     stored: dict[str, Any] = client.get(f"{RECORDS_URL}/{GROUP_ID}").json()
     assert stored == {**GROUP, "name": "Tray", "@id": GROUP_ID}
@@ -341,7 +342,7 @@ def test_patch_changes_only_the_sent_literal_properties(
     put_record(client, ITEM_ID, LINKED_ITEM)
     moved: Response = client.patch(
         f"{RECORDS_URL}/{ITEM_ID}",
-        content='{"appliesTo": null, "appliesToMachine": "RC-01", "buckets": []}',
+        content='{"appliesTo": null, "appliesToMachine": ["RC-01"], "buckets": []}',
         headers={"Content-Type": "application/merge-patch+json"},
     )
     assert moved.status_code == 200

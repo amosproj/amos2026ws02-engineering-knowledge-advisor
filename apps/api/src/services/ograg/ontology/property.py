@@ -48,7 +48,8 @@ class Property:
     search: tuple[SearchMode, ...] | None = None
     provenance: bool = False
     allowed: tuple[str | EnumEntry, ...] = ()
-    multiple: bool | None = None
+    multi_value: bool = False
+    required: bool = False
     delete_with_parent: bool = False
     max_per_parent: int | None = None
     display_name: str = ""

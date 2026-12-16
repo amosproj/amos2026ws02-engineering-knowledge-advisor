@@ -380,6 +380,7 @@ class CatalogService:
         ``delete_orphans`` is ``True``.
 
         Raises:
+            RecordError: a remaining record would lose a required link.
             NotFoundError: no record ``record_id``.
             BusyError: the worker processes one of the files.
             StaleVersionError: record has none of ``expected_versions``.

@@ -191,9 +191,8 @@ class OntologyProperty(CamelModel):
     enum: list[str] | list[OntologyEnumEntry] = Field(
         description="Allowed strings or entries with an id and label. Empty if unrestricted."
     )
-    multiple: bool | None = Field(
-        description="True for a list, false for a single value, null if unspecified. Multiple links also accept a single target id."
-    )
+    multi_value: bool = Field(description="Whether the property takes a list.")
+    required: bool = Field(description="Whether at least one value is required.")
     link: bool = Field(description="The value is the id of a record.")
     edge: EdgeType | None = Field(
         description="Kind of link: parent (the record's parent) or simple. Null if the property is no link."

@@ -39,7 +39,6 @@ from services.cad.model import CadDefinition, CadModel, CadOccurrence
 from services.catalog import CatalogService
 from services.ograg.ontology import Ontology
 from services.ograg.service import (
-    DeleteResult,
     OgRagService,
     ParentLimitError,
     RecordError,
@@ -67,6 +66,7 @@ MACHINE: dict[str, Any] = {
 }
 GROUP: dict[str, Any] = {
     "@type": "AssemblyGroup",
+    "identifier": GROUP_ID,
     "name": "Input tray",
     "definedIn": MACHINE_ID,
 }
@@ -228,8 +228,12 @@ def test_writes_join_the_callers_transaction_and_roll_back_with_it():
             assert [rec["@id"] for rec in stored] == [GROUP_ID, MACHINE_ID]
 
             # In the service's own transaction:
-            result: DeleteResult = await service.delete_record(MACHINE_ID)
-            assert (result.deleted_ids, result.marked_ids) == ([MACHINE_ID], [GROUP_ID])
+            with pytest.raises(
+                RecordError, match="AssemblyGroup.definedIn is required"
+            ):
+                await service.delete_record(MACHINE_ID)
+            result = await service.delete_record(MACHINE_ID, delete_orphans=True)
+            assert result.deleted_ids == [MACHINE_ID, GROUP_ID]
         finally:
             await engine.dispose()
 
@@ -243,6 +247,7 @@ def test_two_cad_files_written_at_once_take_one_place():
         service: OgRagService = create_service_on(engine)
         cad_file: dict[str, Any] = {
             "@type": "CadFile",
+            "format": "STEP",
             "name": "cell.step",
             "partOf": MACHINE_ID,
         }
@@ -291,7 +296,11 @@ def test_an_import_and_a_move_of_its_cad_file_agree_on_the_machine():
         await create_fresh_tables(engine)
         service: OgRagService = create_service_on(engine)
         catalog = CatalogService(service, PgUploadStore(), MemoryStorage())
-        cad_file: dict[str, Any] = {"@type": "CadFile", "name": "cell.step"}
+        cad_file: dict[str, Any] = {
+            "@type": "CadFile",
+            "format": "STEP",
+            "name": "cell.step",
+        }
         model = CadModel(
             source_name="cell.step",
             definitions={"frame": CadDefinition("frame", "Frame", None)},

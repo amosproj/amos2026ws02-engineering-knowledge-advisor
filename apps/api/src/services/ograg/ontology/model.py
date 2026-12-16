@@ -215,7 +215,7 @@ class Ontology:
     ) -> tuple[JsonObject, list[str]]:
         """Returns cleaned ``node`` validated on the ontology, and warnings about what was dropped.
 
-        Link values may be an id, ``{"@id": id}`` or a list of any of these. Clean node will hold plain ids.
+        Each link accepts an id or ``{"@id": id}``. Multi-valued links require a list. The cleaned node holds plain ids.
 
         This method does **NOT** check:
         - whether targets actually exist
@@ -256,7 +256,8 @@ class Ontology:
             display_name=prop.display_name,
             comment=prop.comment,
             enum=prop.allowed,
-            multiple=prop.multiple,
+            multi_value=prop.multi_value,
+            required=prop.required,
             link=self.is_link(prop),
             edge=(prop.edge or EdgeType.SIMPLE) if self.is_link(prop) else None,
             delete_with_parent=prop.delete_with_parent,

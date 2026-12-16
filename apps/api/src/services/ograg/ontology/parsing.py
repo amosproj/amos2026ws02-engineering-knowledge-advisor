@@ -29,10 +29,11 @@ from services.ograg.ontology.names import (
     OG_GUIDELINE,
     OG_IDENTITY,
     OG_MAX_PER_PARENT,
-    OG_MULTIPLE,
+    OG_MULTI_VALUE,
     OG_PARENT_LINK,
     OG_PROVENANCE,
     OG_RECORD,
+    OG_REQUIRED,
     OG_SEARCH,
     PROPERTY,
     RANGE,
@@ -334,13 +335,12 @@ class Declarations:
             item, RANGE, ERROR_PROPERTY_WITHOUT_KEY.format(name=name, key=RANGE)
         )
         search: JsonValue = item.get(OG_SEARCH)
-        multiple = None
-        if OG_MULTIPLE in item:
-            multiple = item[OG_MULTIPLE]
-            if not isinstance(multiple, bool):
-                raise OntologyError(
-                    f"{domain}.{name} requires a boolean for {OG_MULTIPLE}"
-                )
+
+        def flag(key: str) -> bool:
+            value = item.get(key, False)
+            if not isinstance(value, bool):
+                raise OntologyError(f"{domain}.{name} requires a boolean for {key}")
+            return value
 
         prop = Property(
             name=name,
@@ -353,7 +353,8 @@ class Declarations:
             else self._parse_search_modes(domain, name, search),
             provenance=item.get(OG_PROVENANCE) is True,
             allowed=_parse_enum(item, domain, name, range_name),
-            multiple=multiple,
+            multi_value=flag(OG_MULTI_VALUE),
+            required=flag(OG_REQUIRED),
             delete_with_parent=item.get(OG_DELETE_WITH_PARENT) is True,
             max_per_parent=self._parse_max_per_parent(domain, name, item),
             display_name=_get_label(item, name, DISPLAY_NAME),

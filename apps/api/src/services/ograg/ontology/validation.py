@@ -118,25 +118,26 @@ class _NodeValidator:
                 )
                 continue
 
-            is_list = isinstance(value, list)
-            link = self.ontology.is_link(prop)
-            if prop.multiple is True and not is_list and (not link or value is None):
-                raise RecordError(f"{node_type}.{prop.name} requires a list")
-            if prop.multiple is False and (is_list or value is None):
-                raise RecordError(f"{node_type}.{prop.name} requires a single value")
+            if value is None:
+                continue
+            if prop.multi_value != isinstance(value, list):
+                expected = "a list" if prop.multi_value else "a single value"
+                raise RecordError(f"{node_type}.{prop.name} requires {expected}")
 
             kept: list[JsonValue] = []
             for raw in to_list(value):
                 parsed = self._get_kept_value(raw, prop, drops)
                 if parsed is not None:
                     kept.append(parsed)
-            if prop.multiple and (link or prop.allowed):
+            if prop.multi_value and (self.ontology.is_link(prop) or prop.allowed):
                 kept = list(dict.fromkeys(kept))
             if kept:
-                clean[prop.name] = kept if is_list or prop.multiple else kept[0]
+                clean[prop.name] = kept if prop.multi_value else kept[0]
 
         for prop in self.ontology.get_properties_of(node_type):
-            if prop.multiple:
+            if prop.required and prop.name not in clean:
+                raise RecordError(f"{node_type}.{prop.name} is required")
+            if prop.multi_value:
                 clean.setdefault(prop.name, [])
         return clean, drops
 

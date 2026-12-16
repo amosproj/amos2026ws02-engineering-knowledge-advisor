@@ -383,6 +383,7 @@ async def delete_record(
 
     Records left without a parent link are also deleted if ``delete_orphans`` is ``True``, otherwise marked for review.
     Records whose parent link is marked ``og:deleteWithParent`` are deleted with it.
+    Deletion fails with 422 if a remaining record would lose a required link.
     """
     deleted: DeletedRecords = await run_write(
         sessions,

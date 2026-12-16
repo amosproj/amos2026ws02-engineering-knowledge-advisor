@@ -46,6 +46,7 @@ HAND_ID: str = "AI-3"
 CAD_FILE_ID: str = "CF-1"
 GROUP: dict[str, Any] = {
     "@type": "AssemblyGroup",
+    "identifier": GROUP_ID,
     "name": "Gripper",
     "definedIn": MACHINE_ID,
 }
@@ -81,7 +82,12 @@ RECORDS: dict[str, dict[str, Any]] = {
     },
     ARM_ID: ARM,
     HAND_ID: HAND,
-    CAD_FILE_ID: {"@type": "CadFile", "name": "lathe.step", "partOf": OTHER_MACHINE_ID},
+    CAD_FILE_ID: {
+        "@type": "CadFile",
+        "format": "STEP",
+        "name": "lathe.step",
+        "partOf": OTHER_MACHINE_ID,
+    },
 }
 
 

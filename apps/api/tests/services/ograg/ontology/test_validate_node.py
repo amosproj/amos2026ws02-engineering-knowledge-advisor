@@ -13,14 +13,19 @@ OTHER_GROUP_ID: str = "AG-2"
 ITEM_ID: str = "KI-1"
 MACHINE_NAME: str = "Robot cell"
 GROUP_NAME: str = "Gripper"
+GROUP = {
+    "@type": "AssemblyGroup",
+    "name": GROUP_NAME,
+    "identifier": GROUP_ID,
+    "definedIn": "M-1",
+}
 UNSTORABLE_NAME: str = "nul \x00 byte"
 
 
 def validate_payload(payload: JsonValue) -> tuple[dict[str, Any], list[str]]:
     return load_ontology().validate_node(
         {
-            "@type": "AssemblyGroup",
-            "name": GROUP_NAME,
+            **GROUP,
             "properties": {"sizeX": payload},
         }
     )
@@ -49,21 +54,23 @@ def test_links_are_kept_as_ids():
         Link("appliesTo", OTHER_GROUP_ID),
     ]
     assert onto.get_links(graph) == expected
+    with pytest.raises(RecordError, match="appliesTo requires a list"):
+        onto.validate_node({**graph, "appliesTo": GROUP_ID})
+    with pytest.raises(RecordError, match="definedIn requires a single value"):
+        onto.validate_node({**GROUP, "definedIn": ["M-1"]})
 
 
 def test_prefixed_types_and_keys_are_accepted():
     graph, warnings = load_ontology().validate_node(
-        {"@type": "og:Machine", "og:name": MACHINE_NAME}
+        {"@type": "og:Machine", "og:name": MACHINE_NAME, "description": None}
     )
     assert (graph, warnings) == ({"@type": "Machine", "name": MACHINE_NAME}, [])
 
 
 def test_unknown_properties_and_types_are_dropped_with_a_warning():
     onto: Ontology = load_ontology()
-    graph, warnings = onto.validate_node(
-        {"@type": "AssemblyGroup", "name": GROUP_NAME, "colour": "red"}
-    )
-    assert graph == {"@type": "AssemblyGroup", "name": GROUP_NAME}
+    graph, warnings = onto.validate_node({**GROUP, "colour": "red"})
+    assert graph == GROUP
     assert len(warnings) == 1
     assert_mentions(warnings[0], "AssemblyGroup", "colour")
 
@@ -81,12 +88,12 @@ def test_simple_enum_values_are_matched_ignoring_case_and_others_refused():
         "domain": ["og:AssemblyGroup", "og:AssemblyProperties"],
         "range": "schema:Text",
         "enum": ["in review", "approved"],
-        "og:multiple": False,
+        "og:multiValue": False,
     }
     onto = build_ontology_with(status)
     graph, warnings = onto.validate_node(
         {
-            "@type": "AssemblyGroup",
+            **GROUP,
             "properties": {"status": "In Review"},
         }
     )
@@ -130,7 +137,7 @@ def test_strip_text():
     assert (graph["name"], warnings) == (MACHINE_NAME, [])
 
 
-@pytest.mark.parametrize("blank", ["  ", "\n\t", ["", " "]])
+@pytest.mark.parametrize("blank", ["  ", "\n\t"])
 def test_drop_blank_text(blank: JsonValue):
     graph, warnings = validate_payload(blank)
     assert "properties" not in graph  # nothing else was left in it
@@ -157,11 +164,16 @@ def test_strip_nested_text_and_lists():
         "@id": "og:note",
         "@type": "rdf:Property",
         "domain": "og:AssemblyProperties",
+        "og:multiValue": True,
+        "og:required": True,
         "range": "schema:Text",
     }
-    graph, warnings = build_ontology_with(note).validate_node(
+    onto = build_ontology_with(note)
+    with pytest.raises(RecordError, match="AssemblyProperties.note is required"):
+        onto.validate_node({**GROUP, "properties": {"note": [" "]}})
+    graph, warnings = onto.validate_node(
         {
-            "@type": "AssemblyGroup",
+            **GROUP,
             "properties": {"note": [" Small parts ", "  ", "Thin walls"]},
         }
     )
@@ -176,7 +188,7 @@ def test_strip_links():
             "@type": "KnowledgeItem",
             "statement": "Chamfer the nest.",
             "appliesTo": [f" {GROUP_ID} ", {"@id": f"{OTHER_GROUP_ID}  "}],
-            "appliesToMachine": "  ",
+            "appliesToMachine": ["  "],
         },
         "KnowledgeItem",
     )

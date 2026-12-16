@@ -445,7 +445,7 @@
       "delete": {
         "tags": ["records"],
         "summary": "Delete Record",
-        "description": "Deletes a record and unlinks it everywhere.\n\nRecords left without a parent link are also deleted if ``delete_orphans`` is ``True``, otherwise marked for review.\nRecords whose parent link is marked ``og:deleteWithParent`` are deleted with it.",
+        "description": "Deletes a record and unlinks it everywhere.\n\nRecords left without a parent link are also deleted if ``delete_orphans`` is ``True``, otherwise marked for review.\nRecords whose parent link is marked ``og:deleteWithParent`` are deleted with it.\nDeletion fails with 422 if a remaining record would lose a required link.",
         "operationId": "delete_record_api_v1_records__recordId__delete",
         "parameters": [
           {
@@ -2133,17 +2133,15 @@
             "title": "Enum",
             "description": "Allowed strings or entries with an id and label. Empty if unrestricted."
           },
-          "multiple": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Multiple",
-            "description": "True for a list, false for a single value, null if unspecified. Multiple links also accept a single target id."
+          "multiValue": {
+            "type": "boolean",
+            "title": "Multivalue",
+            "description": "Whether the property takes a list."
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "description": "Whether at least one value is required."
           },
           "link": {
             "type": "boolean",
@@ -2203,7 +2201,8 @@
           "displayName",
           "comment",
           "enum",
-          "multiple",
+          "multiValue",
+          "required",
           "link",
           "edge",
           "deleteWithParent",
