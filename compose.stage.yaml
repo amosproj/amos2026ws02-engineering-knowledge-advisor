@@ -1,5 +1,16 @@
 name: engineering-knowledge-advisor-stage
 
+x-security-defaults: &security-defaults
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
 x-api-environment: &api-environment
   API_PROFILE: prod
   API_MAX_UPLOAD_SIZE_BYTES: ${MAX_UPLOAD_SIZE_BYTES:-5368709120} # 5GB Default
@@ -76,7 +87,13 @@ x-api-application-environment: &api-application-environment
 
 services:
   web:
-    image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${WEB_IMAGE_NAME:-engineering-knowledge-advisor-web}:${IMAGE_TAG:-development}
+    <<: *security-defaults
+    cap_add:
+      - NET_BIND_SERVICE
+      - CHOWN
+      - SETUID
+      - SETGID
+    image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${WEB_IMAGE_NAME:-engineering-knowledge-advisor-web} #:${IMAGE_TAG:-development}
     ports:
       - "127.0.0.1:${WEB_PORT:-8080}:80"
     environment:
@@ -85,10 +102,12 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    mem_limit: 64m
     restart: unless-stopped
 
   api:
-    image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${API_IMAGE_NAME:-engineering-knowledge-advisor-api}:${IMAGE_TAG:-development}
+    <<: *security-defaults
+    image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${API_IMAGE_NAME:-engineering-knowledge-advisor-api} #:${IMAGE_TAG:-development}
     environment: *api-application-environment
     depends_on:
       db:
@@ -97,6 +116,7 @@ services:
         condition: service_completed_successfully
       minio:
         condition: service_started
+    mem_limit: 256m
     healthcheck:
       test:
         - CMD
@@ -108,11 +128,18 @@ services:
         - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/live', timeout=3)"
       interval: 10s
       timeout: 5s
-      retries: 5
+     retries: 5
       start_period: 10s
     restart: unless-stopped
 
   db:
+    <<: *security-defaults
+    cap_add:
+      - CHOWN
+      - FOWNER
+      - DAC_OVERRIDE
+      - SETUID
+      - SETGID
     image: pgvector/pgvector:pg16
     # logs every lock wait longer than deadlock_timeout (1 s), to find contention before it deadlocks
     command: ["postgres", "-c", "log_lock_waits=on"]
@@ -122,6 +149,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    mem_limit: 128m
     healthcheck:
       test:
         - CMD-SHELL
@@ -132,7 +160,8 @@ services:
     restart: unless-stopped
 
   migrate:
-    image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${API_IMAGE_NAME:-engineering-knowledge-advisor-api}:${IMAGE_TAG:-development}
+    <<: *security-defaults
+    image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${API_IMAGE_NAME:-engineering-knowledge-advisor-api} #:${IMAGE_TAG:-development}
     # Also creates the storage bucket when it does not exist yet
     command:
       - sh
@@ -144,10 +173,12 @@ services:
         condition: service_healthy
       minio:
         condition: service_started
+    mem_limit: 512m
     restart: "no"
 
   worker:
-    image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${API_IMAGE_NAME:-engineering-knowledge-advisor-api}:${IMAGE_TAG:-development}
+    <<: *security-defaults
+    image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${API_IMAGE_NAME:-engineering-knowledge-advisor-api} #:${IMAGE_TAG:-development}
     command: ["uv", "run", "--no-sync", "python", "-m", "worker"]
     environment: *api-environment
     depends_on:
@@ -162,11 +193,14 @@ services:
         ]
       interval: 30s
       timeout: 5s
+
       retries: 3
       start_period: 30s
+    mem_limit: 2200m
     restart: unless-stopped
 
   minio:
+    <<: *security-defaults
     image: chainguard/minio:latest
     command: server /data --console-address ":9001"
     environment:
@@ -174,6 +208,7 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
     volumes:
       - minio_data:/data
+    mem_limit: 256m
     restart: unless-stopped
 
 volumes:
