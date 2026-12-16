@@ -22,7 +22,7 @@ FORMAT_SECTION: str = (
     "# Format\nYour answer is rendered as GitHub-flavored Markdown. Answer"
     " concisely, in the language of the user's message. Use short headings,"
     " lists and tables when they help."
-    " DO NOT use HTML or LaTeX"
+    " Do not use LaTeX or HTML except for exact custom tags like <knowledge-tag> returned by tools."
 )
 CONSTRAINTS_SECTION: str = (
     "# Constraints\n"
