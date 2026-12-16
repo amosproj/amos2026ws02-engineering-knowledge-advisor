@@ -283,3 +283,56 @@ def test_retrieve_facts_searches_postgres_backed_graph_end_to_end() -> None:
             assert {fact.record_id for fact in retrieval.facts} == {GROUP_ID, ITEM_ID}
 
     run_async(check)
+
+
+class RecordingEmbeddingService(FixedEmbeddingService):
+    """Remembers every text it embeds."""
+
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+
+    async def embed_texts(self, texts: list[str]) -> np.ndarray:
+        self.texts.extend(texts)
+        return await super().embed_texts(texts)
+
+
+async def index_group_and_item(
+    sessions: async_sessionmaker[AsyncSession], embeddings: RecordingEmbeddingService
+) -> tuple[PgKnowledgeIndex, PgRecordStore]:
+    index, records = create_index(sessions, embeddings)
+    version: str = index.ontology.version
+    await records.save_records([make_group(version, "Input tray"), make_item(version)])
+    await index.index_records([GROUP_ID])
+    return index, records
+
+
+def test_writing_unchanged_records_again_embeds_no_text():
+    async def check() -> None:
+        async with open_fresh_tables() as engine:
+            sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
+            embeddings = RecordingEmbeddingService()
+            index, _ = await index_group_and_item(sessions, embeddings)
+            embeddings.texts.clear()
+
+            await index.index_records([GROUP_ID])
+
+            assert embeddings.texts == []
+
+    run_async(check)
+
+
+def test_a_changed_value_embeds_only_its_new_text():
+    async def check() -> None:
+        async with open_fresh_tables() as engine:
+            sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
+            embeddings = RecordingEmbeddingService()
+            index, records = await index_group_and_item(sessions, embeddings)
+            embeddings.texts.clear()
+
+            renamed: Record = make_group(index.ontology.version, "Output tray")
+            await records.save_records([renamed])
+            await index.index_records([GROUP_ID])
+
+            assert embeddings.texts == ["Output tray"]
+
+    run_async(check)

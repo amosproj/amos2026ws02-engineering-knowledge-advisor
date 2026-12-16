@@ -47,11 +47,12 @@ class GraphBuilder:
             if isinstance(entry, EnumEntry)
         }
 
-    async def build(
+    def build(
         self,
         records: Sequence[Record],
         identities: Mapping[str, Sequence[PropertyPair]],
-    ) -> tuple[list[FactRow], dict[VectorKind, VectorBatch]]:
+    ) -> tuple[list[FactRow], VectorTextsDict]:
+        """Returns the facts of ``records`` and the texts of their vectors by (kind, vector id), not embedded."""
         facts: list[FactRow] = []
         vector_texts: VectorTextsDict = {}
         for record in records:
@@ -61,7 +62,7 @@ class GraphBuilder:
             if fact is not None:
                 facts.append(fact)
             vector_texts.update(fact_vectors)
-        return facts, await self._embed_vectors(vector_texts)
+        return facts, vector_texts
 
     def _build_fact(
         self, record: Record, identity_pairs: Sequence[PropertyPair]
@@ -116,7 +117,7 @@ class GraphBuilder:
             unique.setdefault(pair_key, pair)
         return list(unique.values())
 
-    async def _embed_vectors(
+    async def embed_vectors(
         self, vector_texts: VectorTextsDict
     ) -> dict[VectorKind, VectorBatch]:
         unique: list[tuple[tuple[VectorKind, UUID], str]] = list(
