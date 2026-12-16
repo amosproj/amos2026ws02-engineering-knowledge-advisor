@@ -23,7 +23,6 @@ from services.llm.providers import (
     AnthropicProvider,
     AzureOpenAIProvider,
     GoogleProvider,
-    HetznerProvider,
     HTTPProvider,
     MistralProvider,
     OllamaProvider,
@@ -33,16 +32,6 @@ from services.llm.providers import (
 type ProviderCase = tuple[str, type[HTTPProvider], dict[str, object], str]
 
 PROVIDER_CASES: list[ProviderCase] = [
-    (
-        "hetzner",
-        HetznerProvider,
-        {
-            "id": "request-hetzner",
-            "choices": [{"message": {"content": "hello"}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5},
-        },
-        "/chat/completions",
-    ),
     (
         "openai",
         OpenAIProvider,
@@ -193,7 +182,6 @@ async def test_providers_normalize_completions(
 @pytest.mark.parametrize(
     ("provider_type", "body", "expected"),
     [
-        (HetznerProvider, {"data": [{"id": "model-a"}]}, ["model-a"]),
         (OpenAIProvider, {"data": [{"id": "model-a"}]}, ["model-a"]),
         (MistralProvider, {"data": [{"id": "model-a"}]}, ["model-a"]),
         (AnthropicProvider, {"data": [{"id": "model-a"}]}, ["model-a"]),
@@ -229,53 +217,6 @@ async def test_provider_model_lists_are_normalized(
         assert await provider.list_models() == expected
     finally:
         await client.aclose()
-
-
-@pytest.mark.anyio
-async def test_hetzner_uses_documented_base_url_for_chat_and_models() -> None:
-    sent: list[httpx2.Request] = []
-
-    def handle(request: httpx2.Request) -> httpx2.Response:
-        sent.append(request)
-        if request.url.path.endswith("/models"):
-            return httpx2.Response(200, json={"data": [{"id": "model-a"}]})
-        return httpx2.Response(
-            200,
-            json={"choices": [{"message": {"content": "hello"}}]},
-        )
-
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
-    provider = HetznerProvider(
-        LLMProviderSettings(enabled=True, api_key=SecretStr("test-key")),
-        client,
-    )
-    try:
-        result: ChatResponse = await provider.complete(build_request(), "model-a")
-        models: list[str] = await provider.list_models()
-    finally:
-        await client.aclose()
-
-    assert result.provider == "hetzner"
-    assert result.content == "hello"
-    assert models == ["model-a"]
-    assert json.loads(sent[0].content)["max_tokens"] == 4096
-    assert [request.url for request in sent] == [
-        httpx2.URL("https://inference.hetzner.com/api/v1/chat/completions"),
-        httpx2.URL("https://inference.hetzner.com/api/v1/models"),
-    ]
-    assert all("authorization" in request.headers for request in sent)
-
-
-def test_hetzner_preserves_an_explicit_output_token_limit() -> None:
-    provider = HetznerProvider(build_config(), httpx2.AsyncClient())
-    try:
-        payload: dict[str, object] = provider._request_payload(
-            build_request(max_tokens=512), "model"
-        )
-    finally:
-        asyncio.run(provider.client.aclose())
-
-    assert payload["max_tokens"] == 512
 
 
 def test_anthropic_merges_adjacent_messages_of_the_same_role() -> None:
@@ -316,11 +257,6 @@ async def test_azure_model_list_uses_configured_deployment() -> None:
 @pytest.mark.parametrize(
     ("provider_type", "body", "expected_content"),
     [
-        (
-            HetznerProvider,
-            'data: {"choices":[{"delta":{"content":"hi"},"finish_reason":null}]}\n\n',
-            "hi",
-        ),
         (
             OpenAIProvider,
             'data: {"choices":[{"delta":{"content":"hi"},"finish_reason":null}]}\n\n',
@@ -387,62 +323,6 @@ async def test_mistral_stream_omits_empty_chunks_but_keeps_answer_and_finish() -
 
     assert [chunk.content for chunk in chunks] == ["Hello", ""]
     assert chunks[-1].finish_reason == "stop"
-
-
-@pytest.mark.parametrize("reasoning_field", ["reasoning", "reasoning_content"])
-def test_hetzner_stream_omits_private_reasoning_chunks(
-    reasoning_field: str,
-) -> None:
-    provider = HetznerProvider(build_config(), httpx2.AsyncClient())
-    try:
-        reasoning_chunk: ChatStreamChunk | None = provider._parse_stream_data(
-            json.dumps(
-                {
-                    "choices": [
-                        {
-                            "delta": {reasoning_field: "private reasoning"},
-                            "finish_reason": None,
-                        }
-                    ],
-                    "usage": {"prompt_tokens": 2, "completion_tokens": 1},
-                }
-            ),
-            build_request(),
-            "model",
-        )
-        initial_chunk: ChatStreamChunk | None = provider._parse_stream_data(
-            '{"choices":[{"delta":{"role":"assistant","content":""},"finish_reason":null}]}',
-            build_request(),
-            "model",
-        )
-        usage_only_chunk: ChatStreamChunk | None = provider._parse_stream_data(
-            '{"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}',
-            build_request(),
-            "model",
-        )
-        answer_chunk: ChatStreamChunk | None = provider._parse_stream_data(
-            '{"choices":[{"delta":{"content":"Answer"},"finish_reason":null}]}',
-            build_request(),
-            "model",
-        )
-        finish_chunk: ChatStreamChunk | None = provider._parse_stream_data(
-            '{"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}',
-            build_request(),
-            "model",
-        )
-    finally:
-        asyncio.run(provider.client.aclose())
-
-    assert reasoning_chunk is None
-    assert initial_chunk is None
-    assert usage_only_chunk is None
-    assert answer_chunk is not None
-    assert answer_chunk.content == "Answer"
-    assert finish_chunk is not None
-    assert finish_chunk.finish_reason == "stop"
-    assert finish_chunk.usage is not None
-    assert finish_chunk.usage.total_tokens == 5
-
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(

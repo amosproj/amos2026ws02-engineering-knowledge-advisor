@@ -20,7 +20,6 @@ from services.llm.providers import (
     AnthropicProvider,
     AzureOpenAIProvider,
     GoogleProvider,
-    HetznerProvider,
     HTTPProvider,
     LLMProvider,
     MistralProvider,
@@ -35,7 +34,6 @@ _PROVIDER_TYPES: dict[str, type[HTTPProvider]] = {
     "mistral": MistralProvider,
     "ollama": OllamaProvider,
     "azure_openai": AzureOpenAIProvider,
-    "hetzner": HetznerProvider,
 }
 
 

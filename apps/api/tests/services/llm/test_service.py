@@ -19,7 +19,6 @@ def build_settings(
     *,
     default_provider: str | None = None,
     openai: LLMProviderSettings | None = None,
-    hetzner: LLMProviderSettings | None = None,
 ) -> Settings:
     return Settings(
         ontology_path=Path("unused.jsonld"),
@@ -32,7 +31,6 @@ def build_settings(
         llm_default_provider=default_provider,
         llm_openai=openai or LLMProviderSettings(),
         llm_ollama=LLMProviderSettings(),
-        llm_hetzner=hetzner or LLMProviderSettings(),
     )
 
 
@@ -229,42 +227,5 @@ async def test_model_not_enabled_for_provider_is_rejected(
             else:
                 service.stream(request)
         assert requests == []
-    finally:
-        await client.aclose()
-
-
-@pytest.mark.anyio
-async def test_hetzner_provider_is_resolved_and_model_can_be_selected() -> None:
-    def respond(request: httpx2.Request) -> httpx2.Response:
-        assert request.url.host == "inference.hetzner.com"
-        assert request.url.path.endswith("/chat/completions")
-        assert b'"model":"Qwen/Qwen3.8-27B"' in request.content
-        return httpx2.Response(
-            200,
-            json={
-                "choices": [{"message": {"content": "Hello"}, "finish_reason": "stop"}]
-            },
-        )
-
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(respond))
-    service = ConfiguredLLMService(
-        build_settings(
-            default_provider="hetzner",
-            hetzner=LLMProviderSettings(
-                enabled=True,
-                api_key=SecretStr("test-token"),
-                default_model="Qwen/Qwen3.6-35B-A3B-FP8",
-                models=["Qwen/Qwen3.8-27B"],
-            ),
-        ),
-        client,
-    )
-    try:
-        result: ChatResponse = await service.complete(
-            chat_request(model="Qwen/Qwen3.8-27B")
-        )
-        assert result.provider == "hetzner"
-        assert result.model == "Qwen/Qwen3.8-27B"
-        assert result.content == "Hello"
     finally:
         await client.aclose()
