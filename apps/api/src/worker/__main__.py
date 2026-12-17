@@ -5,7 +5,9 @@ Run with `python -m worker`. See the "Storage and background jobs" section of th
 
 import asyncio
 import logging
+import os
 import signal
+import stat
 import threading
 import time
 from collections.abc import Callable
@@ -65,7 +67,27 @@ class Heartbeat:
     """Touch a file regularly so the container healthcheck can tell every loop is alive."""
 
     def __init__(self, path: Path, loops: int) -> None:
-        self._path = path
+        nofollow: int | None = getattr(os, "O_NOFOLLOW", None)
+        effective_uid: Callable[[], int] | None = getattr(os, "geteuid", None)
+        if nofollow is None or effective_uid is None:
+            raise RuntimeError("Secure heartbeat files require POSIX no-follow support")
+        self._fd: int = os.open(
+            path,
+            os.O_CREAT | os.O_WRONLY | getattr(os, "O_NONBLOCK", 0) | nofollow,
+            0o600,
+        )
+        try:
+            file_info = os.fstat(self._fd)
+            if (
+                not stat.S_ISREG(file_info.st_mode)
+                or file_info.st_uid != effective_uid()
+                or file_info.st_nlink != 1
+            ):
+                raise OSError(f"Unsafe heartbeat file: {path}")
+            os.fchmod(self._fd, 0o600)
+        except BaseException:
+            os.close(self._fd)
+            raise
         self._last = 0.0
         self._last_seen: list[float] = [time.monotonic()] * loops
 
@@ -75,8 +97,11 @@ class Heartbeat:
         if now - self._last >= HEARTBEAT_INTERVAL_SECONDS and all(
             now - seen < HEARTBEAT_STALE_SECONDS for seen in self._last_seen
         ):
-            self._path.touch()
+            os.utime(self._fd)
             self._last = now
+
+    def close(self) -> None:
+        os.close(self._fd)
 
 
 async def run() -> None:
@@ -86,14 +111,15 @@ async def run() -> None:
     ograg: OgRagService = create_ograg_service(settings, sessions)
     catalog: CatalogService = create_catalog_service(settings, ograg)
     jobs: int = settings.cad_queue.max_concurrent_jobs
-    heartbeat = Heartbeat(HEARTBEAT_FILE, jobs + 2)
-    indexer: Indexer = _create_indexer(
-        settings,
-        create_read_committed_sessionmaker(engine),
-        ograg,
-        partial(heartbeat.beat, jobs + 1),
-    )
+    heartbeat: Heartbeat | None = None
     try:
+        heartbeat = Heartbeat(HEARTBEAT_FILE, jobs + 2)
+        indexer: Indexer = _create_indexer(
+            settings,
+            create_read_committed_sessionmaker(engine),
+            ograg,
+            partial(heartbeat.beat, jobs + 1),
+        )
         async with asyncio.TaskGroup() as tasks:
             tasks.create_task(
                 _run_cleanup_loop(
@@ -116,7 +142,11 @@ async def run() -> None:
                     )
                 )
     finally:
-        await engine.dispose()
+        try:
+            await engine.dispose()
+        finally:
+            if heartbeat is not None:
+                heartbeat.close()
     logger.info(LOG_WORKER_STOPPED)
 
 
