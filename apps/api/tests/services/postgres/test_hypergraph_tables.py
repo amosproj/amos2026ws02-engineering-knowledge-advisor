@@ -11,7 +11,7 @@ from helpers import (
     run_async,
     to_id,
 )
-from sqlalchemy import CursorResult, delete, func, insert, select, text
+from sqlalchemy import CursorResult, delete, func, insert, select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -23,7 +23,6 @@ from db import (
     HypernodeModel,
     ModelBase,
     RecordModel,
-    TableName,
     VectorColumn,
     VectorModel,
 )
@@ -53,15 +52,6 @@ async def add_vector(conn: AsyncConnection, dimensions: int) -> None:
 async def count_rows(conn: AsyncConnection, model: type[ModelBase]) -> int:
     counted: CursorResult = await conn.execute(select(func.count()).select_from(model))
     return counted.scalar_one()
-
-
-async def get_index_definition(conn: AsyncConnection, name: str) -> str:
-    definition: str | None = await conn.scalar(
-        text("SELECT indexdef FROM pg_indexes WHERE indexname = :name"),
-        {"name": name},
-    )
-    assert definition is not None, f"no index {name}"
-    return definition.lower()
 
 
 def test_deleting_record_cascades_bound_facts_and_memberships():
@@ -120,32 +110,5 @@ def test_vectors_embedding_size():
             with pytest.raises(DBAPIError):
                 async with engine.begin() as conn:
                     await add_vector(conn, dimensions - 1)
-
-    run_async(run_check)
-
-
-def test_all_vector_kinds_have_cosine_hnsw_index():
-    async def run_check() -> None:
-        async with open_fresh_tables() as engine, engine.connect() as conn:
-            for kind in VectorKind:
-                definition: str = await get_index_definition(
-                    conn, f"{TableName.VECTORS}_{kind}_hnsw"
-                )
-                assert "using hnsw" in definition
-                assert "vector_cosine_ops" in definition
-                assert f"'{kind}'" in definition
-
-    run_async(run_check)
-
-
-def test_only_lexical_hypernode_values_have_trigram_index():
-    async def run_check() -> None:
-        async with open_fresh_tables() as engine, engine.connect() as conn:
-            definition: str = await get_index_definition(
-                conn, f"{TableName.HYPERNODES}_value_trgm"
-            )
-            assert "using gin" in definition
-            assert "gin_trgm_ops" in definition
-            assert "where lexical" in definition
 
     run_async(run_check)

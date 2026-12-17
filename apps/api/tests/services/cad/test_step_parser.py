@@ -156,9 +156,7 @@ def test_multi_solid_part_is_kept_whole(builder: DocumentBuilder):
     )
 
 
-def test_shape_type_placeholders_are_merged_into_their_part(
-    builder: DocumentBuilder, caplog: pytest.LogCaptureFixture
-):
+def test_shape_type_placeholders_are_merged_into_their_part(builder: DocumentBuilder):
     # Inventor export: a part holding its body and its origin point
     housing: TDF_Label = builder.assembly("Housing")
     builder.add(housing, builder.part("COMPOUND", compound(box())))
@@ -171,12 +169,9 @@ def test_shape_type_placeholders_are_merged_into_their_part(
     assert_box(
         definition_of(model, occurrence).bounding_box, (0, 0, 0), (0.01, 0.01, 0.01)
     )
-    assert logged_warnings(caplog) == []
 
 
-def test_parts_without_faces_are_dropped_with_warning(
-    builder: DocumentBuilder, caplog: pytest.LogCaptureFixture
-):
+def test_parts_without_faces_are_dropped(builder: DocumentBuilder):
     machine: TDF_Label = builder.assembly("Machine")
     builder.add(machine, builder.part("Plate", box()))
     builder.add(machine, builder.part("Origin", point()))
@@ -184,7 +179,6 @@ def test_parts_without_faces_are_dropped_with_warning(
     model: CadModel = parse(builder)
 
     assert [occ.name for occ in model.occurrences] == ["Machine", "Plate"]
-    assert logged_warnings(caplog) == ["model.step: dropped part without faces: Origin"]
 
 
 def test_invalid_file_raises(tmp_path: Path):

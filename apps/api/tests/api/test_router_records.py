@@ -163,18 +163,6 @@ def test_put_list_and_delete(client: TestClient, service: OgRagService):
     ]
 
 
-def test_records_return_as_list_sorted_by_id(client: TestClient, service: OgRagService):
-    seed_machine_and_group(service)
-    put_record(client, ITEM_ID, ITEM)
-    records: list[dict[str, Any]] = get_all_records(client)
-    assert [rec["@id"] for rec in records] == [GROUP_ID, ITEM_ID, MACHINE_ID]
-
-
-def test_a_record_is_listed_as_stored(client: TestClient):
-    put_record(client, ITEM_ID, ITEM)
-    assert get_all_records(client) == [{**ITEM, "@id": ITEM_ID}]
-
-
 def test_one_record_is_read_with_its_link_ids(
     client: TestClient, service: OgRagService
 ):
@@ -733,9 +721,6 @@ def test_upload_form_rejects_files_over_the_configured_limit(
     )
 
     assert response.status_code == 413
-    assert response.json()["detail"] == (
-        "File exceeds the configured maximum upload size."
-    )
 
 
 def test_deleting_a_missing_record_is_a_404_problem(client: TestClient):

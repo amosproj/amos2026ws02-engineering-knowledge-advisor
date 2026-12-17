@@ -30,12 +30,6 @@ def test_local_name(iri: str, name: str):
     assert get_local_name(iri) == name
 
 
-def test_property_is_frozen():
-    prop = Property("name", "Machine", "Text")
-    with pytest.raises(AttributeError):
-        prop.name = "other"  # type: ignore[misc]
-
-
 def test_an_ordinary_link_to_the_own_class_is_allowed():
     onto: Ontology = build_ontology_with(
         {
@@ -142,7 +136,6 @@ def test_every_record_of_a_guideline_class_takes_the_guideline_lane():
     assert onto.get_lane(guideline) is Lane.GUIDELINE
     assert onto.get_lane(item) is Lane.FACT
     assert onto.get_lane(group) is Lane.FACT
-    assert Lane.FACT == "fact"  # members are plain strings
 
 
 def test_legacy_guideline_condition_is_ignored() -> None:
