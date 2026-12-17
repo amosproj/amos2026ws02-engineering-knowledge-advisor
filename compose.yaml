@@ -11,10 +11,10 @@ x-api-environment: &api-environment
   API_SEARCH__MIN_SIMILARITY: ${API_SEARCH__MIN_SIMILARITY:-}
   API_SEARCH__LEXICAL_MIN_SIMILARITY: ${API_SEARCH__LEXICAL_MIN_SIMILARITY:-}
   API_S3_ENDPOINT_URL: http://minio:9000
-  API_S3_BUCKET: ${S3_BUCKET}
+  API_S3_BUCKET: ${API_S3_BUCKET}
   API_S3_ACCESS_KEY: ${MINIO_ROOT_USER}
   API_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
-  API_S3_REGION: ${S3_REGION}
+  API_S3_REGION: ${API_S3_REGION}
   API_S3_PUBLIC_URL: /storage
 
 x-llm-environment: &llm-environment
@@ -87,7 +87,7 @@ services:
       WEB_PROFILE: ${WEB_PROFILE:-prod}
       WEB_API_PROXY_TARGET: http://api:8000
       WEB_STORAGE_PROXY_TARGET: http://minio:9000
-      S3_BUCKET: ${S3_BUCKET}
+      S3_BUCKET: ${API_S3_BUCKET}
       MAX_UPLOAD_SIZE_BYTES: ${MAX_UPLOAD_SIZE_BYTES:-5368709120}
     volumes:
       - ./apps/web:/app
@@ -173,11 +173,7 @@ services:
         condition: service_completed_successfully
     healthcheck:
       # The worker touches this file at least every 10 s while its loop is alive
-      test:
-        [
-          "CMD-SHELL",
-          "find /tmp/worker-heartbeat -mmin -1 | grep -q .",
-        ]
+      test: ["CMD-SHELL", "find /tmp/worker-heartbeat -mmin -1 | grep -q ."]
       interval: 30s
       timeout: 5s
       retries: 3

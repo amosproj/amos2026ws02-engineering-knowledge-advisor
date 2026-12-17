@@ -24,10 +24,10 @@ x-api-environment: &api-environment
   API_SEARCH__MIN_SIMILARITY: ${API_SEARCH__MIN_SIMILARITY:-}
   API_SEARCH__LEXICAL_MIN_SIMILARITY: ${API_SEARCH__LEXICAL_MIN_SIMILARITY:-}
   API_S3_ENDPOINT_URL: http://minio:9000
-  API_S3_BUCKET: ${S3_BUCKET}
+  API_S3_BUCKET: ${API_S3_BUCKET}
   API_S3_ACCESS_KEY: ${MINIO_ROOT_USER}
   API_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
-  API_S3_REGION: ${S3_REGION}
+  API_S3_REGION: ${API_S3_REGION}
   API_S3_PUBLIC_URL: /storage
 
 x-llm-environment: &llm-environment
@@ -97,7 +97,7 @@ services:
     ports:
       - "127.0.0.1:${WEB_PORT:-8080}:80"
     environment:
-      S3_BUCKET: ${S3_BUCKET}
+      S3_BUCKET: ${API_S3_BUCKET}
       MAX_UPLOAD_SIZE_BYTES: ${MAX_UPLOAD_SIZE_BYTES:-5368709120}
     depends_on:
       api:
