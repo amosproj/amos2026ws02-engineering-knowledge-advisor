@@ -15,14 +15,12 @@ class QueueEntry:
     Attributes:
         id: queue row id, grows with every enqueue.
         record_id: id of the record to index.
-        attempts: failed indexing attempts of this row.
-        parked: whether indexing gave up on this row.
+        last_error: error of the last failed try, ``None`` before a failure.
     """
 
     id: int
     record_id: str
-    attempts: int
-    parked: bool
+    last_error: str | None
 
 
 class IndexQueue(Protocol):

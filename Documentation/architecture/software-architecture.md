@@ -241,8 +241,8 @@ folders.
   adds the record to the `ograg_index_queue` table in its own transaction. The
   worker holding the indexer lead rebuilds facts and vectors from that queue,
   and each of its writes checks the lead first.
-  When records fail, it checks the database and the embedding model before it
-  counts the failures against the records. Reasons in
+  Each record is written in its own transaction. A failing record stays
+  queued and is tried again in the next round. Reasons in
   [`knowledge-retrieval.md`](knowledge-retrieval.md), logs and settings in
   [`apps/api/README.md`](../../apps/api/README.md).
 - **Serializable transactions instead of row locks.** Each write request is

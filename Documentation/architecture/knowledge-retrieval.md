@@ -106,11 +106,12 @@
 - one indexer at a time writes the facts, hypernodes and vectors
 - indexer reads committed data, not a serializable snapshot: a round reads many records, so serializable reads would make most concurrent writes retry
 - only the indexing worker loads the embedding model
-- one bad record doesn't hold back the others
-- a record that keeps failing is excluded and reported as missing in the error logs:
-  * retried on its next save or after an hour
-  * index still counts as complete, so one bad record doesn't mark it incomplete forever
-- indexing outage is reported, logs when indexing works again
+- each record is indexed in its own write transaction
+- a failing record is logged with its id, stays queued and is tried again in the next round:
+  * logged as an ERROR only when its error changes
+  * tried after newly saved records
+  * index still counts as complete
+- a failed round (e.g. db down) is tried again after the poll interval
 - stalled index is reported
 
 ## Vector Lifecycle
@@ -118,7 +119,7 @@
 - vectors are content-addressed: one vector per `key` or `value` text and embedding model, so identical texts are embedded only once and vectors can be shared
 - vectors don't cascade with records: after records are deleted or changed, unused hypernodes are pruned first, then vectors no hypernode references
 - only the indexer writes and prunes the index, so pruning can't remove a hypernode or vector a running index write needs
-- pruning starts only while no record waits in the queue
+- pruning starts only while no record waits for its first try
 - one partial HNSW index (cosine) per vector kind in `ograg_vectors`
 
 ## Changing the Ontology

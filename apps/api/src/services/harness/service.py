@@ -100,7 +100,7 @@ class AgentHarness(HarnessService):
             error: ContextLengthError = ContextLengthError()
             yield ErrorEvent(code=error.error_code, detail=error.detail)
             return
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.exception(LOG_HARNESS_FAILED)
             yield ErrorEvent(code=INTERNAL_ERROR_CODE, detail=INTERNAL_ERROR_DETAIL)
             return
