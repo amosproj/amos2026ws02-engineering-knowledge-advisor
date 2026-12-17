@@ -33,6 +33,7 @@ SESSIONS: async_sessionmaker[AsyncSession] = async_sessionmaker(expire_on_commit
 RECORDS_URL: str = "/api/v1/records"
 MACHINE_ID: str = "RC-01"
 GROUP_ID: str = "AG-1"
+GROUP_URL: str = f"{RECORDS_URL}/{GROUP_ID}"
 ITEM_ID: str = "KI-1"
 OTHER_ITEM_ID: str = "KI-2"
 MACHINE: dict[str, Any] = {
@@ -301,8 +302,8 @@ def test_put_strips_strings(client: TestClient):
     assert stored == {**GROUP, "name": "Tray", "@id": GROUP_ID}
 
 
-def test_buckets_cannot_replace_a_required_statement(client: TestClient):
-    blank_item = {**ITEM, "statement": "  "}
+def test_buckets_cannot_replace_a_required_statement(client: TestClient) -> None:
+    blank_item: dict[str, Any] = {**ITEM, "statement": "  "}
     assert_problem(
         put_record(client, ITEM_ID, blank_item), 422, "KnowledgeItem.statement"
     )
@@ -325,18 +326,16 @@ def test_patch_changes_only_the_sent_literal_properties(
 ):
     seed_machine_and_group(service)
     response: Response = client.patch(
-        f"{RECORDS_URL}/{GROUP_ID}", json={"name": " Tray ", "description": "Small"}
+        GROUP_URL, json={"name": " Tray ", "description": "Small"}
     )
     assert response.status_code == 200
     assert drop_versions(
-        client.patch(f"{RECORDS_URL}/{GROUP_ID}", json={"description": None}).json()
+        client.patch(GROUP_URL, json={"description": None}).json()
     ) == {"id": GROUP_ID, "warnings": []}
-    stored: dict[str, Any] = client.get(f"{RECORDS_URL}/{GROUP_ID}").json()
+    stored: dict[str, Any] = client.get(GROUP_URL).json()
     assert stored == {**GROUP, "name": "Tray", "@id": GROUP_ID}
 
-    unknown: Response = client.patch(
-        f"{RECORDS_URL}/{GROUP_ID}", json={"colour": "red"}
-    )
+    unknown: Response = client.patch(GROUP_URL, json={"colour": "red"})
     assert_problem(unknown, 422, "colour")
     # a merge patch may change links too, sent with its own media type
     put_record(client, ITEM_ID, LINKED_ITEM)

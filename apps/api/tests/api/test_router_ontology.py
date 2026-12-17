@@ -64,8 +64,10 @@ def test_the_ontology_tells_files_and_dependents(client: TestClient):
     assert classes["Machine"]["properties"]["identifier"]["required"] is False
     assert classes["AssemblyGroup"]["properties"]["identifier"]["required"] is True
     assert classes["KnowledgeItem"]["properties"]["appliesTo"]["multiValue"] is True
-    buckets = next(p for p in load_document()["@graph"] if p["@id"] == "og:buckets")
-    expected = [
+    buckets: dict[str, Any] = next(
+        p for p in load_document()["@graph"] if p["@id"] == "og:buckets"
+    )
+    expected: list[dict[str, str]] = [
         {
             "id": entry["id"].strip(),
             "displayName": entry["displayName"].strip(),
@@ -74,7 +76,7 @@ def test_the_ontology_tells_files_and_dependents(client: TestClient):
         for entry in buckets["enum"]
     ]
     for cls in ("KnowledgeItem", "Guideline"):
-        prop = classes[cls]["properties"]["buckets"]
+        prop: dict[str, Any] = classes[cls]["properties"]["buckets"]
         assert prop["multiValue"] is True
         assert prop["enum"] == expected
     assert client.get("/api/v1/ontology/buckets").json() == expected

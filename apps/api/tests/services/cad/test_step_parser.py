@@ -321,7 +321,7 @@ def test_unicode_product_name_survives_step_round_trip(
     assert model.occurrences[0].name == "Pièce 日本"
 
 
-def test_located_root_keeps_local_dimensions(builder: DocumentBuilder):
+def test_located_root_keeps_local_dimensions(builder: DocumentBuilder) -> None:
     transform = gp_Trsf()
     transform.SetTranslation(gp_Vec(100, 200, 300))
     builder.part("Located", box().Moved(TopLoc_Location(transform)))
@@ -334,7 +334,7 @@ def test_located_root_keeps_local_dimensions(builder: DocumentBuilder):
 
 def test_placed_roots_keep_local_boxes_and_skip_dropped_shapes(
     builder: DocumentBuilder,
-):
+) -> None:
     rotation = gp_Trsf()
     rotation.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), math.pi / 2)
     builder.part("Rotated", box().Moved(TopLoc_Location(rotation)))

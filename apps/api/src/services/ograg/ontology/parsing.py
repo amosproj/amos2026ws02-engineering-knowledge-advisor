@@ -15,6 +15,7 @@ from services.ograg.ontology.names import (
     DISPLAY_NAME,
     DOMAIN,
     ENUM,
+    ENUM_ID,
     JSONLD_GRAPH,
     JSONLD_ID,
     JSONLD_TYPE,
@@ -45,6 +46,18 @@ MODE_NAMES: set[str] = {mode.value for mode in SearchMode}
 VERSION_LENGTH: int = 12
 EDGE_TYPE_NAMES: set[str] = {edge.value for edge in EdgeType}
 
+PROPERTY_NAME_PATTERN: str = "{domain}.{name}"
+
+ERROR_CONFLICTING_ENUM_KEYS: str = (
+    f"{{key}} defines both {ENUM} and {OG_ALLOWED_VALUES}"
+)
+ERROR_BLANK_ENUM_ENTRY: str = (
+    f"{{key}} enum requires nonblank {ENUM_ID} and {DISPLAY_NAME}"
+)
+ERROR_INVALID_ENUM_ENTRY: str = "{key} enum needs either nonblank strings or objects"
+ERROR_DUPLICATE_ENUM_ID: str = "{key} enum has duplicate id {identifier!r}"
+ERROR_ENUM_NOT_LITERAL: str = "{domain}.{name} enum requires a literal range"
+ERROR_FLAG_NOT_BOOLEAN: str = "{domain}.{name} requires a boolean for {key}"
 ERROR_UNKNOWN_SEARCH_MODES: str = (
     "property {domain}.{name} has unknown search modes {modes}"
 )
@@ -153,26 +166,27 @@ def _parse_enum(
 ) -> tuple[str | EnumEntry, ...]:
     if ENUM not in item and OG_ALLOWED_VALUES not in item:
         return ()
-    key = f"{domain}.{name}"
+    key: str = PROPERTY_NAME_PATTERN.format(domain=domain, name=name)
     if ENUM in item and OG_ALLOWED_VALUES in item:
-        raise OntologyError(f"{key} defines both {ENUM} and {OG_ALLOWED_VALUES}")
-    values = item.get(ENUM, item.get(OG_ALLOWED_VALUES))
+        raise OntologyError(ERROR_CONFLICTING_ENUM_KEYS.format(key=key))
+    values: JsonValue = item.get(ENUM, item.get(OG_ALLOWED_VALUES))
     if not isinstance(values, list) or not values:
         raise OntologyError(
             ERROR_ALLOWED_VALUES_NOT_LIST.format(domain=domain, name=name, found=values)
         )
 
-    enriched = isinstance(values[0], dict)
+    enriched: bool = isinstance(values[0], dict)
     entries: list[str | EnumEntry] = []
     seen: set[str] = set()
     for value in values:
         if range_name in NUMBER_RANGES and type(value) in (int, float):
             value = str(value)
+        identifier: str
         if enriched and isinstance(value, dict):
-            identifier = _get_label(value, key, "id").strip()
-            label = _get_label(value, key, DISPLAY_NAME).strip()
+            identifier = _get_label(value, key, ENUM_ID).strip()
+            label: str = _get_label(value, key, DISPLAY_NAME).strip()
             if not identifier or not label:
-                raise OntologyError(f"{key} enum requires nonblank id and displayName")
+                raise OntologyError(ERROR_BLANK_ENUM_ENTRY.format(key=key))
             entries.append(
                 EnumEntry(identifier, label, _get_label(value, key, COMMENT))
             )
@@ -180,9 +194,11 @@ def _parse_enum(
             entries.append(value.strip())
             identifier = value.strip().casefold()
         else:
-            raise OntologyError(f"{key} enum needs either nonblank strings or objects")
+            raise OntologyError(ERROR_INVALID_ENUM_ENTRY.format(key=key))
         if identifier in seen:
-            raise OntologyError(f"{key} enum has duplicate id {identifier!r}")
+            raise OntologyError(
+                ERROR_DUPLICATE_ENUM_ID.format(key=key, identifier=identifier)
+            )
         seen.add(identifier)
     return tuple(entries)
 
@@ -331,18 +347,20 @@ class Declarations:
     def _parse_property_of(
         self, domain: str, name: str, item: Mapping[str, JsonValue]
     ) -> None:
-        range_name = _get_required_name(
+        range_name: str = _get_required_name(
             item, RANGE, ERROR_PROPERTY_WITHOUT_KEY.format(name=name, key=RANGE)
         )
         search: JsonValue = item.get(OG_SEARCH)
 
-        def flag(key: str) -> bool:
-            value = item.get(key, False)
+        def get_as_flag(key: str) -> bool:
+            value: JsonValue = item.get(key, False)
             if not isinstance(value, bool):
-                raise OntologyError(f"{domain}.{name} requires a boolean for {key}")
+                raise OntologyError(
+                    ERROR_FLAG_NOT_BOOLEAN.format(domain=domain, name=name, key=key)
+                )
             return value
 
-        prop = Property(
+        prop: Property = Property(
             name=name,
             domain=domain,
             range=range_name,
@@ -353,8 +371,8 @@ class Declarations:
             else self._parse_search_modes(domain, name, search),
             provenance=item.get(OG_PROVENANCE) is True,
             allowed=_parse_enum(item, domain, name, range_name),
-            multi_value=flag(OG_MULTI_VALUE),
-            required=flag(OG_REQUIRED),
+            multi_value=get_as_flag(OG_MULTI_VALUE),
+            required=get_as_flag(OG_REQUIRED),
             delete_with_parent=item.get(OG_DELETE_WITH_PARENT) is True,
             max_per_parent=self._parse_max_per_parent(domain, name, item),
             display_name=_get_label(item, name, DISPLAY_NAME),
@@ -515,7 +533,7 @@ class Declarations:
 
             if prop.allowed and prop.range not in LITERAL_RANGES:
                 raise OntologyError(
-                    f"{prop.domain}.{prop.name} enum requires a literal range"
+                    ERROR_ENUM_NOT_LITERAL.format(domain=prop.domain, name=prop.name)
                 )
 
             # only links have an edge type

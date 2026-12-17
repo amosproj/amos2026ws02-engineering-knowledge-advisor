@@ -22,6 +22,10 @@ if TYPE_CHECKING:  # at runtime it would be circular: model imports this module
 
 DROPPED_VALUE_SHOWN_LENGTH: int = 60
 
+ERROR_INVALID_VALUE: str = "{domain}.{name} {shown!r}: {reason}"
+ERROR_LIST_REQUIRED: str = "{domain}.{name} requires a list"
+ERROR_SINGLE_VALUE_REQUIRED: str = "{domain}.{name} requires a single value"
+ERROR_MISSING_REQUIRED_PROPERTY: str = "{domain}.{name} is required"
 ERROR_NOT_ALLOWED: str = "not one of {allowed}"
 ERROR_NOT_A_NUMBER: str = "not a number"
 WARNING_DROPPED_NODE: str = "dropped node of type {node_type!r}"
@@ -78,9 +82,14 @@ def _get_allowed_value(value: JsonValue, prop: Property) -> str:
                     return entry.id
             elif value.strip().casefold() == entry.casefold():
                 return entry
-    reason = ERROR_NOT_ALLOWED.format(allowed=", ".join(prop.allowed_ids))
+    reason: str = ERROR_NOT_ALLOWED.format(allowed=", ".join(prop.allowed_ids))
     raise RecordError(
-        f"{prop.domain}.{prop.name} {str(value)[:DROPPED_VALUE_SHOWN_LENGTH]!r}: {reason}"
+        ERROR_INVALID_VALUE.format(
+            domain=prop.domain,
+            name=prop.name,
+            shown=str(value)[:DROPPED_VALUE_SHOWN_LENGTH],
+            reason=reason,
+        )
     )
 
 
@@ -121,12 +130,16 @@ class _NodeValidator:
             if value is None:
                 continue
             if prop.multi_value != isinstance(value, list):
-                expected = "a list" if prop.multi_value else "a single value"
-                raise RecordError(f"{node_type}.{prop.name} requires {expected}")
+                error: str = (
+                    ERROR_LIST_REQUIRED
+                    if prop.multi_value
+                    else ERROR_SINGLE_VALUE_REQUIRED
+                )
+                raise RecordError(error.format(domain=node_type, name=prop.name))
 
             kept: list[JsonValue] = []
             for raw in to_list(value):
-                parsed = self._get_kept_value(raw, prop, drops)
+                parsed: JsonValue = self._get_kept_value(raw, prop, drops)
                 if parsed is not None:
                     kept.append(parsed)
             if prop.multi_value and (self.ontology.is_link(prop) or prop.allowed):
@@ -136,7 +149,11 @@ class _NodeValidator:
 
         for prop in self.ontology.get_properties_of(node_type):
             if prop.required and prop.name not in clean:
-                raise RecordError(f"{node_type}.{prop.name} is required")
+                raise RecordError(
+                    ERROR_MISSING_REQUIRED_PROPERTY.format(
+                        domain=node_type, name=prop.name
+                    )
+                )
             if prop.multi_value:
                 clean.setdefault(prop.name, [])
         return clean, drops
@@ -177,7 +194,9 @@ class _NodeValidator:
             {JSONLD_TYPE: prop.range, **value}, prop.range
         )
         warnings += child_warnings
-        has_properties = any(v != [] for k, v in child.items() if k != JSONLD_TYPE)
+        has_properties: bool = any(
+            v != [] for k, v in child.items() if k != JSONLD_TYPE
+        )
         return child if has_properties else None
 
     @staticmethod
@@ -198,7 +217,7 @@ class _NodeValidator:
             return None
 
         try:
-            text = str(value)
+            text: str = str(value)
             return _get_number(text) if prop.range in NUMBER_RANGES else text
         except ValueError as exc:
             shown = str(value)[:DROPPED_VALUE_SHOWN_LENGTH]

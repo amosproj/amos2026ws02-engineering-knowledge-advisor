@@ -69,6 +69,7 @@ OG_MAX_PER_PARENT: str = "og:maxPerParent"
 OG_SEARCH: str = "og:search"
 OG_PROVENANCE: str = "og:provenance"
 OG_ALLOWED_VALUES: str = "og:allowedValues"
+ENUM_ID: str = "id"
 ENUM: str = "enum"  # short name for og:allowedValues
 
 

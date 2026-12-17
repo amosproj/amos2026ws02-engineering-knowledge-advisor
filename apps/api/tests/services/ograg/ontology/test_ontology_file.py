@@ -7,7 +7,12 @@ from fakes import build_ontology_with, load_document, load_ontology
 from helpers import assert_mentions
 
 from services import JsonValue, SearchMode
-from services.ograg.ontology import Ontology, OntologyError, Property
+from services.ograg.ontology import (
+    Ontology,
+    OntologyError,
+    Property,
+    PropertyDescription,
+)
 
 # text property added to Machine, tests set its og:search
 NOTE: dict[str, Any] = {
@@ -392,8 +397,10 @@ def test_a_file_without_a_json_object_is_refused(tmp_path: Path):
         Ontology.load(path)
 
 
-def test_knowledge_item_schema():
-    fields = load_ontology().describe()["KnowledgeItem"].properties
+def test_knowledge_item_schema() -> None:
+    fields: dict[str, PropertyDescription] = (
+        load_ontology().describe()["KnowledgeItem"].properties
+    )
     assert set(fields) == {
         "statement",
         "buckets",
@@ -411,15 +418,15 @@ def test_knowledge_item_schema():
     assert fields["editorName"].search == fields["editorEmail"].search == ()
 
 
-def test_bucket_definitions_and_multiple_values():
-    graph = load_document()["@graph"]
+def test_bucket_definitions_and_multiple_values() -> None:
+    graph: list[dict[str, Any]] = load_document()["@graph"]
     assert {p["@id"] for p in graph if p.get("og:multiValue")} == {
         "og:buckets",
         "og:appliesTo",
         "og:appliesToMachine",
         "og:appliesToInstance",
     }
-    buckets = next(p for p in graph if p["@id"] == "og:buckets")
+    buckets: dict[str, Any] = next(p for p in graph if p["@id"] == "og:buckets")
     assert buckets["domain"] == ["og:KnowledgeItem", "og:Guideline"]
     assert buckets["range"] == "schema:Text"
     assert [entry["id"] for entry in buckets["enum"]] == [

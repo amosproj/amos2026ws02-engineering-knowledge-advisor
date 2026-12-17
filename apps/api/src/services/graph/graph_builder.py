@@ -40,7 +40,7 @@ class GraphBuilder:
     def __init__(self, ontology: Ontology, embedding_service: EmbeddingService) -> None:
         self.ontology = ontology
         self.embedding_service = embedding_service
-        self._enum_labels = {
+        self._enum_labels: dict[tuple[str, str, str], str] = {
             (prop.domain, prop.name, entry.id): entry.display_name
             for prop in ontology.properties.values()
             for entry in prop.allowed
@@ -168,7 +168,7 @@ class GraphBuilder:
             for pair_value in values:
                 if isinstance(pair_value, (str, int, float, bool)):
                     key: str = PROPERTY_KEY_PATTERN.format(cls=cls, name=prop.name)
-                    text = str(pair_value)
+                    text: str = str(pair_value)
                     property_pairs.append(
                         PropertyPair(
                             key=key,

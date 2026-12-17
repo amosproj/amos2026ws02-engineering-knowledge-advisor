@@ -39,6 +39,7 @@ from services.cad.model import CadDefinition, CadModel, CadOccurrence
 from services.catalog import CatalogService
 from services.ograg.ontology import Ontology
 from services.ograg.service import (
+    DeleteResult,
     OgRagService,
     ParentLimitError,
     RecordError,
@@ -232,7 +233,9 @@ def test_writes_join_the_callers_transaction_and_roll_back_with_it():
                 RecordError, match="AssemblyGroup.definedIn is required"
             ):
                 await service.delete_record(MACHINE_ID)
-            result = await service.delete_record(MACHINE_ID, delete_orphans=True)
+            result: DeleteResult = await service.delete_record(
+                MACHINE_ID, delete_orphans=True
+            )
             assert result.deleted_ids == [MACHINE_ID, GROUP_ID]
         finally:
             await engine.dispose()
@@ -323,7 +326,7 @@ def test_an_import_and_a_move_of_its_cad_file_agree_on_the_machine():
             )
             assert not any(isinstance(result, Exception) for result in results)
 
-            assemblies = [
+            assemblies: list[Record] = [
                 record
                 for record in await service.store.get_all_records()
                 if record.cls in ("AssemblyGroup", "AssemblyInstance")

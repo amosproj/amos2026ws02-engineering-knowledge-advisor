@@ -596,8 +596,8 @@ class OgRagService:
         for linking in await self._get_linking_records(
             id_to_delete, run.result.deleted_ids, tx
         ):
-            parent_links = self.ontology.get_parent_link_names(linking.cls)
-            loses_last_parent = set(_get_target_ids(linking, parent_links)) == {
+            parent_links: set[str] = self.ontology.get_parent_link_names(linking.cls)
+            loses_last_parent: bool = set(_get_target_ids(linking, parent_links)) == {
                 id_to_delete
             }
             if (
@@ -606,8 +606,9 @@ class OgRagService:
                 and linking.id not in run.ids_to_delete
             ):
                 run.ids_to_delete.append(linking.id)
+            unlinked: Record
             if linking.id in run.ids_to_delete:
-                links = tuple(
+                links: tuple[Link, ...] = tuple(
                     link for link in linking.links if link.target_id != id_to_delete
                 )
                 unlinked = replace(linking, links=links)

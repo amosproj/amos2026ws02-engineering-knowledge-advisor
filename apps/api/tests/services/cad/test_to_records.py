@@ -82,9 +82,10 @@ def test_unnamed_definition_takes_its_occurrence_name_and_may_have_no_size():
     assert "properties" not in groups[plate]
 
 
-def test_root_group_keeps_its_definition_size():
-    records = to_records(frame_model(), MACHINE_ID)
-    groups = of_type(records, "AssemblyGroup")
+def test_root_group_keeps_its_definition_size() -> None:
+    records: CadRecords = to_records(frame_model(), MACHINE_ID)
+    groups: dict[str, JsonObject] = of_type(records, "AssemblyGroup")
+    frame: str
     (frame,) = by_name(groups, "Frame")
     assert groups[frame]["properties"] == {
         "sizeX": 0.11,

@@ -107,7 +107,7 @@ def test_describe_lists_every_class_with_its_properties():
     assert item.properties["buckets"].enum
     assert item.properties["statement"].range == "Text"
 
-    guideline = described["Guideline"]
+    guideline: ClassDescription = described["Guideline"]
     assert guideline.guideline and guideline.extractable and guideline.record
     assert guideline.properties == {
         key: value for key, value in item.properties.items() if not value.link
@@ -115,7 +115,7 @@ def test_describe_lists_every_class_with_its_properties():
 
 
 def test_every_record_of_a_guideline_class_takes_the_guideline_lane():
-    onto = build_ontology_with(
+    onto: Ontology = build_ontology_with(
         {
             "@id": "og:AnotherRule",
             "@type": "rdfs:Class",
@@ -145,7 +145,7 @@ def test_every_record_of_a_guideline_class_takes_the_guideline_lane():
     assert Lane.FACT == "fact"  # members are plain strings
 
 
-def test_legacy_guideline_condition_is_ignored():
+def test_legacy_guideline_condition_is_ignored() -> None:
     document: dict[str, Any] = load_document()
     for entry in document["@graph"]:
         if entry["@id"] == "og:KnowledgeItem":

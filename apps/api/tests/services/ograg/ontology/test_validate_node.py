@@ -4,7 +4,7 @@ import pytest
 from fakes import build_ontology_with, load_ontology
 from helpers import assert_mentions
 
-from services import JsonValue, Link
+from services import JsonObject, JsonValue, Link
 from services.ograg.ontology import Ontology
 from services.ograg.service import RecordError
 
@@ -13,7 +13,7 @@ OTHER_GROUP_ID: str = "AG-2"
 ITEM_ID: str = "KI-1"
 MACHINE_NAME: str = "Robot cell"
 GROUP_NAME: str = "Gripper"
-GROUP = {
+GROUP: JsonObject = {
     "@type": "AssemblyGroup",
     "name": GROUP_NAME,
     "identifier": GROUP_ID,
@@ -69,6 +69,8 @@ def test_prefixed_types_and_keys_are_accepted():
 
 def test_unknown_properties_and_types_are_dropped_with_a_warning():
     onto: Ontology = load_ontology()
+    graph: JsonObject
+    warnings: list[str]
     graph, warnings = onto.validate_node({**GROUP, "colour": "red"})
     assert graph == GROUP
     assert len(warnings) == 1
@@ -81,8 +83,8 @@ def test_unknown_properties_and_types_are_dropped_with_a_warning():
     assert_mentions(unknown_warnings[0], "Spaceship")
 
 
-def test_simple_enum_values_are_matched_ignoring_case_and_others_refused():
-    status = {
+def test_simple_enum_values_are_matched_ignoring_case_and_others_refused() -> None:
+    status: JsonObject = {
         "@id": "og:status",
         "@type": "rdf:Property",
         "domain": ["og:AssemblyGroup", "og:AssemblyProperties"],
@@ -90,7 +92,9 @@ def test_simple_enum_values_are_matched_ignoring_case_and_others_refused():
         "enum": ["in review", "approved"],
         "og:multiValue": False,
     }
-    onto = build_ontology_with(status)
+    onto: Ontology = build_ontology_with(status)
+    graph: JsonObject
+    warnings: list[str]
     graph, warnings = onto.validate_node(
         {
             **GROUP,
@@ -139,6 +143,8 @@ def test_strip_text():
 
 @pytest.mark.parametrize("blank", ["  ", "\n\t"])
 def test_drop_blank_text(blank: JsonValue):
+    graph: JsonObject
+    warnings: list[str]
     graph, warnings = validate_payload(blank)
     assert "properties" not in graph  # nothing else was left in it
     assert warnings == []
@@ -160,7 +166,7 @@ def test_text_is_kept_as_given_the_store_decides_what_it_can_store():
 
 
 def test_strip_nested_text_and_lists():
-    note = {
+    note: JsonObject = {
         "@id": "og:note",
         "@type": "rdf:Property",
         "domain": "og:AssemblyProperties",
@@ -168,9 +174,11 @@ def test_strip_nested_text_and_lists():
         "og:required": True,
         "range": "schema:Text",
     }
-    onto = build_ontology_with(note)
+    onto: Ontology = build_ontology_with(note)
     with pytest.raises(RecordError, match="AssemblyProperties.note is required"):
         onto.validate_node({**GROUP, "properties": {"note": [" "]}})
+    graph: JsonObject
+    warnings: list[str]
     graph, warnings = onto.validate_node(
         {
             **GROUP,

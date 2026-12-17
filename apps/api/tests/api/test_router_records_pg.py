@@ -40,6 +40,7 @@ from services.postgres.upload_store import PgUploadStore
 pytestmark = needs_database
 
 RECORDS_URL: str = "/api/v1/records"
+RECORD_URL_PATTERN: str = f"{RECORDS_URL}/{{record_id}}"
 PROBLEM_JSON: str = "application/problem+json"
 SIZE: int = 300
 
@@ -240,7 +241,8 @@ def test_records_can_be_created_listed_changed_and_deleted(client: TestClient):
         f"{RECORDS_URL}/{machine_id}", json={"customer": "ACME", "name": "Cell"}
     )
     assert changed.status_code == 200
-    rejected = client.patch(f"{RECORDS_URL}/{group_id}", json={"identifier": None})
+    group_url: str = RECORD_URL_PATTERN.format(record_id=group_id)
+    rejected: Response = client.patch(group_url, json={"identifier": None})
     assert_problem(rejected, 422, None)
 
     view: dict[str, Any] = get_view(client, machine_id)
@@ -249,10 +251,10 @@ def test_records_can_be_created_listed_changed_and_deleted(client: TestClient):
     [group] = view["children"]
     assert group["@id"] == group_id and group["identifier"] == "AG-01"
 
-    assert client.delete(f"{RECORDS_URL}/{group_id}").status_code == 200
+    assert client.delete(group_url).status_code == 200
     assert client.delete(f"{RECORDS_URL}/{machine_id}").status_code == 200
     assert_problem(client.get(f"{RECORDS_URL}/{machine_id}"), 404, None)
-    assert_problem(client.get(f"{RECORDS_URL}/{group_id}"), 404, None)
+    assert_problem(client.get(group_url), 404, None)
     blank: Response = client.post(RECORDS_URL, json={"@type": "Machine", "name": " "})
     assert_problem(blank, 422, None)
 

@@ -13,7 +13,7 @@ from fakes import (
 from helpers import assert_mentions
 
 from services import ConflictError, JsonValue, Record, Tx, UnstorableValueError
-from services.ograg.ontology import Ontology
+from services.ograg.ontology import Ontology, Property
 from services.ograg.service import (
     DeleteResult,
     OgRagService,
@@ -83,7 +83,7 @@ async def get_stored_record(service: OgRagService, record_id: str) -> Record:
 
 
 async def create_loaded_service(ontology: Ontology | None = None) -> OgRagService:
-    service = make_service(ontology)
+    service: OgRagService = make_service(ontology)
     await service.upsert_record(MACHINE_ID, MACHINE)
     await service.upsert_record(GROUP_ID, GROUP)
     await service.upsert_record(INSTANCE_ID, INSTANCE)
@@ -116,7 +116,7 @@ async def test_returned_records_have_id():
 async def test_type_defaults_to_the_anchor_class():
     service: OgRagService = make_service()
     await service.upsert_record(MACHINE_ID, MACHINE)
-    group = GROUP.copy()
+    group: dict[str, Any] = GROUP.copy()
     del group["@type"]
     await service.upsert_record(GROUP_ID, group)
     assert (await get_stored_record(service, GROUP_ID)).cls == "AssemblyGroup"
@@ -147,7 +147,7 @@ async def test_records_that_do_not_fit_are_refused(
 )
 async def test_a_required_name_cannot_be_replaced_by_an_identifier(
     fields: dict[str, Any],
-):
+) -> None:
     service: OgRagService = make_service()
     group: dict[str, Any] = {
         "@type": "AssemblyGroup",
@@ -326,9 +326,13 @@ async def test_a_cad_file_moves_only_to_a_machine_without_one():
 async def test_an_instance_cannot_become_its_own_ancestor(
     record_id: str, parent_ids: list[JsonValue]
 ):
-    onto = load_ontology()
-    part_of = replace(onto.properties["AssemblyInstance", "partOf"], multi_value=True)
-    service = await create_loaded_service(onto.copy_with_changes(add=[part_of]))
+    onto: Ontology = load_ontology()
+    part_of: Property = replace(
+        onto.properties["AssemblyInstance", "partOf"], multi_value=True
+    )
+    service: OgRagService = await create_loaded_service(
+        onto.copy_with_changes(add=[part_of])
+    )
     await service.upsert_record("AI-2", instance("Gripper", [INSTANCE_ID]))
     await service.upsert_record("AI-3", instance("Finger", ["AI-2"]))
     with pytest.raises(RecordError) as raised:

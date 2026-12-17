@@ -18,6 +18,7 @@ from services.catalog.records import (
     update_record,
 )
 from services.catalog.service import get_files_status
+from services.ograg.ontology import Ontology, Property
 from services.ograg.service import (
     DeleteResult,
     OgRagService,
@@ -276,9 +277,9 @@ def test_the_files_status_is_the_most_urgent_upload_status():
 
 
 async def test_a_status_counts_only_the_file_records_pointing_straight_at_the_record():
-    onto = build_ontology_with(PART_OF_GROUP)
-    part_of = replace(onto.properties["CadFile", "partOf"], required=False)
-    ograg = make_service(onto.copy_with_changes(add=[part_of]))
+    onto: Ontology = build_ontology_with(PART_OF_GROUP)
+    part_of: Property = replace(onto.properties["CadFile", "partOf"], required=False)
+    ograg: OgRagService = make_service(onto.copy_with_changes(add=[part_of]))
     machine_id, group_id, _ = await create_tree(ograg)
     group_file_id, _ = await create_record(
         ograg,
@@ -401,9 +402,11 @@ async def test_a_record_never_appears_below_itself():
 
 
 async def test_a_record_with_another_parent_left_is_kept_with_what_hangs_below_it():
-    onto = load_ontology()
-    part_of = replace(onto.properties["AssemblyInstance", "partOf"], multi_value=True)
-    ograg = make_service(onto.copy_with_changes(add=[part_of]))
+    onto: Ontology = load_ontology()
+    part_of: Property = replace(
+        onto.properties["AssemblyInstance", "partOf"], multi_value=True
+    )
+    ograg: OgRagService = make_service(onto.copy_with_changes(add=[part_of]))
     machine_id, group_id, _ = await create_tree(ograg)
     root_id: str = await add_instance(ograg, "Tray:1", group_id, rootOf=machine_id)
     first_id: str = await add_instance(ograg, "Gripper:1", group_id, partOf=[root_id])
@@ -447,7 +450,7 @@ async def test_an_import_stores_the_tree_under_the_cad_files_machine():
     ograg: OgRagService = make_service()
     machine_id, _, cad_file_id = await create_tree(ograg)
     await update_record(ograg, TX, machine_id, {"customer": "ACME"})
-    before = await get_record(ograg, TX, machine_id)
+    before: Record = await get_record(ograg, TX, machine_id)
 
     warnings: list[str] = await make_catalog(ograg).import_cad_file_tree(
         TX, cad_file_id, cad_model("A")
