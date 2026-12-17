@@ -173,7 +173,7 @@ class Indexer:
             entry_ids: list[int] = [entry.id for entry in record_entries]
             try:
                 await self._beat_while(
-                    index.index_records([record_id], fence=self._ensure_lead)
+                    index.index_records([record_id], check_lead=self._check_lead)
                 )
             except LeadLostError:
                 raise
@@ -214,14 +214,14 @@ class Indexer:
         self._next_prune = now + self.settings.prune_interval_seconds
 
     async def prune_index(self) -> None:
-        """Deletes hypernodes no fact uses, then vectors no hypernode uses, behind the same fence as the facts.
+        """Deletes hypernodes no fact uses, then vectors no hypernode uses, after a lead check as for the facts.
 
         Raises:
             LeadLostError: this worker no longer leads. Nothing is pruned.
         """
         nodes: int
         vectors: int
-        nodes, vectors = await self._beat_while(self._prune_behind_fence())
+        nodes, vectors = await self._beat_while(self._prune_after_lead_check())
         if nodes or vectors:
             logger.info(LOG_PRUNED.format(nodes=nodes, vectors=vectors))
 
@@ -275,21 +275,21 @@ class Indexer:
             raise
         return task.result()
 
-    async def _prune_behind_fence(self) -> tuple[int, int]:
+    async def _prune_after_lead_check(self) -> tuple[int, int]:
         """Returns the counts of pruned hypernodes and vectors.
 
         Raises:
             LeadLostError: this worker no longer leads. Nothing is pruned.
         """
-        # one transaction behind the fence, so a former leader cannot prune what a new leader is writing
+        # lead check and prune in one transaction, so a former leader cannot prune what a new leader is writing
         async with get_transaction(self.queue.sessions, None) as tx:
-            await self._ensure_lead(tx)
+            await self._check_lead(tx)
             return (
                 await self.graph.prune_nodes(tx),
                 await self.vectors.prune_vectors(tx),
             )
 
-    async def _ensure_lead(self, tx: Tx) -> None:
+    async def _check_lead(self, tx: Tx) -> None:
         """Lets the facts be written only by the indexer whose backend still holds the lead.
 
         Raises:

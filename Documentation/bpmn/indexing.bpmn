@@ -7,7 +7,7 @@
     <bpmn:documentation>Search indexer (2026-12-13): every worker runs it, one of them leads. The leader indexes the records that the Records API and the CAD import queued in the same transaction as their change. Settings and logs: apps/api/README.md.</bpmn:documentation>
     <bpmn:participant id="P_indexer" name="Worker: indexer" processRef="Proc_indexer" />
     <bpmn:textAnnotation id="A_index">
-      <bpmn:text>Embeds without a transaction, then writes the facts in one transaction behind the fence.</bpmn:text>
+      <bpmn:text>Reads, embeds, checks lead, writes facts and vectors</bpmn:text>
     </bpmn:textAnnotation>
     <bpmn:textAnnotation id="A_prune">
       <bpmn:text>PRUNE_INTERVAL_SECONDS</bpmn:text>
@@ -600,7 +600,7 @@
         <di:waypoint x="2600" y="885" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="A_index_as_di" bpmnElement="A_index_as">
-        <di:waypoint x="1810" y="463" />
+        <di:waypoint x="1810" y="453" />
         <di:waypoint x="1810" y="470" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNShape id="A_prune_di" bpmnElement="A_prune">
@@ -612,7 +612,7 @@
         <di:waypoint x="2660" y="790" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNShape id="A_index_di" bpmnElement="A_index">
-        <dc:Bounds x="1690" y="420" width="260" height="43" />
+        <dc:Bounds x="1720" y="410" width="179" height="43" />
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="A_claim_di" bpmnElement="A_claim">

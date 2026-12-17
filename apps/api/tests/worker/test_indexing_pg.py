@@ -452,7 +452,7 @@ def test_a_worker_without_the_lead_does_not_wait_while_the_leader_writes():
             bench: Bench = await create_bench(engine)
             follower: Bench = await create_bench(engine, lead=False)
             async with bench.sessions() as session, session.begin():
-                await bench.indexer._ensure_lead(session)
+                await bench.indexer._check_lead(session)
                 assert not await asyncio.wait_for(
                     follower.indexer.take_lead(engine), FINISH_SECONDS
                 )
@@ -466,7 +466,7 @@ def test_a_takeover_waits_for_the_write_of_the_former_leader():
             bench: Bench = await create_bench(engine)
             successor: Bench = await create_bench(engine, lead=False)
             async with bench.sessions() as session, session.begin():
-                await bench.indexer._ensure_lead(session)
+                await bench.indexer._check_lead(session)
                 await terminate_leader(engine, bench.indexer.leader_pid)
                 takeover: asyncio.Task[bool] = asyncio.create_task(
                     successor.indexer.take_lead(engine)
