@@ -324,6 +324,7 @@ async def test_mistral_stream_omits_empty_chunks_but_keeps_answer_and_finish() -
     assert [chunk.content for chunk in chunks] == ["Hello", ""]
     assert chunks[-1].finish_reason == "stop"
 
+
 @pytest.mark.anyio
 @pytest.mark.parametrize(
     ("status_code", "message", "error"),
