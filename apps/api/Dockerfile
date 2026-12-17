@@ -16,7 +16,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Run as a non-root user that owns /app, files are written as this user so no chown layer copies them
 RUN useradd --create-home --uid 1000 appuser \
-    && mkdir /app && chown appuser:appuser /app
+    && mkdir /app /tmp/worker-heartbeats \
+    && chown appuser:appuser /app /tmp/worker-heartbeats \
+    && chmod 700 /tmp/worker-heartbeats
 USER appuser
 
 # Set the application directory

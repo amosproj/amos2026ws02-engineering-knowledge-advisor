@@ -5,14 +5,14 @@ Run with `python -m worker`. See the "Storage and background jobs" section of th
 
 import asyncio
 import logging
-import os
 import signal
-import stat
+import tempfile
 import threading
 import time
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
+from typing import IO
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -48,7 +48,7 @@ PROCESSING_POLL_SECONDS: int = 2
 RETRY_PAUSE_SECONDS: int = 30
 CLEANUP_INTERVAL_SECONDS: int = 60 * 60
 
-HEARTBEAT_FILE: Path = Path("/tmp/worker-heartbeat")
+HEARTBEAT_DIR: Path = Path("/tmp/worker-heartbeats")
 HEARTBEAT_INTERVAL_SECONDS: int = 10
 HEARTBEAT_STALE_SECONDS: int = 45
 
@@ -66,28 +66,8 @@ stopping = threading.Event()
 class Heartbeat:
     """Touch a file regularly so the container healthcheck can tell every loop is alive."""
 
-    def __init__(self, path: Path, loops: int) -> None:
-        nofollow: int | None = getattr(os, "O_NOFOLLOW", None)
-        effective_uid: Callable[[], int] | None = getattr(os, "geteuid", None)
-        if nofollow is None or effective_uid is None:
-            raise RuntimeError("Secure heartbeat files require POSIX no-follow support")
-        self._fd: int = os.open(
-            path,
-            os.O_CREAT | os.O_WRONLY | getattr(os, "O_NONBLOCK", 0) | nofollow,
-            0o600,
-        )
-        try:
-            file_info = os.fstat(self._fd)
-            if (
-                not stat.S_ISREG(file_info.st_mode)
-                or file_info.st_uid != effective_uid()
-                or file_info.st_nlink != 1
-            ):
-                raise OSError(f"Unsafe heartbeat file: {path}")
-            os.fchmod(self._fd, 0o600)
-        except BaseException:
-            os.close(self._fd)
-            raise
+    def __init__(self, file: IO[str], loops: int) -> None:
+        self._file = file
         self._last = 0.0
         self._last_seen: list[float] = [time.monotonic()] * loops
 
@@ -97,11 +77,10 @@ class Heartbeat:
         if now - self._last >= HEARTBEAT_INTERVAL_SECONDS and all(
             now - seen < HEARTBEAT_STALE_SECONDS for seen in self._last_seen
         ):
-            os.utime(self._fd)
+            self._file.seek(0)
+            self._file.write("alive")
+            self._file.flush()
             self._last = now
-
-    def close(self) -> None:
-        os.close(self._fd)
 
 
 async def run() -> None:
@@ -111,42 +90,40 @@ async def run() -> None:
     ograg: OgRagService = create_ograg_service(settings, sessions)
     catalog: CatalogService = create_catalog_service(settings, ograg)
     jobs: int = settings.cad_queue.max_concurrent_jobs
-    heartbeat: Heartbeat | None = None
     try:
-        heartbeat = Heartbeat(HEARTBEAT_FILE, jobs + 2)
-        indexer: Indexer = _create_indexer(
-            settings,
-            create_read_committed_sessionmaker(engine),
-            ograg,
-            partial(heartbeat.beat, jobs + 1),
-        )
-        async with asyncio.TaskGroup() as tasks:
-            tasks.create_task(
-                _run_cleanup_loop(
-                    sessions,
-                    create_read_only_sessionmaker(engine),
-                    catalog,
-                    partial(heartbeat.beat, jobs),
-                )
+        with tempfile.NamedTemporaryFile(
+            mode="w", prefix="heartbeat-", dir=HEARTBEAT_DIR
+        ) as heartbeat_file:
+            heartbeat = Heartbeat(heartbeat_file.file, jobs + 2)
+            indexer: Indexer = _create_indexer(
+                settings,
+                create_read_committed_sessionmaker(engine),
+                ograg,
+                partial(heartbeat.beat, jobs + 1),
             )
-            tasks.create_task(run_indexer(engine, indexer, stopping))
-            for job in range(jobs):
+            async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(
-                    _run_jobs(
-                        engine,
+                    _run_cleanup_loop(
                         sessions,
+                        create_read_only_sessionmaker(engine),
                         catalog,
-                        settings,
-                        stopping,
-                        partial(heartbeat.beat, job),
+                        partial(heartbeat.beat, jobs),
                     )
                 )
+                tasks.create_task(run_indexer(engine, indexer, stopping))
+                for job in range(jobs):
+                    tasks.create_task(
+                        _run_jobs(
+                            engine,
+                            sessions,
+                            catalog,
+                            settings,
+                            stopping,
+                            partial(heartbeat.beat, job),
+                        )
+                    )
     finally:
-        try:
-            await engine.dispose()
-        finally:
-            if heartbeat is not None:
-                heartbeat.close()
+        await engine.dispose()
     logger.info(LOG_WORKER_STOPPED)
 
 

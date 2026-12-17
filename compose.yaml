@@ -165,8 +165,8 @@ services:
       migrate:
         condition: service_completed_successfully
     healthcheck:
-      # The worker touches this file at least every 10 s while its loop is alive
-      test: ["CMD-SHELL", "find /tmp/worker-heartbeat -mmin -1 | grep -q ."]
+      # The worker updates a heartbeat file at least every 10 s while its loop is alive
+      test: ["CMD-SHELL", "find /tmp/worker-heartbeats -maxdepth 1 -type f -name 'heartbeat-*' -mmin -1 | grep -q ."]
       interval: 30s
       timeout: 5s
       retries: 3
