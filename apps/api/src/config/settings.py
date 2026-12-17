@@ -44,7 +44,6 @@ class LLMProviderName(StrEnum):
     MISTRAL = "mistral"
     OLLAMA = "ollama"
     AZURE_OPENAI = "azure_openai"
-    HETZNER = "hetzner"
 
 
 class LLMProviderSettings(BaseModel):
@@ -177,7 +176,6 @@ class Settings(BaseSettings):
     llm_mistral: LLMProviderSettings = Field(default_factory=LLMProviderSettings)
     llm_ollama: LLMProviderSettings = Field(default_factory=LLMProviderSettings)
     llm_azure_openai: LLMProviderSettings = Field(default_factory=LLMProviderSettings)
-    llm_hetzner: LLMProviderSettings = Field(default_factory=LLMProviderSettings)
 
     @model_validator(mode="after")
     def validate_llm_configuration(self) -> Settings:
@@ -214,7 +212,6 @@ class Settings(BaseSettings):
             LLMProviderName.MISTRAL: self.llm_mistral,
             LLMProviderName.OLLAMA: self.llm_ollama,
             LLMProviderName.AZURE_OPENAI: self.llm_azure_openai,
-            LLMProviderName.HETZNER: self.llm_hetzner,
         }
 
 

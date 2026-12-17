@@ -12,8 +12,7 @@ HTTP client.
 - `services/llm_service.py` defines the `LLMService` protocol, the validated chat,
   tool, usage, response, and provider metadata models, and the LLM errors.
 - `services/llm/providers/` adapts OpenAI, Anthropic, Google Gemini, Mistral,
-  Ollama, Azure OpenAI, and Hetzner Inference HTTP APIs to the `LLMProvider`
-  protocol.
+  Ollama, and Azure OpenAI HTTP APIs to the `LLMProvider` protocol.
 - `services/llm/service.py` resolves enabled providers and models and provides
   completion and model-list operations.
 - `services/harness` is the agent harness: it calls `LLMService` with the tools
@@ -35,15 +34,14 @@ optional.
 All settings use the existing `API_` environment prefix. Provider-specific values
 are nested with `__`:
 
-| Provider          | Environment variables                                                                                                                                                                                               |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| OpenAI            | `API_LLM_OPENAI__ENABLED`, `API_LLM_OPENAI__API_KEY`, `API_LLM_OPENAI__BASE_URL`, `API_LLM_OPENAI__DEFAULT_MODEL`, `API_LLM_OPENAI__MODELS`, `API_LLM_OPENAI__TIMEOUT_SECONDS`, `API_LLM_OPENAI__OPTIONS`                                     |
-| Anthropic         | `API_LLM_ANTHROPIC__ENABLED`, `API_LLM_ANTHROPIC__API_KEY`, `API_LLM_ANTHROPIC__BASE_URL`, `API_LLM_ANTHROPIC__DEFAULT_MODEL`, `API_LLM_ANTHROPIC__MODELS`, `API_LLM_ANTHROPIC__TIMEOUT_SECONDS`, `API_LLM_ANTHROPIC__OPTIONS`                   |
-| Google Gemini     | `API_LLM_GOOGLE__ENABLED`, `API_LLM_GOOGLE__API_KEY`, `API_LLM_GOOGLE__BASE_URL`, `API_LLM_GOOGLE__DEFAULT_MODEL`, `API_LLM_GOOGLE__MODELS`, `API_LLM_GOOGLE__TIMEOUT_SECONDS`, `API_LLM_GOOGLE__OPTIONS`                                     |
-| Mistral           | `API_LLM_MISTRAL__ENABLED`, `API_LLM_MISTRAL__API_KEY`, `API_LLM_MISTRAL__BASE_URL`, `API_LLM_MISTRAL__DEFAULT_MODEL`, `API_LLM_MISTRAL__MODELS`, `API_LLM_MISTRAL__TIMEOUT_SECONDS`, `API_LLM_MISTRAL__OPTIONS`                               |
-| Ollama            | `API_LLM_OLLAMA__ENABLED`, `API_LLM_OLLAMA__BASE_URL`, `API_LLM_OLLAMA__DEFAULT_MODEL`, `API_LLM_OLLAMA__MODELS`, `API_LLM_OLLAMA__TIMEOUT_SECONDS`, `API_LLM_OLLAMA__OPTIONS`                                                                |
-| Azure OpenAI      | `API_LLM_AZURE_OPENAI__ENABLED`, `API_LLM_AZURE_OPENAI__API_KEY`, `API_LLM_AZURE_OPENAI__BASE_URL`, `API_LLM_AZURE_OPENAI__DEFAULT_MODEL`, `API_LLM_AZURE_OPENAI__MODELS`, `API_LLM_AZURE_OPENAI__TIMEOUT_SECONDS`, `API_LLM_AZURE_OPENAI__OPTIONS` |
-| Hetzner Inference | `API_LLM_HETZNER__ENABLED`, `API_LLM_HETZNER__API_KEY`, `API_LLM_HETZNER__BASE_URL`, `API_LLM_HETZNER__DEFAULT_MODEL`, `API_LLM_HETZNER__MODELS`, `API_LLM_HETZNER__TIMEOUT_SECONDS`, `API_LLM_HETZNER__OPTIONS`                               |
+| Provider      | Environment variables                                                                                                                                                                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenAI        | `API_LLM_OPENAI__ENABLED`, `API_LLM_OPENAI__API_KEY`, `API_LLM_OPENAI__BASE_URL`, `API_LLM_OPENAI__DEFAULT_MODEL`, `API_LLM_OPENAI__MODELS`, `API_LLM_OPENAI__TIMEOUT_SECONDS`, `API_LLM_OPENAI__OPTIONS`                                     |
+| Anthropic     | `API_LLM_ANTHROPIC__ENABLED`, `API_LLM_ANTHROPIC__API_KEY`, `API_LLM_ANTHROPIC__BASE_URL`, `API_LLM_ANTHROPIC__DEFAULT_MODEL`, `API_LLM_ANTHROPIC__MODELS`, `API_LLM_ANTHROPIC__TIMEOUT_SECONDS`, `API_LLM_ANTHROPIC__OPTIONS`                   |
+| Google Gemini | `API_LLM_GOOGLE__ENABLED`, `API_LLM_GOOGLE__API_KEY`, `API_LLM_GOOGLE__BASE_URL`, `API_LLM_GOOGLE__DEFAULT_MODEL`, `API_LLM_GOOGLE__MODELS`, `API_LLM_GOOGLE__TIMEOUT_SECONDS`, `API_LLM_GOOGLE__OPTIONS`                                     |
+| Mistral       | `API_LLM_MISTRAL__ENABLED`, `API_LLM_MISTRAL__API_KEY`, `API_LLM_MISTRAL__BASE_URL`, `API_LLM_MISTRAL__DEFAULT_MODEL`, `API_LLM_MISTRAL__MODELS`, `API_LLM_MISTRAL__TIMEOUT_SECONDS`, `API_LLM_MISTRAL__OPTIONS`                               |
+| Ollama        | `API_LLM_OLLAMA__ENABLED`, `API_LLM_OLLAMA__BASE_URL`, `API_LLM_OLLAMA__DEFAULT_MODEL`, `API_LLM_OLLAMA__MODELS`, `API_LLM_OLLAMA__TIMEOUT_SECONDS`, `API_LLM_OLLAMA__OPTIONS`                                                                |
+| Azure OpenAI  | `API_LLM_AZURE_OPENAI__ENABLED`, `API_LLM_AZURE_OPENAI__API_KEY`, `API_LLM_AZURE_OPENAI__BASE_URL`, `API_LLM_AZURE_OPENAI__DEFAULT_MODEL`, `API_LLM_AZURE_OPENAI__MODELS`, `API_LLM_AZURE_OPENAI__TIMEOUT_SECONDS`, `API_LLM_AZURE_OPENAI__OPTIONS` |
 
 Set `API_LLM_DEFAULT_PROVIDER` to a supported, enabled provider to use it when
 internal code omits `provider`. The provider `DEFAULT_MODEL` is the fallback when
@@ -53,21 +51,6 @@ require an API key. `OPTIONS` accepts a JSON object of provider-specific options
 Azure's `api_version` option defaults to `2024-10-21`.
 `MODELS` accepts a JSON array of additional model identifiers. Chat requests may
 use only the provider's `DEFAULT_MODEL` or a model listed in `MODELS`. For example:
-
-```dotenv
-API_LLM_HETZNER__DEFAULT_MODEL=Qwen/Qwen3.6-35B-A3B-FP8
-API_LLM_HETZNER__MODELS=["Qwen3.8-27B"]
-```
-
-Hetzner defaults to `https://inference.hetzner.com/api/v1` and uses a bearer
-token. Its model list is queried from the provider's `/models` endpoint.
-
-Hetzner describes Inference as experimental and does not guarantee availability
-or performance; it is not intended for production environments. Review
-[Hetzner's Inference documentation](https://docs.hetzner.com/general/company-and-policy/experiments/inference/)
-and applicable model licenses before use. The provider currently documents
-`Qwen/Qwen3.6-35B-A3B-FP8` and `Qwen3.8-27B`, but the live `/models` response is
-the definitive list and can change.
 
 When the API runs in Docker Desktop on Windows or macOS and Ollama runs directly
 on the host, set `API_LLM_OLLAMA__BASE_URL=http://host.docker.internal:11434`.
@@ -92,15 +75,6 @@ API_LLM_DEFAULT_PROVIDER=google
 API_LLM_GOOGLE__ENABLED=true
 API_LLM_GOOGLE__API_KEY=<secret-from-your-secret-store>
 API_LLM_GOOGLE__DEFAULT_MODEL=gemini-2.0-flash
-```
-
-To use Hetzner instead, set its token and model and select it as the default:
-
-```dotenv
-API_LLM_DEFAULT_PROVIDER=hetzner
-API_LLM_HETZNER__ENABLED=true
-API_LLM_HETZNER__API_KEY=<secret-from-your-secret-store>
-API_LLM_HETZNER__DEFAULT_MODEL=Qwen/Qwen3.6-35B-A3B-FP8
 ```
 
 Never put production API keys in `.env.example`, source control, or client-side
