@@ -31,12 +31,6 @@ function disableTransitionsTemporarily() {
     }
 }
 
-function isEditableTarget(target: EventTarget | null) {
-    if (!(target instanceof HTMLElement)) return false
-    if (target.isContentEditable) return true
-    return target.closest("input, textarea, select, [contenteditable='true']") !== null
-}
-
 function applyTheme(theme: Theme) {
     const root = document.documentElement
     const restoreTransitions = disableTransitionsTemporarily()
@@ -46,7 +40,7 @@ function applyTheme(theme: Theme) {
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-    const { settings, update } = useSettings()
+    const { settings } = useSettings()
     const theme = settings.theme
 
     React.useEffect(() => {
@@ -58,20 +52,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         mediaQuery.addEventListener('change', handleChange)
         return () => mediaQuery.removeEventListener('change', handleChange)
     }, [theme])
-
-    React.useEffect(() => {
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
-            if (isEditableTarget(event.target)) return
-            if (event.key.toLowerCase() !== 'd') return
-
-            const shown = theme === 'system' ? getSystemTheme() : theme
-            update({ theme: shown === 'dark' ? 'light' : 'dark' })
-        }
-
-        window.addEventListener('keydown', handleKeyDown)
-        return () => window.removeEventListener('keydown', handleKeyDown)
-    }, [theme, update])
 
     return children
 }
