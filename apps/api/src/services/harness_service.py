@@ -1,19 +1,42 @@
 from abc import abstractmethod
 from collections.abc import AsyncGenerator
+from enum import StrEnum
 from typing import Annotated, Literal, Protocol
 
 from pydantic import BaseModel, Field
 
 from services.json_types import JsonObject
-from services.llm_service import MessageContent, TokenUsage, ToolCall, ToolDefinition
+from services.llm_service import (
+    LLMErrorCode,
+    MessageContent,
+    MessageRole,
+    TokenUsage,
+    ToolCall,
+    ToolDefinition,
+)
 
-INTERNAL_ERROR_CODE: str = "harness_failed"
 INTERNAL_ERROR_DETAIL: str = "The answer could not be completed."
 MAX_HISTORY_MESSAGES: int = 40
 
 
+class HarnessEventType(StrEnum):
+    """Names of the streamed events, in the order the API description lists them."""
+
+    HARNESS_REASONING = "harness_reasoning"
+    TOOL_CALL = "tool_call"
+    TOOL_RESULT = "tool_result"
+    TEXT = "text"
+    DONE = "done"
+    ERROR = "error"
+
+
+class HarnessErrorCode(StrEnum):
+    HARNESS_FAILED = "harness_failed"
+    MAX_STEPS_EXCEEDED = "max_steps_exceeded"
+
+
 class HistoryMessage(BaseModel):
-    role: Literal["user", "assistant"]
+    role: Literal[MessageRole.USER, MessageRole.ASSISTANT]
     content: MessageContent
 
 
@@ -28,31 +51,33 @@ class HarnessRequest(BaseModel):
 
 
 class TextEvent(BaseModel):
-    type: Literal["text"] = "text"
+    type: Literal[HarnessEventType.TEXT] = HarnessEventType.TEXT
     content: str
 
 
 class HarnessReasoningEvent(BaseModel):
-    type: Literal["harness_reasoning"] = "harness_reasoning"
+    type: Literal[HarnessEventType.HARNESS_REASONING] = (
+        HarnessEventType.HARNESS_REASONING
+    )
     content: str
 
 
 class ToolCallEvent(BaseModel):
-    type: Literal["tool_call"] = "tool_call"
+    type: Literal[HarnessEventType.TOOL_CALL] = HarnessEventType.TOOL_CALL
     call_id: str
     name: str
     arguments: JsonObject
 
 
 class ToolResultEvent(BaseModel):
-    type: Literal["tool_result"] = "tool_result"
+    type: Literal[HarnessEventType.TOOL_RESULT] = HarnessEventType.TOOL_RESULT
     call_id: str
     content: str
     is_error: bool = False
 
 
 class DoneEvent(BaseModel):
-    type: Literal["done"] = "done"
+    type: Literal[HarnessEventType.DONE] = HarnessEventType.DONE
     provider: str
     model: str
     finish_reason: str | None = None
@@ -60,8 +85,8 @@ class DoneEvent(BaseModel):
 
 
 class ErrorEvent(BaseModel):
-    type: Literal["error"] = "error"
-    code: str
+    type: Literal[HarnessEventType.ERROR] = HarnessEventType.ERROR
+    code: LLMErrorCode | HarnessErrorCode
     detail: str
 
 

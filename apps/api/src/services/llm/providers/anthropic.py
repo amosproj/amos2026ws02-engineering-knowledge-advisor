@@ -5,6 +5,8 @@ from services import (
     ChatMessage,
     ChatRequest,
     ChatResponse,
+    MessageRole,
+    ResponseFormat,
     SystemMessage,
     ToolCall,
     ToolMessage,
@@ -34,7 +36,7 @@ class AnthropicProvider(HTTPProvider):
             if isinstance(message, SystemMessage):
                 system.append(message.content)
                 continue
-            role: str = "assistant" if message.role == "assistant" else "user"
+            role: str = "assistant" if message.role == MessageRole.ASSISTANT else "user"
             if not messages or messages[-1]["role"] != role:
                 blocks = []
                 messages.append({"role": role, "content": blocks})
@@ -53,7 +55,7 @@ class AnthropicProvider(HTTPProvider):
             payload["temperature"] = request.temperature
         if request.top_p is not None:
             payload["top_p"] = request.top_p
-        if request.response_format == "json_object":
+        if request.response_format == ResponseFormat.JSON_OBJECT:
             payload["output_config"] = {"format": {"type": "json"}}
         if request.tools:
             payload["tools"] = [

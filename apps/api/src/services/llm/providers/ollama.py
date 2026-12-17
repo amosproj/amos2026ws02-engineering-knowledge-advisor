@@ -5,6 +5,7 @@ from services import (
     ChatMessage,
     ChatRequest,
     ChatResponse,
+    ResponseFormat,
     TokenUsage,
     ToolCall,
     ToolMessage,
@@ -38,7 +39,7 @@ class OllamaProvider(HTTPProvider):
         }
         if request.tools:
             payload["tools"] = self._function_tools(request.tools)
-        if request.response_format == "json_object":
+        if request.response_format == ResponseFormat.JSON_OBJECT:
             payload["format"] = "json"
         return payload
 

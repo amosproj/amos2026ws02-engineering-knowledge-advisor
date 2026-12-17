@@ -23,11 +23,12 @@ from services.database import ConflictError as ConflictError
 from services.database import Tx as Tx
 from services.database import UnstorableValueError as UnstorableValueError
 from services.embedding_service import EmbeddingService as EmbeddingService
-from services.harness_service import INTERNAL_ERROR_CODE as INTERNAL_ERROR_CODE
 from services.harness_service import INTERNAL_ERROR_DETAIL as INTERNAL_ERROR_DETAIL
 from services.harness_service import DoneEvent as DoneEvent
 from services.harness_service import ErrorEvent as ErrorEvent
+from services.harness_service import HarnessErrorCode as HarnessErrorCode
 from services.harness_service import HarnessEvent as HarnessEvent
+from services.harness_service import HarnessEventType as HarnessEventType
 from services.harness_service import HarnessReasoningEvent as HarnessReasoningEvent
 from services.harness_service import HarnessRequest as HarnessRequest
 from services.harness_service import HarnessService as HarnessService
@@ -52,10 +53,13 @@ from services.llm_service import ChatMessage as ChatMessage
 from services.llm_service import ChatRequest as ChatRequest
 from services.llm_service import ChatResponse as ChatResponse
 from services.llm_service import ContextLengthError as ContextLengthError
+from services.llm_service import FinishReason as FinishReason
 from services.llm_service import InvalidLLMRequestError as InvalidLLMRequestError
 from services.llm_service import InvalidProviderError as InvalidProviderError
 from services.llm_service import LLMError as LLMError
+from services.llm_service import LLMErrorCode as LLMErrorCode
 from services.llm_service import LLMService as LLMService
+from services.llm_service import MessageRole as MessageRole
 from services.llm_service import (
     ProviderAuthenticationError as ProviderAuthenticationError,
 )
@@ -64,6 +68,7 @@ from services.llm_service import ProviderInfo as ProviderInfo
 from services.llm_service import ProviderRateLimitError as ProviderRateLimitError
 from services.llm_service import ProviderTimeoutError as ProviderTimeoutError
 from services.llm_service import ProviderUnavailableError as ProviderUnavailableError
+from services.llm_service import ResponseFormat as ResponseFormat
 from services.llm_service import SystemMessage as SystemMessage
 from services.llm_service import TokenUsage as TokenUsage
 from services.llm_service import ToolCall as ToolCall
