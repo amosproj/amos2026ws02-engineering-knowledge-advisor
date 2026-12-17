@@ -60,10 +60,7 @@ class OllamaProvider(HTTPProvider):
             }
         return {"role": message.role, "content": message.content}
 
-    def _normalized_response(
-        self, data: dict[str, object], request: ChatRequest, model: str
-    ) -> ChatResponse:
-        del request
+    def _normalized_response(self, data: dict[str, object], model: str) -> ChatResponse:
         message: object = data.get("message")
         tool_calls: list[ToolCall] = (
             self._function_calls(message.get("tool_calls"))

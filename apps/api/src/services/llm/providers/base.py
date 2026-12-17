@@ -1,4 +1,5 @@
 import json
+from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from typing import Protocol
 from uuid import uuid4
@@ -8,7 +9,6 @@ from pydantic import ConfigDict, TypeAdapter, ValidationError
 
 from config.settings import LLMProviderSettings
 from services import (
-    ChatMessage,
     ChatRequest,
     ChatResponse,
     ContextLengthError,
@@ -52,7 +52,7 @@ class LLMProvider(Protocol):
     async def list_models(self) -> list[str]: ...
 
 
-class HTTPProvider:
+class HTTPProvider(ABC):
     name: ProviderName
     default_max_tokens = 1024
 
@@ -81,29 +81,10 @@ class HTTPProvider:
             if name not in reserved
         }
 
-    def _request_payload(self, request: ChatRequest, model: str) -> dict[str, object]:
-        max_tokens: int = (
-            request.max_tokens
-            if "max_tokens" in request.model_fields_set
-            else self.default_max_tokens
-        )
-        payload: dict[str, object] = {
-            "model": model,
-            "messages": [self._message(message) for message in request.messages],
-            "stream": False,
-            "max_tokens": max_tokens,
-            **self._options(),
-        }
-        if request.temperature is not None:
-            payload["temperature"] = request.temperature
-        if request.top_p is not None:
-            payload["top_p"] = request.top_p
-        if request.response_format == "json_object":
-            payload["response_format"] = {"type": "json_object"}
-        return payload
-
-    def _message(self, message: ChatMessage) -> dict[str, object]:
-        raise NotImplementedError
+    @abstractmethod
+    def _request_payload(
+        self, request: ChatRequest, model: str
+    ) -> dict[str, object]: ...
 
     async def _post(
         self,
@@ -307,25 +288,29 @@ class HTTPProvider:
             total_tokens=total if isinstance(total, int) else None,
         )
 
+    @abstractmethod
     def _normalized_response(
-        self,
-        data: dict[str, object],
-        request: ChatRequest,
-        model: str,
-    ) -> ChatResponse:
-        raise NotImplementedError
+        self, data: dict[str, object], model: str
+    ) -> ChatResponse: ...
 
     async def complete(self, request: ChatRequest, model: str) -> ChatResponse:
         response: httpx2.Response = await self._post(
-            self.completions_url(model), request, model, self.completion_headers()
+            self.completions_url(model),
+            request,
+            model,
+            headers=self.completion_headers(),
+            params=self.completion_params(),
         )
-        return self._normalized_response(self._json(response), request, model)
+        return self._normalized_response(self._json(response), model)
 
-    def completions_url(self, model: str) -> str:
-        raise NotImplementedError
+    @abstractmethod
+    def completions_url(self, model: str) -> str: ...
 
     def completion_headers(self) -> dict[str, str]:
         return self._auth_headers()
+
+    def completion_params(self) -> dict[str, str]:
+        return {}
 
     async def list_models(self) -> list[str]:
         return []
