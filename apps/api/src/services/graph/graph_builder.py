@@ -17,6 +17,7 @@ from services import (
     VectorKind,
 )
 from services.ograg.ontology import Ontology, Property
+from services.ograg.ontology.property import EnumEntry
 
 VECTOR_SEPARATOR: str = "\x00"
 PROPERTY_KEY_PATTERN: str = "{cls} {name}"
@@ -39,6 +40,12 @@ class GraphBuilder:
     def __init__(self, ontology: Ontology, embedding_service: EmbeddingService) -> None:
         self.ontology = ontology
         self.embedding_service = embedding_service
+        self._enum_labels: dict[tuple[str, str, str], str] = {
+            (prop.domain, prop.name, entry.id): entry.display_name
+            for prop in ontology.properties.values()
+            for entry in prop.allowed
+            if isinstance(entry, EnumEntry)
+        }
 
     async def build(
         self,
@@ -59,7 +66,7 @@ class GraphBuilder:
     def _build_fact(
         self, record: Record, identity_pairs: Sequence[PropertyPair]
     ) -> tuple[FactRow | None, VectorTextsDict]:
-        pairs: list[PropertyPair] = self._collect_property_pairs(
+        pairs: list[PropertyPair] = self.collect_property_pairs(
             record.cls, record.graph
         )
         pairs.extend(identity_pairs)
@@ -132,13 +139,17 @@ class GraphBuilder:
                 )
         return embedded
 
-    def _collect_property_pairs(
+    def collect_property_pairs(
         self,
         cls: str,
         json_node: JsonObject,
+        *,
+        identity_only: bool = False,
     ) -> list[PropertyPair]:
         property_pairs: list[PropertyPair] = []
         for prop in self.ontology.get_properties_of(cls):
+            if identity_only and not prop.identity:
+                continue
             value: JsonValue = json_node.get(prop.name)
             if self.ontology.is_link(prop) or value is None:
                 continue
@@ -147,19 +158,23 @@ class GraphBuilder:
                 for nested in values:
                     if isinstance(nested, dict):
                         property_pairs.extend(
-                            self._collect_property_pairs(prop.range, nested)
+                            self.collect_property_pairs(
+                                prop.range, nested, identity_only=identity_only
+                            )
                         )
+                continue
+            if not prop.search:
                 continue
             for pair_value in values:
                 if isinstance(pair_value, (str, int, float, bool)):
                     key: str = PROPERTY_KEY_PATTERN.format(cls=cls, name=prop.name)
-                    modes: Sequence[SearchMode] = prop.search or ()
+                    text: str = str(pair_value)
                     property_pairs.append(
                         PropertyPair(
                             key=key,
-                            value=str(pair_value),
-                            semantic=SearchMode.SEMANTIC in modes,
-                            lexical=SearchMode.LEXICAL in modes,
+                            value=self._enum_labels.get((cls, prop.name, text), text),
+                            semantic=SearchMode.SEMANTIC in prop.search,
+                            lexical=SearchMode.LEXICAL in prop.search,
                         )
                     )
         return property_pairs

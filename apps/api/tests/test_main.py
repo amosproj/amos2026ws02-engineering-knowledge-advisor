@@ -38,6 +38,7 @@ async def test_lifespan_creates_ograg_service_from_settings_and_sessions(
     monkeypatch.setattr(
         main, "create_catalog_service", lambda received, ograg: object()
     )
+    monkeypatch.setattr(main, "create_harness_service", lambda llm, ograg: object())
 
     async with main.lifespan(FastAPI()):
         pass

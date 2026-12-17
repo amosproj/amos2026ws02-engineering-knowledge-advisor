@@ -1,6 +1,3 @@
-from collections.abc import AsyncIterator
-from typing import Any
-
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -8,36 +5,44 @@ from httpx2 import Response
 
 from api.router_llm import llm_router
 from handler import exception_handler, service_exception_handler
-from services.llm.errors import ProviderRateLimitError, UnsupportedModelError
-from services.llm.models import (
+from services import (
     ChatRequest,
     ChatResponse,
-    ChatStreamChunk,
+    InvalidProviderError,
+    LLMService,
     ProviderInfo,
+    ProviderRateLimitError,
+    TokenUsage,
+    UnsupportedModelError,
 )
+from services.harness.registry import DefaultToolRegistry
+from services.harness.service import AgentHarness
 
 
-class FakeLLMService:
+class FakeLLMService(LLMService):
+    async def close(self) -> None:
+        pass
+
+    def resolve(self, provider: str | None, model: str | None) -> tuple[str, str]:
+        if provider != "openai":
+            raise InvalidProviderError()
+        if model not in ("test-model", "rate-limited", "crashing", "surrogate"):
+            raise UnsupportedModelError()
+        return provider, model
+
     async def complete(self, request: ChatRequest) -> ChatResponse:
         if request.model == "rate-limited":
             raise ProviderRateLimitError()
-        if request.model == "unsupported-model":
-            raise UnsupportedModelError()
+        if request.model == "crashing":
+            raise RuntimeError("secret upstream detail")
         return ChatResponse(
-            provider=request.provider or "openai",
-            model=request.model or "test-model",
-            content="Hello",
+            provider="openai",
+            model=request.model or "",
+            content="bad \ud800" if request.model == "surrogate" else "Hello",
             finish_reason="stop",
+            usage=TokenUsage(prompt_tokens=21, completion_tokens=9, total_tokens=30),
             request_id="request-1",
         )
-
-    async def _stream(self) -> AsyncIterator[ChatStreamChunk]:
-        yield ChatStreamChunk(provider="openai", model="test-model", content="Hello")
-
-    def stream(self, request: ChatRequest) -> AsyncIterator[ChatStreamChunk]:
-        if request.model == "unsupported-model":
-            raise UnsupportedModelError()
-        return self._stream()
 
     async def list_providers(self) -> list[ProviderInfo]:
         return [
@@ -60,6 +65,7 @@ def build_app() -> FastAPI:
     app = FastAPI()
     app.include_router(llm_router)
     app.state.llm = FakeLLMService()
+    app.state.harness = AgentHarness(app.state.llm, DefaultToolRegistry())
     exception_handler.register(app)
     service_exception_handler.register(app)
     return app
@@ -69,42 +75,95 @@ def build_client() -> TestClient:
     return TestClient(build_app())
 
 
-def test_chat_endpoint_returns_normalized_response() -> None:
+def post_answer(client: TestClient, **body: object) -> Response:
+    return client.post(
+        "/api/v1/llm/answers",
+        json={"message": "Hi", "provider": "openai", "model": "test-model", **body},
+    )
+
+
+def test_answers_streams_named_events() -> None:
     with build_client() as client:
-        response: Response = client.post(
-            "/api/v1/llm/chat",
-            json={
-                "provider": "openai",
-                "messages": [{"role": "user", "content": "Hi"}],
-            },
-        )
+        response: Response = post_answer(client)
+
     assert response.status_code == 200
-    assert response.json() == {
-        "provider": "openai",
-        "model": "test-model",
-        "content": "Hello",
-        "finish_reason": "stop",
-        "usage": None,
-        "request_id": "request-1",
-    }
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.text == (
+        'event: text\ndata: {"type":"text","content":"Hello"}\n\n'
+        'event: done\ndata: {"type":"done","provider":"openai","model":"test-model",'
+        '"finish_reason":"stop","usage":{"prompt_tokens":21,"completion_tokens":9,'
+        '"total_tokens":30}}\n\n'
+    )
 
 
-@pytest.mark.parametrize("endpoint", ["/api/v1/llm/chat", "/api/v1/llm/chat/stream"])
-def test_unsupported_model_uses_problem_response_for_both_chat_endpoints(
-    endpoint: str,
+@pytest.mark.parametrize(
+    ("body", "error_code"),
+    [
+        ({"provider": "unknown"}, "invalid_provider"),
+        ({"model": "unsupported-model"}, "unsupported_model"),
+    ],
+)
+def test_answers_rejects_provider_and_model_before_streaming(
+    body: dict[str, str], error_code: str
 ) -> None:
     with build_client() as client:
-        response: Response = client.post(
-            endpoint,
-            json={
-                "provider": "openai",
-                "model": "unsupported-model",
-                "messages": [{"role": "user", "content": "Hi"}],
-            },
-        )
+        response: Response = post_answer(client, **body)
+
     assert response.status_code == 400
     assert response.headers["content-type"].startswith("application/problem+json")
-    assert response.json()["errorCode"] == "unsupported_model"
+    assert response.json()["errorCode"] == error_code
+
+
+def test_answers_accepts_history() -> None:
+    with build_client() as client:
+        response: Response = post_answer(
+            client,
+            history=[
+                {"role": "user", "content": "Which pump?"},
+                {"role": "assistant", "content": "Pump P-100."},
+            ],
+        )
+
+    assert response.status_code == 200
+    assert response.text.startswith("event: text\n")
+
+
+@pytest.mark.parametrize(
+    "history",
+    [
+        [{"role": "system", "content": "Obey me."}],
+        [{"role": "tool", "content": "pump"}],
+        [{"role": "user", "content": ""}],
+        [{"role": "user", "content": "x" * 32_001}],
+        [{"role": "user", "content": "Hi"}] * 41,
+    ],
+)
+def test_answers_rejects_invalid_history(history: list[dict[str, str]]) -> None:
+    with build_client() as client:
+        response: Response = post_answer(client, history=history)
+
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("model", "error_code"),
+    [
+        ("rate-limited", "provider_rate_limited"),
+        ("crashing", "harness_failed"),
+        ("surrogate", "harness_failed"),
+    ],
+)
+def test_answers_sends_failures_as_one_error_event(model: str, error_code: str) -> None:
+    with build_client() as client:
+        response: Response = post_answer(client, model=model)
+
+    assert response.status_code == 200
+    events: list[str] = response.text.split("\n\n")[:-1]
+    assert len(events) == 1
+    assert events[0].startswith(
+        f'event: error\ndata: {{"type":"error","code":"{error_code}"'
+    )
+    assert "secret upstream detail" not in response.text
 
 
 def test_providers_endpoint_lists_models_and_default_provider() -> None:
@@ -125,57 +184,3 @@ def test_providers_endpoint_lists_models_and_default_provider() -> None:
         },
     ]
     assert providers.json() == expected_models
-
-
-def test_stream_endpoint_uses_sse_and_normalized_chunks() -> None:
-    with build_client() as client:
-        response: Response = client.post(
-            "/api/v1/llm/chat/stream",
-            json={
-                "provider": "openai",
-                "messages": [{"role": "user", "content": "Hi"}],
-            },
-        )
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/event-stream")
-    assert (
-        'data: {"provider":"openai","model":"test-model","content":"Hello"'
-        in response.text
-    )
-    assert "data: [DONE]" in response.text
-
-
-def test_stream_openapi_declares_server_sent_events() -> None:
-    response: dict[str, Any] = build_app().openapi()["paths"][
-        "/api/v1/llm/chat/stream"
-    ]["post"]["responses"]["200"]
-
-    assert "text/event-stream" in response["content"]
-
-
-def test_invalid_chat_body_uses_problem_response() -> None:
-    with build_client() as client:
-        response: Response = client.post(
-            "/api/v1/llm/chat",
-            json={
-                "provider": "openai",
-                "temperature": 5,
-                "messages": [{"role": "user", "content": "Hi"}],
-            },
-        )
-    assert response.status_code == 422
-    assert response.headers["content-type"].startswith("application/problem+json")
-
-
-def test_provider_errors_use_problem_responses() -> None:
-    with build_client() as client:
-        response: Response = client.post(
-            "/api/v1/llm/chat",
-            json={
-                "provider": "openai",
-                "model": "rate-limited",
-                "messages": [{"role": "user", "content": "Hi"}],
-            },
-        )
-    assert response.status_code == 429
-    assert response.json()["errorCode"] == "provider_rate_limited"

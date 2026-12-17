@@ -3,11 +3,12 @@ Class annotations:
 - ``og:record``: stored as records
 - ``og:anchor``: only one class holds this annotation, this is the grouping key for search results
 - ``og:extractable``: whether the document import extracts records of this class (none marked => none extracted)
-- ``og:guidelineWhen``: record takes the guideline lane when all ``{property: [values]}`` match
 - ``og:file``: records of this class represent an uploaded file
 - ``og:guideline``: every record of this class takes the guideline lane
 
 Property annotations:
+- ``og:required``: at least one value must remain after validation
+- ``og:multiValue``: values must be supplied as a list
 - ``og:identity``: copied as context into facts of records that link to it
 - ``og:edgeType``: ``parent`` (link to record's parent, losing last one marks record for review) or ``simple`` (default)
 - ``og:deleteWithParent``: whether deleting parent deletes the record too (``parent`` edge)
@@ -46,7 +47,6 @@ COMMENT: str = "comment"
 OG_RECORD: str = "og:record"
 OG_ANCHOR: str = "og:anchor"
 OG_EXTRACTABLE: str = "og:extractable"
-OG_GUIDELINE_WHEN: str = "og:guidelineWhen"
 OG_FILE: str = "og:file"
 OG_GUIDELINE: str = "og:guideline"
 CLASS_FLAGS: tuple[str, ...] = (
@@ -63,10 +63,13 @@ OG_EDGE_TYPE: str = "og:edgeType"
 # replaced by og:edgeType; refused with a hint so old files don't turn parent links into simple ones
 OG_PARENT_LINK: str = "og:parentLink"
 OG_DELETE_WITH_PARENT: str = "og:deleteWithParent"
+OG_MULTI_VALUE: str = "og:multiValue"
+OG_REQUIRED: str = "og:required"
 OG_MAX_PER_PARENT: str = "og:maxPerParent"
 OG_SEARCH: str = "og:search"
 OG_PROVENANCE: str = "og:provenance"
 OG_ALLOWED_VALUES: str = "og:allowedValues"
+ENUM_ID: str = "id"
 ENUM: str = "enum"  # short name for og:allowedValues
 
 

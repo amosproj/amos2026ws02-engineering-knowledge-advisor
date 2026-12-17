@@ -7,7 +7,7 @@ import {
     toResponseError,
     type ProblemDefinition,
     type StandardError,
-} from './query-errors'
+} from '@queries/query-errors'
 
 const apiBaseUrl = env.VITE_API_URL
 

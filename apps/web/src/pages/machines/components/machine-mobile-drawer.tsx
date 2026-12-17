@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft01Icon, Cancel01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 
@@ -13,7 +13,7 @@ type MachineMobileDrawerProps = {
     drawer: MachineDrawer
     selected: AssemblyNode | undefined
     tree: ReactNode
-    details: ReactNode
+    details: (onKnowledgeChange: (open: boolean) => void) => ReactNode
     onDrawerChange: (drawer: MachineDrawer) => void
 }
 
@@ -24,6 +24,8 @@ export function MachineMobileDrawer({
     details,
     onDrawerChange,
 }: MachineMobileDrawerProps) {
+    const [snapPoint, setSnapPoint] = useState<number | string>(0.45)
+    const [expandedForKnowledge, setExpandedForKnowledge] = useState(false)
     const treeButtonRef = useRef<HTMLButtonElement>(null)
     const drawerTitleRef = useRef<HTMLHeadingElement>(null)
     const focusPending = useRef(false)
@@ -56,6 +58,12 @@ export function MachineMobileDrawer({
                 disablePointerDismissal
                 showSwipeHandle
                 snapPoints={[0.45, 1]}
+                snapPoint={expandedForKnowledge ? 1 : snapPoint}
+                onSnapPointChange={(point) => {
+                    if (expandedForKnowledge && point === 1) return
+                    setExpandedForKnowledge(false)
+                    setSnapPoint(point ?? 0.45)
+                }}
             >
                 <DrawerContent
                     keepMounted
@@ -96,7 +104,7 @@ export function MachineMobileDrawer({
                     </div>
                     {drawer === 'details' ? (
                         <div className="flex min-h-0 flex-1 flex-col pb-(--visible-offset)">
-                            {details}
+                            {details(setExpandedForKnowledge)}
                         </div>
                     ) : null}
                 </DrawerContent>

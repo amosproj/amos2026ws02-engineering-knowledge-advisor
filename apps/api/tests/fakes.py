@@ -28,7 +28,7 @@ from services.vectors import (
 )
 
 EMBEDDING_MODEL_NAME: str = "test:embeddings"
-ONTOLOGY_PATH: Path = Path(__file__).parents[1] / "ontology_v0.jsonld"
+ONTOLOGY_PATH: Path = Path(__file__).parents[1] / "ontology.jsonld"
 ERROR_ESCAPE_SEQUENCE: str = (
     "cannot store the value: unsupported Unicode escape sequence"
 )

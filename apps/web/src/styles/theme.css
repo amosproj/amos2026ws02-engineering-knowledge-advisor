@@ -53,10 +53,43 @@
 
 @theme {
     --animate-hazard: hazard-stripes 2s linear infinite;
+    --animate-dot-matrix: dot-matrix 1.2s ease-in-out infinite both;
+    --animate-reveal: reveal 300ms ease-out both;
 
     @keyframes hazard-stripes {
         to {
             background-position: 40px 0;
+        }
+    }
+
+    @keyframes dot-matrix {
+        0%,
+        100% {
+            opacity: 0.15;
+            transform: scale(0.8);
+        }
+        50% {
+            opacity: 1;
+            transform: scale(1);
+        }
+    }
+
+    @keyframes reveal {
+        from {
+            opacity: 0;
+            transform: translateY(0.25rem);
+        }
+    }
+}
+
+@utility reveal-children {
+    & > * {
+        animation: var(--animate-reveal);
+        animation-delay: calc(min(sibling-index() - 1, 10) * 40ms);
+    }
+    @media (prefers-reduced-motion: reduce) {
+        & > * {
+            animation: none;
         }
     }
 }

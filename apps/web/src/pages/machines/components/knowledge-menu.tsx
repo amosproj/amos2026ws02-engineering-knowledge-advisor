@@ -2,34 +2,40 @@ import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 
-import { Button, ScrollArea, Skeleton } from '@components'
+import { Button, Empty, EmptyDescription, ScrollArea, Skeleton } from '@components'
 
 import { useHasKnowledgeDraft } from '../hooks/use-knowledge-drafts'
 import { clearKnowledgeDraft, readKnowledgeDraft } from '../models/knowledge-draft-model'
-import { unusedTopics } from '../models/knowledge-model'
-import { knowledgeItemsQuery, type KnowledgeItemView } from '../query/knowledge-api'
+import { bucketsQuery, knowledgeItemsQuery, type KnowledgeItemView } from '../query/knowledge-api'
 import { DiscardAlert } from './discard-alert'
 import { KnowledgeForm } from './knowledge-form'
 import { KnowledgeItemCard } from './knowledge-item-card'
 
 type KnowledgeMenuProps = {
     instanceId: string
+    groupId?: string
+    open: boolean
     instanceName: string
     machineId: string
     closing: boolean
+    closingDescription?: string
     onCloseConfirm: () => void
     onCloseCancel: () => void
 }
 
 export function KnowledgeMenu({
     instanceId,
+    groupId,
+    open,
     instanceName,
     machineId,
     closing,
+    closingDescription,
     onCloseConfirm,
     onCloseCancel,
 }: KnowledgeMenuProps) {
-    const items = useQuery(knowledgeItemsQuery(instanceId))
+    const items = useQuery(knowledgeItemsQuery(instanceId, groupId))
+    const buckets = useQuery({ ...bucketsQuery, enabled: open })
     const hasDraft = useHasKnowledgeDraft(instanceId)
     const [editingId, setEditingId] = useState(() => readKnowledgeDraft(instanceId)?.itemId)
     const [formKey, setFormKey] = useState(0)
@@ -103,16 +109,18 @@ export function KnowledgeMenu({
                             </Button>
                         </div>
                     ) : items.data.length === 0 ? (
-                        <p className="text-muted-foreground rounded-lg border border-dashed p-4 text-center text-sm wrap-anywhere">
-                            No knowledge about {instanceName} yet.
-                        </p>
+                        <Empty className="border p-4">
+                            <EmptyDescription className="wrap-anywhere">
+                                No knowledge about {instanceName} yet.
+                            </EmptyDescription>
+                        </Empty>
                     ) : (
                         <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 text-sm">
                             {items.data.map((item) => (
                                 <KnowledgeItemCard
                                     key={item.record['@id']}
                                     item={item}
-                                    instanceId={instanceId}
+                                    buckets={buckets.data}
                                     editing={item.record['@id'] === editingId}
                                     expanded={item.record['@id'] === expandedId}
                                     onToggle={() =>
@@ -132,20 +140,35 @@ export function KnowledgeMenu({
             <ScrollArea inert={alertOpen} className="max-h-fit min-h-0 flex-1 basis-0">
                 <div ref={formAreaRef} className="px-3 pt-3">
                     {editingId !== undefined && !editing ? (
-                        <Skeleton className="mb-3 h-40" />
+                        items.isError ? (
+                            <p className="pb-3 text-sm">
+                                Your draft is saved locally. Retry loading the knowledge to continue
+                                editing.
+                            </p>
+                        ) : (
+                            <Skeleton className="mb-3 h-40" />
+                        )
                     ) : (
                         <KnowledgeForm
                             key={formKey}
                             instanceId={instanceId}
                             machineId={machineId}
                             item={editing}
-                            topics={items.isSuccess ? unusedTopics(items.data) : []}
+                            groupId={groupId}
+                            buckets={buckets.data}
+                            bucketError={buckets.isError}
                             onDone={() => resetForm()}
                         />
                     )}
                 </div>
             </ScrollArea>
-            {alertOpen ? <DiscardAlert onDiscard={discard} onKeep={keep} /> : null}
+            {alertOpen ? (
+                <DiscardAlert
+                    onDiscard={discard}
+                    onKeep={keep}
+                    description={closing ? closingDescription : undefined}
+                />
+            ) : null}
         </>
     )
 }

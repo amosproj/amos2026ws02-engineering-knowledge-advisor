@@ -9,6 +9,7 @@ from services import (
     JsonValue,
     Link,
     Record,
+    RecordError,
     RecordStore,
     StaleVersionError,
     Tx,
@@ -18,7 +19,6 @@ from services.ograg.ontology import (
     JSONLD_ID,
     JSONLD_TYPE,
     Ontology,
-    Property,
     get_link_target_id,
     get_local_name,
     get_type,
@@ -71,13 +71,6 @@ class _Deletion:
     delete_orphans: bool
     result: DeleteResult = field(default_factory=DeleteResult)
     unlinked_ids: set[str] = field(default_factory=set)
-
-
-class RecordError(ValueError):
-    """Record cannot be stored and does not fit the ontology:
-    - id belongs to a record of another class
-    - or a link points to a missing record or one of the wrong class.
-    """
 
 
 class ParentLimitError(Exception):
@@ -211,6 +204,7 @@ class OgRagService:
             Deleted ids (or empty) and ids marked for review.
 
         Raises:
+            RecordError: a remaining record would lose a required link.
             ConflictError: detected concurrent write.
         """
         return await self._run_in_transaction(
@@ -278,7 +272,9 @@ class OgRagService:
             RecordError: node properties don't fit the ontology.
         """
         graph, warnings = self.ontology.validate_node(submitted, cls)
-        if not set(graph) - {JSONLD_TYPE, JSONLD_ID}:
+        if not any(
+            v != [] for k, v in graph.items() if k not in (JSONLD_TYPE, JSONLD_ID)
+        ):
             raise RecordError(
                 "; ".join(warnings) or ERROR_NO_PROPERTIES.format(cls=cls)
             )
@@ -297,7 +293,8 @@ class OgRagService:
             self.ontology.get_identity_property_names().get(cls, [])
         )
         if identity_property_names and not any(
-            prop_name in graph for prop_name in identity_property_names
+            graph.get(prop_name) not in (None, [])
+            for prop_name in identity_property_names
         ):
             raise RecordError(
                 ERROR_IDENTITY_REQUIRED.format(
@@ -599,13 +596,25 @@ class OgRagService:
         for linking in await self._get_linking_records(
             id_to_delete, run.result.deleted_ids, tx
         ):
-            unlinked: Record = self._unlink(linking, id_to_delete)
-            if linking.id not in run.ids_to_delete and self._has_lost_last_parent(
-                linking, unlinked
+            parent_links: set[str] = self.ontology.get_parent_link_names(linking.cls)
+            loses_last_parent: bool = set(_get_target_ids(linking, parent_links)) == {
+                id_to_delete
+            }
+            if (
+                loses_last_parent
+                and run.delete_orphans
+                and linking.id not in run.ids_to_delete
             ):
-                if run.delete_orphans:
-                    run.ids_to_delete.append(linking.id)
-                else:
+                run.ids_to_delete.append(linking.id)
+            unlinked: Record
+            if linking.id in run.ids_to_delete:
+                links: tuple[Link, ...] = tuple(
+                    link for link in linking.links if link.target_id != id_to_delete
+                )
+                unlinked = replace(linking, links=links)
+            else:
+                unlinked = self._unlink(linking, id_to_delete)
+                if loses_last_parent:
                     unlinked = replace(
                         unlinked,
                         review=self._get_review_note(id_to_delete, record_to_delete),
@@ -623,10 +632,6 @@ class OgRagService:
             for rec in await self.store.get_linking_records([target_id], tx)
             if rec.id != target_id and rec.id not in deleted_ids
         ]
-
-    def _has_lost_last_parent(self, before: Record, after: Record) -> bool:
-        """Returns whether unlinking deleted the record's last parent link."""
-        return bool(self._get_parent_ids(before)) and not self._get_parent_ids(after)
 
     @staticmethod
     def _get_review_note(deleted_id: str, deleted_record: Record | None) -> str:
@@ -656,7 +661,7 @@ class OgRagService:
                 kept: list[JsonValue] = [
                     val
                     for val in to_list(value)
-                    if str(get_link_target_id(val)) != target_id
+                    if str(get_link_target_id(val)).strip() != target_id
                 ]
                 if not kept:
                     continue
@@ -666,18 +671,7 @@ class OgRagService:
             kept_node[key] = value
         return kept_node
 
-    def _get_parent_ids(self, record: Record) -> list[str]:
-        """Returns parent ids of ``record``, each once."""
-        parent_ids: dict[str, None] = {}
-        for link in record.links:
-            prop: Property | None = self.ontology.properties.get(
-                (record.cls, link.property_name)
-            )
-            if prop is not None and prop.is_parent_link:
-                parent_ids.setdefault(link.target_id)
-        return list(parent_ids)
 
-
-def _get_target_ids(record: Record, prop_names: list[str]) -> list[str]:
+def _get_target_ids(record: Record, prop_names: Collection[str]) -> list[str]:
     """Returns the targets of ``record``'s links held by ``prop_names``."""
     return [link.target_id for link in record.links if link.property_name in prop_names]
