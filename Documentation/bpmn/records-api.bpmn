@@ -57,7 +57,7 @@
     <bpmn:messageFlow id="M33" name="Preview image" sourceRef="P_s3" targetRef="R_preview" />
     <bpmn:messageFlow id="M34" name="409" sourceRef="U_end_conc" targetRef="P_client" />
     <bpmn:textAnnotation id="A_delete">
-      <bpmn:text>Per record, links to it are removed.
+      <bpmn:text>Per record, links to it are deleted.
 A child that loses its last parent link is marked for review, or deleted if deleteOrphans=True.</bpmn:text>
     </bpmn:textAnnotation>
     <bpmn:association id="A_delete_as" sourceRef="A_delete" targetRef="D_delete" />
@@ -80,7 +80,7 @@ A child that loses its last parent link is marked for review, or deleted if dele
       <bpmn:incoming>W_f_tx</bpmn:incoming>
       <bpmn:outgoing>W_f_saved</bpmn:outgoing>
       <bpmn:exclusiveGateway id="W_method" name="Method?">
-        <bpmn:incoming>F01</bpmn:incoming>
+        <bpmn:incoming>W_f_start</bpmn:incoming>
         <bpmn:outgoing>F02</bpmn:outgoing>
         <bpmn:outgoing>F03</bpmn:outgoing>
         <bpmn:outgoing>F04</bpmn:outgoing>
@@ -506,7 +506,7 @@ A child that loses its last parent link is marked for review, or deleted if dele
       <bpmn:incoming>D_f_tx</bpmn:incoming>
       <bpmn:outgoing>D_f_done</bpmn:outgoing>
       <bpmn:serviceTask id="D_load" name="Load record and everything deleted with it">
-        <bpmn:incoming>H01</bpmn:incoming>
+        <bpmn:incoming>D_f_start</bpmn:incoming>
         <bpmn:outgoing>H02</bpmn:outgoing>
       </bpmn:serviceTask>
       <bpmn:exclusiveGateway id="D_ifmatch" name="If-Match sent?">
@@ -632,7 +632,7 @@ A child that loses its last parent link is marked for review, or deleted if dele
       <bpmn:incoming>U_f_tx</bpmn:incoming>
       <bpmn:outgoing>U_f_done</bpmn:outgoing>
       <bpmn:serviceTask id="U_check" name="Check file record">
-        <bpmn:incoming>U01</bpmn:incoming>
+        <bpmn:incoming>U_f_start</bpmn:incoming>
         <bpmn:outgoing>U02</bpmn:outgoing>
       </bpmn:serviceTask>
       <bpmn:serviceTask id="U_set" name="Set up axis of ready upload">
@@ -670,7 +670,7 @@ A child that loses its last parent link is marked for review, or deleted if dele
       <bpmn:sequenceFlow id="U05" name="no" sourceRef="U_ready_q" targetRef="U_end_not_ready" />
       <bpmn:sequenceFlow id="U07" sourceRef="U_b_no_file" targetRef="U_end_no_file" />
       <bpmn:sequenceFlow id="U08" sourceRef="U_b_404" targetRef="U_end_404" />
-      <bpmn:startEvent id="U_tx_start" name="Change started">
+      <bpmn:startEvent id="U_tx_start" name="Up axis change started">
         <bpmn:outgoing>U_f_start</bpmn:outgoing>
       </bpmn:startEvent>
       <bpmn:sequenceFlow id="U_f_start" sourceRef="U_tx_start" targetRef="U_check" />
@@ -714,7 +714,7 @@ A child that loses its last parent link is marked for review, or deleted if dele
     <bpmn:sequenceFlow id="U_f_done" sourceRef="U_tx" targetRef="U_set_q" />
     <bpmn:sequenceFlow id="U_f_yes" name="yes" sourceRef="U_set_q" targetRef="U_end_ok" />
     <bpmn:sequenceFlow id="U_f_no" name="no" sourceRef="U_set_q" targetRef="U_end_refused" />
-    <bpmn:endEvent id="U_end_refused" name="Change refused">
+    <bpmn:endEvent id="U_end_refused" name="Up axis change refused">
       <bpmn:incoming>U_f_no</bpmn:incoming>
     </bpmn:endEvent>
   </bpmn:process>
@@ -1823,7 +1823,7 @@ A child that loses its last parent link is marked for review, or deleted if dele
       <bpmndi:BPMNShape id="U_tx_start_di" bpmnElement="U_tx_start">
         <dc:Bounds x="3872" y="542" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="3852" y="583" width="76" height="14" />
+          <dc:Bounds x="3852" y="583" width="76" height="27" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="U_tx_end_ok_di" bpmnElement="U_tx_end_ok">
@@ -1911,7 +1911,7 @@ A child that loses its last parent link is marked for review, or deleted if dele
       <bpmndi:BPMNShape id="U_end_refused_di" bpmnElement="U_end_refused">
         <dc:Bounds x="5082" y="422" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="5060" y="403" width="80" height="14" />
+          <dc:Bounds x="5060" y="390" width="80" height="27" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="U_b_tx_conc_di" bpmnElement="U_b_tx_conc">
