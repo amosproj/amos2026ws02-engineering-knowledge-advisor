@@ -5,13 +5,17 @@ import pytest
 from pydantic import SecretStr, ValidationError
 
 from config.settings import LLMProviderSettings, Settings
-from services.llm.errors import (
+from services import (
+    ChatRequest,
+    ChatResponse,
     InvalidLLMRequestError,
     InvalidProviderError,
     ProviderDisabledError,
+    ProviderInfo,
+    SystemMessage,
     UnsupportedModelError,
+    UserMessage,
 )
-from services.llm.models import ChatMessage, ChatRequest, ChatResponse, ProviderInfo
 from services.llm.service import ConfiguredLLMService
 
 
@@ -38,7 +42,7 @@ def build_settings(
 
 def chat_request(**values: object) -> ChatRequest:
     request: dict[str, object] = {
-        "messages": [ChatMessage(role="user", content="Hello")],
+        "messages": [UserMessage(content="Hello")],
     }
     request.update(values)
     return ChatRequest.model_validate(request)
@@ -48,8 +52,8 @@ def test_system_messages_must_precede_conversation_history() -> None:
     with pytest.raises(ValidationError):
         chat_request(
             messages=[
-                ChatMessage(role="user", content="Hello"),
-                ChatMessage(role="system", content="Be brief"),
+                UserMessage(content="Hello"),
+                SystemMessage(content="Be brief"),
             ]
         )
 
@@ -166,7 +170,7 @@ async def test_missing_provider_is_an_explicit_request_error() -> None:
     service = ConfiguredLLMService(build_settings())
     try:
         with pytest.raises(InvalidLLMRequestError):
-            service.stream(chat_request())
+            await service.complete(chat_request())
     finally:
         await service.close()
 
@@ -176,33 +180,24 @@ async def test_unknown_provider_is_rejected() -> None:
     service = ConfiguredLLMService(build_settings())
     try:
         with pytest.raises(InvalidProviderError):
-            service.stream(chat_request(provider="unknown"))
+            await service.complete(chat_request(provider="unknown"))
     finally:
         await service.close()
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("operation", ["complete", "stream"])
-async def test_disabled_provider_is_rejected_for_chat_operations(
-    operation: str,
-) -> None:
+async def test_disabled_provider_is_rejected() -> None:
     service = ConfiguredLLMService(build_settings())
     try:
         with pytest.raises(ProviderDisabledError):
             request: ChatRequest = chat_request(provider="openai")
-            if operation == "complete":
-                await service.complete(request)
-            else:
-                service.stream(request)
+            await service.complete(request)
     finally:
         await service.close()
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("operation", ["complete", "stream"])
-async def test_model_not_enabled_for_provider_is_rejected(
-    operation: str,
-) -> None:
+async def test_model_not_enabled_for_provider_is_rejected() -> None:
     requests: list[httpx2.Request] = []
 
     def respond(request: httpx2.Request) -> httpx2.Response:
@@ -224,10 +219,7 @@ async def test_model_not_enabled_for_provider_is_rejected(
     try:
         with pytest.raises(UnsupportedModelError):
             request: ChatRequest = chat_request(provider="openai", model="not-enabled")
-            if operation == "complete":
-                await service.complete(request)
-            else:
-                service.stream(request)
+            await service.complete(request)
         assert requests == []
     finally:
         await client.aclose()

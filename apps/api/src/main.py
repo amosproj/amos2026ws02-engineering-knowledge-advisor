@@ -16,6 +16,7 @@ from config.settings import Settings, get_settings
 from db.session import (
     create_catalog_service,
     create_engine,
+    create_harness_service,
     create_llm_service,
     create_ograg_service,
     create_read_only_sessionmaker,
@@ -38,6 +39,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     app.state.read_sessions = create_read_only_sessionmaker(engine)
     app.state.ograg = create_ograg_service(settings, app.state.sessions)
     app.state.llm = create_llm_service(settings)
+    app.state.harness = create_harness_service(app.state.llm, app.state.ograg)
     app.state.catalog = create_catalog_service(settings, app.state.ograg)
     try:
         yield

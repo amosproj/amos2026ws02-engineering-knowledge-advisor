@@ -22,7 +22,7 @@ flowchart TB
         rest["REST API /api<br/>contract: openapi.json"]
         mcp["MCP endpoint /mcp"]
         rag["RAG layer<br/>OG-RAG: hypergraph over records<br/>+ local embedding model"]
-        llm["LLM adapter<br/>one interface: complete, stream"]
+        llm["LLM adapter<br/>one interface: resolve, complete"]
     end
 
     subgraph workerc["worker container"]
@@ -176,7 +176,7 @@ means part of the current setup, *planned* means decided but not implemented,
 | Relational + vector DB  | SQL        | PostgreSQL + pgvector                                                               | in use    |
 | Object storage          | -          | MinIO (S3 API)                                                                      | in use    |
 | API contract            | JSON       | OpenAPI (`Documentation/openapi.json`), exported from FastAPI                       | in use    |
-| LLM adapter             | Python     | provider-neutral chat and streaming interface                                       | in use    |
+| LLM adapter             | Python     | provider-neutral chat interface, used by the agent harness                          | in use    |
 | LLM model               | -          | configured per provider and request                                                 | in use    |
 | CAD parser              | Python     | Open CASCADE (`cadquery-ocp`)                                                       | in use    |
 | RAG approach            | Python     | ontology-grounded RAG, [`knowledge-retrieval.md`](knowledge-retrieval.md)           | *planned* |

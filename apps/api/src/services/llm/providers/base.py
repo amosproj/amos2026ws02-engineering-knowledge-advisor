@@ -1,24 +1,34 @@
 import json
-from collections.abc import AsyncGenerator, Mapping
+from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from typing import Protocol
+from uuid import uuid4
 
 import httpx2
+from pydantic import ConfigDict, TypeAdapter, ValidationError
 
 from config.settings import LLMProviderSettings
-from services.llm.constants import STREAM_DONE
-from services.llm.errors import (
+from services import (
+    ChatRequest,
+    ChatResponse,
     ContextLengthError,
     InvalidLLMRequestError,
     ProviderAuthenticationError,
     ProviderRateLimitError,
     ProviderTimeoutError,
     ProviderUnavailableError,
-    StreamingInterruptedError,
+    TokenUsage,
+    ToolCall,
+    ToolDefinition,
     UnsupportedModelError,
 )
-from services.llm.models import ChatRequest, ChatResponse, ChatStreamChunk, TokenUsage
+from services.json_types import JsonObject
 
 ProviderName = str
+INVALID_RESPONSE: str = "The LLM provider returned an invalid response."
+_ARGUMENTS: TypeAdapter[JsonObject] = TypeAdapter(
+    JsonObject, config=ConfigDict(allow_inf_nan=False)
+)
 _RESERVED_OPTIONS: frozenset[str] = frozenset(
     {
         "model",
@@ -29,6 +39,7 @@ _RESERVED_OPTIONS: frozenset[str] = frozenset(
         "max_completion_tokens",
         "top_p",
         "response_format",
+        "tools",
     }
 )
 
@@ -38,14 +49,10 @@ class LLMProvider(Protocol):
 
     async def complete(self, request: ChatRequest, model: str) -> ChatResponse: ...
 
-    def stream(
-        self, request: ChatRequest, model: str
-    ) -> AsyncGenerator[ChatStreamChunk]: ...
-
     async def list_models(self) -> list[str]: ...
 
 
-class HTTPProvider:
+class HTTPProvider(ABC):
     name: ProviderName
     default_max_tokens = 1024
 
@@ -74,26 +81,10 @@ class HTTPProvider:
             if name not in reserved
         }
 
-    def _request_payload(self, request: ChatRequest, model: str) -> dict[str, object]:
-        max_tokens: int = (
-            request.max_tokens
-            if "max_tokens" in request.model_fields_set
-            else self.default_max_tokens
-        )
-        payload: dict[str, object] = {
-            "model": model,
-            "messages": [message.model_dump() for message in request.messages],
-            "stream": False,
-            "max_tokens": max_tokens,
-            **self._options(),
-        }
-        if request.temperature is not None:
-            payload["temperature"] = request.temperature
-        if request.top_p is not None:
-            payload["top_p"] = request.top_p
-        if request.response_format == "json_object":
-            payload["response_format"] = {"type": "json_object"}
-        return payload
+    @abstractmethod
+    def _request_payload(
+        self, request: ChatRequest, model: str
+    ) -> dict[str, object]: ...
 
     async def _post(
         self,
@@ -163,7 +154,14 @@ class HTTPProvider:
         ):
             raise UnsupportedModelError()
         if response.status_code in (400, 413) and any(
-            word in detail for word in ("context", "token limit", "too many tokens")
+            word in detail
+            for word in (
+                "context",
+                "token limit",
+                "too many tokens",
+                "prompt is too long",
+                "maximum number of tokens",
+            )
         ):
             raise ContextLengthError()
         if response.status_code == 413:
@@ -179,14 +177,64 @@ class HTTPProvider:
         try:
             data: object = response.json()
         except (json.JSONDecodeError, ValueError) as exc:
-            raise ProviderUnavailableError(
-                "The LLM provider returned an invalid response."
-            ) from exc
+            raise ProviderUnavailableError(INVALID_RESPONSE) from exc
         if not isinstance(data, dict):
-            raise ProviderUnavailableError(
-                "The LLM provider returned an invalid response."
-            )
+            raise ProviderUnavailableError(INVALID_RESPONSE)
         return data
+
+    @staticmethod
+    def _function_tools(tools: list[ToolDefinition]) -> list[dict[str, object]]:
+        return [
+            {
+                "type": "function",
+                "function": {
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": tool.input_schema,
+                },
+            }
+            for tool in tools
+        ]
+
+    @classmethod
+    def _function_calls(cls, value: object) -> list[ToolCall]:
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise ProviderUnavailableError(INVALID_RESPONSE)
+        calls: list[ToolCall] = []
+        for item in value:
+            function: object = item.get("function") if isinstance(item, dict) else None
+            if not isinstance(item, dict) or not isinstance(function, dict):
+                raise ProviderUnavailableError(INVALID_RESPONSE)
+            calls.append(
+                cls._tool_call(
+                    item.get("id"), function.get("name"), function.get("arguments")
+                )
+            )
+        return calls
+
+    @staticmethod
+    def _tool_call(
+        call_id: object, name: object, arguments: object, signature: object = None
+    ) -> ToolCall:
+        if not isinstance(name, str) or not name:
+            raise ProviderUnavailableError(INVALID_RESPONSE)
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments)
+            except ValueError as exc:
+                raise ProviderUnavailableError(INVALID_RESPONSE) from exc
+        try:
+            parsed: JsonObject = _ARGUMENTS.validate_python(arguments)
+        except ValidationError as exc:
+            raise ProviderUnavailableError(INVALID_RESPONSE) from exc
+        return ToolCall(
+            id=call_id if isinstance(call_id, str) and call_id else uuid4().hex,
+            name=name,
+            arguments=parsed,
+            signature=signature if isinstance(signature, str) else None,
+        )
 
     @staticmethod
     def _string(value: object) -> str | None:
@@ -207,6 +255,13 @@ class HTTPProvider:
             "recitation": "content_filter",
             "tool_use": "tool_calls",
         }.get(normalized, normalized)
+
+    @classmethod
+    def _call_finish_reason(
+        cls, value: object, tool_calls: list[ToolCall]
+    ) -> str | None:
+        reason: str | None = cls._finish_reason(value)
+        return "tool_calls" if tool_calls and reason != "length" else reason
 
     @staticmethod
     def _content(value: object) -> str:
@@ -233,89 +288,29 @@ class HTTPProvider:
             total_tokens=total if isinstance(total, int) else None,
         )
 
+    @abstractmethod
     def _normalized_response(
-        self,
-        data: dict[str, object],
-        request: ChatRequest,
-        model: str,
-    ) -> ChatResponse:
-        raise NotImplementedError
+        self, data: dict[str, object], model: str
+    ) -> ChatResponse: ...
 
     async def complete(self, request: ChatRequest, model: str) -> ChatResponse:
         response: httpx2.Response = await self._post(
-            self.completions_url(model), request, model, self.completion_headers()
+            self.completions_url(model),
+            request,
+            model,
+            headers=self.completion_headers(),
+            params=self.completion_params(),
         )
-        return self._normalized_response(self._json(response), request, model)
+        return self._normalized_response(self._json(response), model)
 
-    def completions_url(self, model: str) -> str:
-        raise NotImplementedError
+    @abstractmethod
+    def completions_url(self, model: str) -> str: ...
 
     def completion_headers(self) -> dict[str, str]:
         return self._auth_headers()
 
+    def completion_params(self) -> dict[str, str]:
+        return {}
+
     async def list_models(self) -> list[str]:
         return []
-
-    def stream(
-        self, request: ChatRequest, model: str
-    ) -> AsyncGenerator[ChatStreamChunk]:
-        return self._stream(request, model)
-
-    async def _stream(
-        self, request: ChatRequest, model: str
-    ) -> AsyncGenerator[ChatStreamChunk]:
-        response_received: bool = False
-        try:
-            async with self.client.stream(
-                "POST",
-                self.completions_url(model),
-                json={**self._request_payload(request, model), "stream": True},
-                headers=self.completion_headers(),
-                timeout=self.config.timeout_seconds,
-            ) as response:
-                response_received = True
-                if not response.is_success:
-                    await response.aread()
-                    self._raise_for_status(response)
-                async for line in response.aiter_lines():
-                    chunk: ChatStreamChunk | None = self._parse_stream_line(
-                        line, request, model
-                    )
-                    if chunk is not None:
-                        yield chunk
-        except httpx2.TimeoutException as exc:
-            raise ProviderTimeoutError() from exc
-        except httpx2.RequestError as exc:
-            if not response_received:
-                raise ProviderUnavailableError() from exc
-            raise StreamingInterruptedError() from exc
-
-    def _parse_stream_line(
-        self, line: str, request: ChatRequest, model: str
-    ) -> ChatStreamChunk | None:
-        if not line.startswith("data:"):
-            return None
-        data: str = line[5:].strip()
-        if data == STREAM_DONE:
-            return None
-        return self._parse_stream_data(data, request, model)
-
-    def _parse_stream_data(
-        self, data: str, request: ChatRequest, model: str
-    ) -> ChatStreamChunk | None:
-        raise NotImplementedError
-
-    def _chunk(
-        self,
-        content: str = "",
-        finish_reason: str | None = None,
-        usage: TokenUsage | None = None,
-        model: str = "",
-    ) -> ChatStreamChunk:
-        return ChatStreamChunk(
-            provider=self.name,
-            model=model,
-            content=content,
-            finish_reason=finish_reason,
-            usage=usage,
-        )
