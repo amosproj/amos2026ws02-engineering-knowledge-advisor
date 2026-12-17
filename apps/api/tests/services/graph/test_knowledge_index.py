@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import override
 from uuid import UUID
 
@@ -15,15 +15,19 @@ from services import (
     FactRow,
     FactView,
     HypernodeSpec,
+    HypernodeView,
     JsonObject,
     Link,
     Record,
     Tx,
     VectorKind,
 )
+from services.graph.graph_store import PgGraphStore
 from services.graph.knowledge_index import PgKnowledgeIndex
 from services.ograg.ontology import Ontology
 from services.postgres.index_queue import PgIndexQueue
+from services.postgres.record_store import PgRecordStore
+from services.postgres.vector_store import PgVectorStore
 
 pytestmark = pytest.mark.anyio
 
@@ -34,12 +38,13 @@ ITEM_ID: str = "KI-1"
 DELETED_ID: str = "KI-deleted"
 
 
-class RecordStoreSpy:
+class RecordStoreSpy(PgRecordStore):
     def __init__(
         self,
         linking_records: Mapping[str, Sequence[Record]] | None = None,
         records: Sequence[Record] = (),
     ) -> None:
+        super().__init__(async_sessionmaker())
         self.linking_records: dict[str, list[Record]] = {
             target_id: list(linking)
             for target_id, linking in (linking_records or {}).items()
@@ -47,6 +52,7 @@ class RecordStoreSpy:
         self.records: dict[str, Record] = {record.id: record for record in records}
         self.record_calls: list[tuple[list[str], Tx | None]] = []
 
+    @override
     async def get_linking_records(
         self, target_ids: Sequence[str], tx: Tx | None = None
     ) -> list[Record]:
@@ -57,6 +63,7 @@ class RecordStoreSpy:
         }
         return [found[record_id] for record_id in sorted(found)]
 
+    @override
     async def get_records(
         self, record_ids: Sequence[str], tx: Tx | None = None
     ) -> list[Record]:
@@ -68,25 +75,28 @@ class RecordStoreSpy:
         ]
 
 
-class GraphStoreSpy:
+class GraphStoreSpy(PgGraphStore):
     def __init__(
         self, stored_pairs: Mapping[str, set[tuple[str, str]]] | None = None
     ) -> None:
+        super().__init__(async_sessionmaker())
         self.stored_pairs: dict[str, set[tuple[str, str]]] = dict(stored_pairs or {})
         self.calls: list[tuple[list[str], list[FactRow], Tx | None]] = []
-        self.hypernodes: list[FakeHypernode] = []
-        self.lexical_hits: list[tuple[FakeHypernode, float]] = []
+        self.hypernodes: list[HypernodeView] = []
+        self.lexical_hits: list[tuple[HypernodeView, float]] = []
         self.lexical_search_calls: list[tuple[str, float, int]] = []
         self.facts_by_node: dict[UUID, list[int]] = {}
         self.facts: dict[int, FactView] = {}
         self.fact_id_calls: list[list[UUID]] = []
         self.fact_calls: list[list[int]] = []
 
+    @override
     async def replace_facts(
         self, record_ids: Sequence[str], facts: Sequence[FactRow], tx: Tx | None = None
     ) -> None:
         self.calls.append((list(record_ids), list(facts), tx))
 
+    @override
     async def get_record_pairs(
         self, record_ids: Sequence[str], tx: Tx | None = None
     ) -> dict[str, set[tuple[str, str]]]:
@@ -96,31 +106,35 @@ class GraphStoreSpy:
             if record_id in self.stored_pairs
         }
 
+    @override
     async def get_hypernodes_by_vectors(
         self, key_ids: Sequence[UUID], value_ids: Sequence[UUID]
-    ) -> list[FakeHypernode]:
+    ) -> list[HypernodeView]:
         return [
             node
             for node in self.hypernodes
             if node.key_vid in key_ids or node.value_vid in value_ids
         ]
 
+    @override
     async def search_lexical_hypernodes(
         self, query: str, min_similarity: float, limit: int
-    ) -> list[tuple[FakeHypernode, float]]:
+    ) -> list[tuple[HypernodeView, float]]:
         self.lexical_search_calls.append((query, min_similarity, limit))
         return [hit for hit in self.lexical_hits if hit[1] >= min_similarity][:limit]
 
-    async def get_fact_ids(self, node_ids: Sequence[UUID]) -> list[int]:
-        self.fact_id_calls.append(list(node_ids))
+    @override
+    async def get_fact_ids(self, hypernode_ids: Sequence[UUID]) -> list[int]:
+        self.fact_id_calls.append(list(hypernode_ids))
         return list(
             dict.fromkeys(
                 fact_id
-                for node_id in node_ids
+                for node_id in hypernode_ids
                 for fact_id in self.facts_by_node.get(node_id, [])
             )
         )
 
+    @override
     async def get_facts(self, fact_ids: Sequence[int]) -> list[FactView]:
         self.fact_calls.append(list(fact_ids))
         return [self.facts[fact_id] for fact_id in fact_ids if fact_id in self.facts]
@@ -136,12 +150,14 @@ class IndexQueueSpy(PgIndexQueue):
         self.calls.append((list(record_ids), tx))
 
 
-class VectorStoreSpy:
+class VectorStoreSpy(PgVectorStore):
     def __init__(self) -> None:
+        super().__init__(async_sessionmaker())
         self.calls: list[tuple[VectorKind, str, list[UUID], np.ndarray, Tx | None]] = []
         self.search_hits: dict[VectorKind, list[tuple[UUID, float]]] = {}
         self.search_calls: list[tuple[VectorKind, np.ndarray, int]] = []
 
+    @override
     async def upsert_vectors(
         self,
         kind: VectorKind,
@@ -152,25 +168,18 @@ class VectorStoreSpy:
     ) -> None:
         self.calls.append((kind, model, ids, vectors.copy(), tx))
 
+    @override
     async def get_stored_vector_ids(
         self, kind: VectorKind, ids: Collection[UUID], tx: Tx | None = None
     ) -> set[UUID]:
         return set()
 
+    @override
     async def search_vectors(
         self, kind: VectorKind, vector: np.ndarray, k: int
     ) -> list[tuple[UUID, float]]:
         self.search_calls.append((kind, vector.copy(), k))
         return self.search_hits.get(kind, [])[:k]
-
-
-@dataclass(frozen=True)
-class FakeHypernode:
-    id: UUID
-    key: str
-    value: str
-    key_vid: UUID
-    value_vid: UUID | None
 
 
 class FixedEmbeddingService:
@@ -184,8 +193,8 @@ class FixedEmbeddingService:
         self.text_batches.append(list(texts))
         return np.full((len(texts), 4), 0.5, dtype=np.float32)
 
-    async def embed_query(self, query: str) -> np.ndarray:
-        self.query_texts.append(query)
+    async def embed_query(self, query_text: str) -> np.ndarray:
+        self.query_texts.append(query_text)
         return np.full(4, 0.25, dtype=np.float32)
 
 
@@ -217,10 +226,10 @@ def make_index(
     return PgKnowledgeIndex(
         sessions,
         ontology,
-        records,  # type: ignore[arg-type]
-        graph,  # type: ignore[arg-type]
-        vectors,  # type: ignore[arg-type]
-        embeddings,  # type: ignore[arg-type]
+        records,
+        graph,
+        vectors,
+        embeddings,
         queue or IndexQueueSpy(),
     )
 
@@ -424,14 +433,14 @@ async def test_retrieve_facts_includes_facts_sharing_identity_matches() -> None:
     key_two: UUID = UUID("00000000-0000-0000-0000-000000000002")
     value_one: UUID = UUID("00000000-0000-0000-0000-000000000003")
     value_two: UUID = UUID("00000000-0000-0000-0000-000000000004")
-    node_one = FakeHypernode(
+    node_one = HypernodeView(
         UUID("10000000-0000-0000-0000-000000000001"),
         "AssemblyGroup name",
         "Input tray",
         key_one,
         value_one,
     )
-    node_two = FakeHypernode(
+    node_two = HypernodeView(
         UUID("10000000-0000-0000-0000-000000000002"),
         "KnowledgeItem itemType",
         "lesson learned",
@@ -504,7 +513,7 @@ async def test_retrieve_facts_uses_qualified_lexical_matches() -> None:
     vectors = VectorStoreSpy()
     embeddings = FixedEmbeddingService()
     index: PgKnowledgeIndex = make_index(ontology, records, graph, vectors, embeddings)
-    node = FakeHypernode(
+    node = HypernodeView(
         UUID("10000000-0000-0000-0000-000000000003"),
         "AssemblyGroup identifier",
         "AG-1",
@@ -545,7 +554,7 @@ async def test_retrieve_facts_breaks_equal_set_cover_ties_by_sort_key() -> None:
     embeddings = FixedEmbeddingService()
     index: PgKnowledgeIndex = make_index(ontology, records, graph, vectors, embeddings)
     value_id: UUID = UUID("00000000-0000-0000-0000-000000000001")
-    node = FakeHypernode(
+    node = HypernodeView(
         UUID("10000000-0000-0000-0000-000000000001"),
         "AssemblyGroup name",
         "Input tray",
