@@ -29,7 +29,6 @@ from services.llm.providers import (
     AnthropicProvider,
     AzureOpenAIProvider,
     GoogleProvider,
-    HetznerProvider,
     HTTPProvider,
     MistralProvider,
     OllamaProvider,
@@ -39,16 +38,6 @@ from services.llm.providers import (
 type ProviderCase = tuple[str, type[HTTPProvider], dict[str, object], str]
 
 PROVIDER_CASES: list[ProviderCase] = [
-    (
-        "hetzner",
-        HetznerProvider,
-        {
-            "id": "request-hetzner",
-            "choices": [{"message": {"content": "hello"}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5},
-        },
-        "/chat/completions",
-    ),
     (
         "openai",
         OpenAIProvider,
@@ -199,7 +188,6 @@ async def test_providers_normalize_completions(
 @pytest.mark.parametrize(
     ("provider_type", "body", "expected"),
     [
-        (HetznerProvider, {"data": [{"id": "model-a"}]}, ["model-a"]),
         (OpenAIProvider, {"data": [{"id": "model-a"}]}, ["model-a"]),
         (MistralProvider, {"data": [{"id": "model-a"}]}, ["model-a"]),
         (AnthropicProvider, {"data": [{"id": "model-a"}]}, ["model-a"]),
@@ -235,53 +223,6 @@ async def test_provider_model_lists_are_normalized(
         assert await provider.list_models() == expected
     finally:
         await client.aclose()
-
-
-@pytest.mark.anyio
-async def test_hetzner_uses_documented_base_url_for_chat_and_models() -> None:
-    sent: list[httpx2.Request] = []
-
-    def handle(request: httpx2.Request) -> httpx2.Response:
-        sent.append(request)
-        if request.url.path.endswith("/models"):
-            return httpx2.Response(200, json={"data": [{"id": "model-a"}]})
-        return httpx2.Response(
-            200,
-            json={"choices": [{"message": {"content": "hello"}}]},
-        )
-
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
-    provider = HetznerProvider(
-        LLMProviderSettings(enabled=True, api_key=SecretStr("test-key")),
-        client,
-    )
-    try:
-        result: ChatResponse = await provider.complete(build_request(), "model-a")
-        models: list[str] = await provider.list_models()
-    finally:
-        await client.aclose()
-
-    assert result.provider == "hetzner"
-    assert result.content == "hello"
-    assert models == ["model-a"]
-    assert json.loads(sent[0].content)["max_tokens"] == 4096
-    assert [request.url for request in sent] == [
-        httpx2.URL("https://inference.hetzner.com/api/v1/chat/completions"),
-        httpx2.URL("https://inference.hetzner.com/api/v1/models"),
-    ]
-    assert all("authorization" in request.headers for request in sent)
-
-
-def test_hetzner_preserves_an_explicit_output_token_limit() -> None:
-    provider = HetznerProvider(build_config(), httpx2.AsyncClient())
-    try:
-        payload: dict[str, object] = provider._request_payload(
-            build_request(max_tokens=512), "model"
-        )
-    finally:
-        asyncio.run(provider.client.aclose())
-
-    assert payload["max_tokens"] == 512
 
 
 def test_anthropic_merges_adjacent_messages_of_the_same_role() -> None:
@@ -688,7 +629,6 @@ async def test_ollama_sends_tools_and_tool_history() -> None:
     [
         (OpenAIProvider, OPENAI_TOOL_CALLS, "call-1", "", None),
         (MistralProvider, OPENAI_TOOL_CALLS, "call-1", "", None),
-        (HetznerProvider, OPENAI_TOOL_CALLS, "call-1", "", None),
         (AzureOpenAIProvider, OPENAI_TOOL_CALLS, "call-1", "", None),
         (
             AnthropicProvider,

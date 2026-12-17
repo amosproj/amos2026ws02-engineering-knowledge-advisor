@@ -79,25 +79,6 @@ def test_llm_provider_configuration_uses_nested_environment_variables(
     assert settings.llm_default_provider == "openai"
 
 
-def test_hetzner_configuration_uses_nested_environment_variables(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("API_LLM_HETZNER__ENABLED", "true")
-    monkeypatch.setenv("API_LLM_HETZNER__API_KEY", "hetzner-test-secret")
-    monkeypatch.setenv("API_LLM_HETZNER__DEFAULT_MODEL", "test-model")
-    monkeypatch.setenv(
-        "API_LLM_HETZNER__MODELS", '["test-model", "other-model", "other-model"]'
-    )
-
-    settings = Settings()  # pyright: ignore[reportCallIssue]
-
-    assert settings.llm_hetzner.enabled
-    assert settings.llm_hetzner.api_key is not None
-    assert settings.llm_hetzner.api_key.get_secret_value() == "hetzner-test-secret"
-    assert settings.llm_hetzner.default_model == "test-model"
-    assert settings.llm_hetzner.models == ["test-model", "other-model"]
-
-
 def test_enabled_remote_llm_provider_requires_api_key(
     monkeypatch: pytest.MonkeyPatch,
 ):
