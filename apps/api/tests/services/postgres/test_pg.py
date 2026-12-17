@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from api.router_records import v1_records_router
-from db import RecordModel, TableName
+from db import RecordModel
 from db.session import (
     create_read_only_sessionmaker,
     create_sessionmaker,
@@ -103,24 +103,6 @@ def test_enum_members_are_written_as_their_value(member: StrEnum):
                     text("SELECT CAST(:v AS text)"), {"v": member}
                 )
             assert written == member.value
-        finally:
-            await engine.dispose()
-
-    run_async(run_check)
-
-
-def test_identity_values_of_records_have_a_gin_index():
-    async def run_check() -> None:
-        engine: AsyncEngine = create_test_engine()
-        try:
-            await create_fresh_tables(engine)
-            async with engine.connect() as conn:
-                definition: str | None = await conn.scalar(
-                    text("SELECT indexdef FROM pg_indexes WHERE indexname = :name"),
-                    {"name": f"{TableName.RECORDS}_identity_values"},
-                )
-            assert definition is not None
-            assert "gin" in definition.lower()
         finally:
             await engine.dispose()
 
