@@ -25,27 +25,6 @@ from services.ograg.ontology.parsing import (
 from services.ograg.ontology.property import EdgeType, Property
 
 
-def _matches_all(
-    graph: Mapping[str, JsonValue], conditions: dict[str, list[str]]
-) -> bool:
-    """Whether every property in ``conditions`` has allowed values in ``graph``.
-    ``False`` if ``conditions`` contains a property that has a ``None`` value in ``graph``.
-    """
-    for prop_name, allowed in conditions.items():
-        value: JsonValue = graph.get(prop_name)
-        values: list[JsonValue] = [] if value is None else to_list(value)
-        if not values or not all(_is_allowed(val, allowed) for val in values):
-            return False
-    return True
-
-
-def _is_allowed(value: JsonValue, allowed: list[str]) -> bool:
-    """Whether a ``value`` is in ``allowed``."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return value in allowed
-    return any(validation.parse_number(text) == value for text in allowed)
-
-
 @dataclass
 class Ontology:
     """Classes and properties records may use.
@@ -57,7 +36,6 @@ class Ontology:
         version: content hash of ontology, records store version they were validated with.
         record_classes: classes marked ``"og:record": true``.
         extractable_classes: record classes marked ``"og:extractable": true``, document import extracts only these (none marked => nothing extracted).
-        guideline_when: conditions when class counts as a guideline (class -> property -> values).
         file_classes: record classes marked ``"og:file": true``, their records carry an uploaded file.
         guideline_classes: record classes marked ``"og:guideline": true``, their records take the guideline lane.
         class_labels: class -> its display name and comment.
@@ -69,7 +47,6 @@ class Ontology:
     version: str = ""
     record_classes: list[str] = field(default_factory=list)
     extractable_classes: list[str] = field(default_factory=list)
-    guideline_when: dict[str, dict[str, list[str]]] = field(default_factory=dict)
     file_classes: list[str] = field(default_factory=list)
     guideline_classes: list[str] = field(default_factory=list)
     class_labels: dict[str, ClassLabel] = field(default_factory=dict)
@@ -107,8 +84,7 @@ class Ontology:
                 - ``og:edgeType`` is not on a link, names an unknown edge type, or ``og:parentLink`` is still used
                 - ``parent`` edges lead back to their own class through other classes
                 - a property is defined twice for one class, or its domain is not a class or a list of classes
-                - ``og:guideline`` is not on a record class, is on the anchor or next to ``og:guidelineWhen``
-                - ``og:guidelineWhen`` is not on a record class or names a property its class doesn't have.
+                - ``og:guideline`` is not on a record class or is on the anchor.
                 - ``og:file`` is not on a record class
                 - ``og:deleteWithParent`` is not on a ``parent`` edge
                 - ``og:maxPerParent`` is not on a ``parent`` edge, or not a positive integer
@@ -121,7 +97,6 @@ class Ontology:
             version=get_version(document),
             record_classes=declared.record_classes,
             extractable_classes=declared.extractable_classes,
-            guideline_when=declared.guideline_when,
             file_classes=declared.file_classes,
             guideline_classes=declared.guideline_classes,
             class_labels=declared.class_labels,
@@ -188,17 +163,8 @@ class Ontology:
         return found
 
     def get_lane(self, graph: Mapping[str, JsonValue]) -> Lane:
-        """Returns the lane for the given record's facts. ``guideline`` when record's values all match its class's ``og:guidelineWhen``, else ``fact``.
-        Every record of a class marked ``og:guideline`` takes the ``guideline`` lane.
-
-        Args:
-            graph: validated record graph.
-        """
-        cls: str = get_type(graph)
-        if cls in self.guideline_classes:
-            return Lane.GUIDELINE
-        conditions: dict[str, list[str]] | None = self.guideline_when.get(cls)
-        if conditions and _matches_all(graph, conditions):
+        """Select the lane using the record class declared in the ontology."""
+        if get_type(graph) in self.guideline_classes:
             return Lane.GUIDELINE
         return Lane.FACT
 
@@ -249,7 +215,7 @@ class Ontology:
     ) -> tuple[JsonObject, list[str]]:
         """Returns cleaned ``node`` validated on the ontology, and warnings about what was dropped.
 
-        Link values may be an id, ``{"@id": id}`` or a list of any of these. Clean node will hold plain ids.
+        Each link accepts an id or ``{"@id": id}``. Multi-valued links require a list. The cleaned node holds plain ids.
 
         This method does **NOT** check:
         - whether targets actually exist
@@ -290,6 +256,8 @@ class Ontology:
             display_name=prop.display_name,
             comment=prop.comment,
             enum=prop.allowed,
+            multi_value=prop.multi_value,
+            required=prop.required,
             link=self.is_link(prop),
             edge=(prop.edge or EdgeType.SIMPLE) if self.is_link(prop) else None,
             delete_with_parent=prop.delete_with_parent,

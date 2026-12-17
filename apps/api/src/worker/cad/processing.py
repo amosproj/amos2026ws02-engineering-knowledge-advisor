@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from db.session import run_write
 from logger import logger
-from services import UnstorableValueError
+from services import RecordError, UnstorableValueError
 from services.cad.errors import PreviewError, StepImportError
 from services.cad.model import CadModel
 from services.catalog import CatalogService
@@ -28,7 +28,7 @@ from services.catalog.files import (
     get_preview_key,
 )
 from services.object_storage import ObjectStorageError
-from services.ograg.service import ParentLimitError, RecordError
+from services.ograg.service import ParentLimitError
 from services.uploads import Upload, UploadStore
 from worker.cad.conversion import Conversion, convert_step_file
 from worker.cad.errors import ConversionTimeoutError, StopRequested

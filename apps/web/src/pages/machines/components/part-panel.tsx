@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft01Icon, InformationCircleIcon } from '@hugeicons/core-free-icons'
@@ -24,10 +24,10 @@ import { PartProperties } from './part-properties'
 
 type PartPanelProps = {
     node: AssemblyNode
-    path: string
     machineId: string
     machineName: string
     showName: boolean
+    onKnowledgeChange?: (open: boolean) => void
     closing: boolean
     onCloseConfirm: () => void
     onCloseCancel: () => void
@@ -35,25 +35,37 @@ type PartPanelProps = {
 
 export function PartPanel({
     node,
-    path,
     machineId,
     machineName,
     showName,
+    onKnowledgeChange,
     closing,
     onCloseConfirm,
     onCloseCancel,
 }: PartPanelProps) {
     const [knowledgeOpen, setKnowledgeOpen] = useState(false)
-    const chat = useChat({ machineId, machineName, partId: node.id, partName: node.name, path })
+    const chat = useChat({
+        machineId,
+        machineName,
+        partId: node.id,
+        partName: node.name,
+        path: node.path ?? node.name,
+    })
     const knowledgeToggleRef = useRef<HTMLButtonElement>(null)
     const textareaRef = useRef<HTMLTextAreaElement>(null)
-    const knowledge = useQuery(knowledgeItemsQuery(node.id))
+    const knowledge = useQuery(knowledgeItemsQuery(node.id, node.groupId))
     const knowledgeId = useId()
     const hasDraft = useHasKnowledgeDraft(node.id)
 
     if (closing && hasDraft && !knowledgeOpen) setKnowledgeOpen(true)
     const chatClosing = closing && !hasDraft
     const hasChatDraft = chat.conversation.draft.trim() !== ''
+
+    useEffect(() => {
+        if (!knowledgeOpen || !onKnowledgeChange) return
+        onKnowledgeChange(true)
+        return () => onKnowledgeChange(false)
+    }, [knowledgeOpen, onKnowledgeChange])
 
     const closeKnowledge = () => {
         if (closing) onCloseCancel()
@@ -73,7 +85,10 @@ export function PartPanel({
         >
             <div className="flex h-11 shrink-0 items-center gap-1 border-b px-2">
                 {showName ? (
-                    <h2 title={path} className="min-w-0 flex-1 truncate px-1 text-sm font-medium">
+                    <h2
+                        title={node.path}
+                        className="min-w-0 flex-1 truncate px-1 text-sm font-medium"
+                    >
                         {node.name}
                     </h2>
                 ) : (
@@ -97,7 +112,7 @@ export function PartPanel({
                         className="max-h-[min(var(--available-height),32rem)] w-96 max-w-[calc(100vw-2rem)] overflow-y-auto"
                     >
                         <PopoverTitle className="wrap-anywhere">{node.name}</PopoverTitle>
-                        <PartProperties node={node} path={path} machineName={machineName} />
+                        <PartProperties node={node} machineName={machineName} />
                     </PopoverContent>
                 </Popover>
                 <Button
@@ -123,11 +138,11 @@ export function PartPanel({
                         icon={ArrowLeft01Icon}
                         strokeWidth={2}
                         data-icon="inline-end"
-                        className={cn('transition-transform', !knowledgeOpen && 'rotate-180')}
+                        className={cn('transition-transform', knowledgeOpen && 'rotate-180')}
                     />
                 </Button>
             </div>
-            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div className="@container-size relative flex min-h-0 flex-1 flex-col overflow-hidden">
                 <div className="flex min-h-0 flex-1 flex-col" inert={knowledgeOpen || chatClosing}>
                     <Chat
                         chat={chat}
@@ -149,12 +164,14 @@ export function PartPanel({
                     aria-label="Knowledge"
                     inert={!knowledgeOpen || chatClosing}
                     className={cn(
-                        'bg-card dark:bg-sidebar absolute inset-y-0 right-0 left-8 flex flex-col border-l shadow-xl transition-[translate] duration-200 ease-out motion-reduce:transition-none',
+                        'bg-card dark:bg-sidebar absolute inset-y-0 right-0 left-0 flex flex-col border-l shadow-xl transition-[translate] duration-200 ease-out motion-reduce:transition-none @min-[260px]:left-8',
                         !knowledgeOpen && 'translate-x-[calc(100%+2rem)]',
                     )}
                 >
                     <KnowledgeMenu
                         instanceId={node.id}
+                        groupId={node.groupId}
+                        open={knowledgeOpen}
                         instanceName={node.name}
                         machineId={machineId}
                         closing={closing && hasDraft}

@@ -76,9 +76,7 @@ RESPONSE_DETAIL_409: str = "Concurrent write. Please try again."
 RESPONSE_DESCRIPTION_409: str = (
     "Concurrent write, or a file of the record is being processed. Please try again."
 )
-RESPONSE_DETAIL_422_INVALID_ONTOLOGY: str = (
-    "Does not fit ontology. Link target is missing, or value cannot be stored."
-)
+RESPONSE_DETAIL_422_INVALID_ONTOLOGY: str = "Invalid record, enum value or cardinality, missing link target, or unstorable value."
 RESPONSE_DETAIL_422_INVALID_REQUEST: str = "Request validation failed."
 RESPONSE_DETAIL_412: str = "Record changed since the If-Match version. Read it again."
 DESCRIPTION_IF_MATCH: str = (
@@ -385,6 +383,7 @@ async def delete_record(
 
     Records left without a parent link are also deleted if ``delete_orphans`` is ``True``, otherwise marked for review.
     Records whose parent link is marked ``og:deleteWithParent`` are deleted with it.
+    Deletion fails with 422 if a remaining record would lose a required link.
     """
     deleted: DeletedRecords = await run_write(
         sessions,

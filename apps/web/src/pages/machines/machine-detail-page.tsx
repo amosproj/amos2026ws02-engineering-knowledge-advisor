@@ -32,7 +32,6 @@ import { PartTabs } from './components/part-tabs'
 import { useKnowledgeDraftPartIds } from './hooks/use-knowledge-drafts'
 import { NO_INSET, useMachineDesktopLayout } from './hooks/use-machine-desktop-layout'
 import {
-    ancestorIds,
     indexAssembly,
     isWithin,
     occurrencesOf,
@@ -309,21 +308,18 @@ function MachineView({ machineId }: { machineId: string }) {
             onAction={runAction}
         />
     )
-    const pathOf = (id: string) => {
-        if (!index) return ''
-        return [id, ...ancestorIds(index.parentIds, id)]
-            .map((ancestor) => index.byId.get(ancestor)?.name ?? '')
-            .reverse()
-            .join(' / ')
-    }
-    const details = (node: AssemblyNode, showName: boolean) => (
+    const details = (
+        node: AssemblyNode,
+        showName: boolean,
+        onKnowledgeChange?: (open: boolean) => void,
+    ) => (
         <PartPanel
             key={node.id}
             node={node}
-            path={pathOf(node.id)}
             machineId={machineId}
             machineName={machine.data.record.name}
             showName={showName}
+            onKnowledgeChange={onKnowledgeChange}
             closing={closingId === node.id}
             onCloseConfirm={() => {
                 discardChatDraft(machineId, node.id)
@@ -340,7 +336,14 @@ function MachineView({ machineId }: { machineId: string }) {
     const tabViews = partTabs.tabs.flatMap((tab) => {
         const node = index?.byId.get(tab.id)
         return node
-            ? [{ ...tab, dirty: isDirty(tab.id), name: node.name, path: pathOf(tab.id) }]
+            ? [
+                  {
+                      ...tab,
+                      dirty: isDirty(tab.id),
+                      name: node.name,
+                      path: node.path ?? node.name,
+                  },
+              ]
             : []
     })
 
@@ -361,7 +364,7 @@ function MachineView({ machineId }: { machineId: string }) {
                     drawer={shownDrawer}
                     selected={selected}
                     tree={treeArea}
-                    details={selected ? details(selected, false) : null}
+                    details={(onChange) => (selected ? details(selected, false, onChange) : null)}
                     onDrawerChange={setDrawer}
                 />
             ) : (

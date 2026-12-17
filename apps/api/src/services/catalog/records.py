@@ -8,10 +8,10 @@ from collections.abc import Collection, Mapping, Sequence
 from graphlib import CycleError, TopologicalSorter
 from uuid import uuid4
 
-from services import JsonObject, JsonValue, Record, Tx
+from services import JsonObject, JsonValue, Record, RecordError, Tx
 from services.catalog.errors import NotFoundError
 from services.ograg.ontology import Ontology, get_local_name
-from services.ograg.service import DeleteResult, OgRagService, RecordError
+from services.ograg.service import DeleteResult, OgRagService
 
 ERROR_NOT_FOUND: str = "no record {record_id!r}"
 ERROR_NOT_FOUND_OF_CLASS: str = "no {cls} {record_id!r}"

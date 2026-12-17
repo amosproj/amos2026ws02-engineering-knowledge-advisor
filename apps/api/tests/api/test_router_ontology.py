@@ -1,9 +1,10 @@
 from typing import Any
 
+from fakes import load_document
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
-ONTOLOGY_URL: str = "/api/v1/ontology"
+ONTOLOGY_URL: str = "/api/v1/ontology/schema"
 CLASS_KEYS: set[str] = {
     "displayName",
     "comment",
@@ -19,6 +20,8 @@ PROPERTY_KEYS: set[str] = {
     "displayName",
     "comment",
     "enum",
+    "multiValue",
+    "required",
     "link",
     "edge",
     "deleteWithParent",
@@ -56,3 +59,24 @@ def test_the_ontology_tells_files_and_dependents(client: TestClient):
     assert classes["CadFile"]["properties"]["name"]["edge"] is None
     assert not classes["AssemblyProperties"]["record"]
     assert classes["Guideline"]["guideline"]
+    assert part_of["multiValue"] is False
+    assert part_of["required"] is True
+    assert classes["Machine"]["properties"]["identifier"]["required"] is False
+    assert classes["AssemblyGroup"]["properties"]["identifier"]["required"] is True
+    assert classes["KnowledgeItem"]["properties"]["appliesTo"]["multiValue"] is True
+    buckets: dict[str, Any] = next(
+        p for p in load_document()["@graph"] if p["@id"] == "og:buckets"
+    )
+    expected: list[dict[str, str]] = [
+        {
+            "id": entry["id"].strip(),
+            "displayName": entry["displayName"].strip(),
+            "comment": entry.get("comment", ""),
+        }
+        for entry in buckets["enum"]
+    ]
+    for cls in ("KnowledgeItem", "Guideline"):
+        prop: dict[str, Any] = classes[cls]["properties"]["buckets"]
+        assert prop["multiValue"] is True
+        assert prop["enum"] == expected
+    assert client.get("/api/v1/ontology/buckets").json() == expected

@@ -33,6 +33,7 @@ SESSIONS: async_sessionmaker[AsyncSession] = async_sessionmaker(expire_on_commit
 RECORDS_URL: str = "/api/v1/records"
 MACHINE_ID: str = "RC-01"
 GROUP_ID: str = "AG-1"
+GROUP_URL: str = f"{RECORDS_URL}/{GROUP_ID}"
 ITEM_ID: str = "KI-1"
 OTHER_ITEM_ID: str = "KI-2"
 MACHINE: dict[str, Any] = {
@@ -42,21 +43,22 @@ MACHINE: dict[str, Any] = {
 }
 GROUP: dict[str, Any] = {
     "@type": "AssemblyGroup",
+    "identifier": GROUP_ID,
     "name": "Input tray",
     "definedIn": MACHINE_ID,
 }
 ITEM: dict[str, Any] = {
     "@type": "KnowledgeItem",
-    # validation types a nested node, sending its @type keeps the stored record equal to this
-    "properties": {
-        "@type": "KnowledgeProperties",
-        "name": "Chamfer",
-        "statement": "Chamfer the nest.",
-    },
+    "statement": "Chamfer the nest.",
+    "buckets": ["process"],
+    "appliesTo": [],
+    "appliesToMachine": [],
+    "appliesToInstance": [],
 }
 LINKED_ITEM: dict[str, Any] = {**ITEM, "appliesTo": [GROUP_ID]}
 CAD_FILE: dict[str, Any] = {
     "@type": "CadFile",
+    "format": "STEP",
     "name": "cell.step",
     "partOf": MACHINE_ID,
 }
@@ -243,7 +245,7 @@ def test_a_link_to_a_missing_record_is_a_422_problem(client: TestClient):
 
 
 def test_text_the_database_cannot_store_is_a_422_problem(client: TestClient):
-    item: dict[str, Any] = {**ITEM, "properties": {"name": "nul \u0000 byte"}}
+    item: dict[str, Any] = {**ITEM, "statement": "nul \u0000 byte"}
     assert_problem(put_record(client, ITEM_ID, item), 422)
     assert get_all_records(client) == []
 
@@ -300,12 +302,11 @@ def test_put_strips_strings(client: TestClient):
     assert stored == {**GROUP, "name": "Tray", "@id": GROUP_ID}
 
 
-def test_refuse_record_with_only_blank_strings(client: TestClient):
-    blank_item: dict[str, Any] = {
-        "@type": "KnowledgeItem",
-        "properties": {"name": "  "},
-    }
-    assert_problem(put_record(client, ITEM_ID, blank_item), 422)
+def test_buckets_cannot_replace_a_required_statement(client: TestClient) -> None:
+    blank_item: dict[str, Any] = {**ITEM, "statement": "  "}
+    assert_problem(
+        put_record(client, ITEM_ID, blank_item), 422, "KnowledgeItem.statement"
+    )
 
 
 def test_post_creates_a_record_with_a_generated_id(client: TestClient):
@@ -325,29 +326,28 @@ def test_patch_changes_only_the_sent_literal_properties(
 ):
     seed_machine_and_group(service)
     response: Response = client.patch(
-        f"{RECORDS_URL}/{GROUP_ID}", json={"name": " Tray ", "identifier": "AG-1"}
+        GROUP_URL, json={"name": " Tray ", "description": "Small"}
     )
     assert response.status_code == 200
     assert drop_versions(
-        client.patch(f"{RECORDS_URL}/{GROUP_ID}", json={"identifier": None}).json()
+        client.patch(GROUP_URL, json={"description": None}).json()
     ) == {"id": GROUP_ID, "warnings": []}
-    stored: dict[str, Any] = client.get(f"{RECORDS_URL}/{GROUP_ID}").json()
+    stored: dict[str, Any] = client.get(GROUP_URL).json()
     assert stored == {**GROUP, "name": "Tray", "@id": GROUP_ID}
 
-    unknown: Response = client.patch(
-        f"{RECORDS_URL}/{GROUP_ID}", json={"colour": "red"}
-    )
+    unknown: Response = client.patch(GROUP_URL, json={"colour": "red"})
     assert_problem(unknown, 422, "colour")
     # a merge patch may change links too, sent with its own media type
     put_record(client, ITEM_ID, LINKED_ITEM)
     moved: Response = client.patch(
         f"{RECORDS_URL}/{ITEM_ID}",
-        content='{"appliesTo": null, "appliesToMachine": ["RC-01"]}',
+        content='{"appliesTo": null, "appliesToMachine": ["RC-01"], "buckets": []}',
         headers={"Content-Type": "application/merge-patch+json"},
     )
     assert moved.status_code == 200
     item: dict[str, Any] = client.get(f"{RECORDS_URL}/{ITEM_ID}").json()
-    assert (item.get("appliesTo"), item["appliesToMachine"]) == (None, [MACHINE_ID])
+    assert item["appliesTo"] == item["buckets"] == []
+    assert item["appliesToMachine"] == [MACHINE_ID]
     assert_problem(client.patch(f"{RECORDS_URL}/missing", json={"name": "x"}), 404)
 
 

@@ -80,8 +80,6 @@ class CadModel:
     source_name: str
     definitions: dict[str, CadDefinition]
     occurrences: list[CadOccurrence]
-    bounding_box: BoundingBox | None
-
     document: TDocStd_Document | None = field(default=None, repr=False, compare=False)
     """The Open CASCADE XDE document, kept for geometry export"""
 

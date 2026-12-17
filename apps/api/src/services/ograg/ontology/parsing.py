@@ -15,10 +15,12 @@ from services.ograg.ontology.names import (
     DISPLAY_NAME,
     DOMAIN,
     ENUM,
+    ENUM_ID,
     JSONLD_GRAPH,
     JSONLD_ID,
     JSONLD_TYPE,
     LITERAL_RANGES,
+    NUMBER_RANGES,
     OG_ALLOWED_VALUES,
     OG_ANCHOR,
     OG_DELETE_WITH_PARENT,
@@ -26,28 +28,41 @@ from services.ograg.ontology.names import (
     OG_EXTRACTABLE,
     OG_FILE,
     OG_GUIDELINE,
-    OG_GUIDELINE_WHEN,
     OG_IDENTITY,
     OG_MAX_PER_PARENT,
+    OG_MULTI_VALUE,
     OG_PARENT_LINK,
     OG_PROVENANCE,
     OG_RECORD,
+    OG_REQUIRED,
     OG_SEARCH,
     PROPERTY,
     RANGE,
     get_local_name,
 )
-from services.ograg.ontology.property import EdgeType, Property
+from services.ograg.ontology.property import EdgeType, EnumEntry, Property
 
 MODE_NAMES: set[str] = {mode.value for mode in SearchMode}
 VERSION_LENGTH: int = 12
 EDGE_TYPE_NAMES: set[str] = {edge.value for edge in EdgeType}
 
+PROPERTY_NAME_PATTERN: str = "{domain}.{name}"
+
+ERROR_CONFLICTING_ENUM_KEYS: str = (
+    f"{{key}} defines both {ENUM} and {OG_ALLOWED_VALUES}"
+)
+ERROR_BLANK_ENUM_ENTRY: str = (
+    f"{{key}} enum requires nonblank {ENUM_ID} and {DISPLAY_NAME}"
+)
+ERROR_INVALID_ENUM_ENTRY: str = "{key} enum needs either nonblank strings or objects"
+ERROR_DUPLICATE_ENUM_ID: str = "{key} enum has duplicate id {identifier!r}"
+ERROR_ENUM_NOT_LITERAL: str = "{domain}.{name} enum requires a literal range"
+ERROR_FLAG_NOT_BOOLEAN: str = "{domain}.{name} requires a boolean for {key}"
 ERROR_UNKNOWN_SEARCH_MODES: str = (
     "property {domain}.{name} has unknown search modes {modes}"
 )
 ERROR_SEARCH_MODES_NOT_TEXTS: str = f"property {{domain}}.{{name}} needs a list of texts in {OG_SEARCH!r}, found {{found!r}}"
-ERROR_ALLOWED_VALUES_NOT_LIST: str = f"property {{domain}}.{{name}} needs a list in {OG_ALLOWED_VALUES!r} or {ENUM!r}, found {{found!r}}"
+ERROR_ALLOWED_VALUES_NOT_LIST: str = f"property {{domain}}.{{name}} needs a non-empty list in {OG_ALLOWED_VALUES!r} or {ENUM!r}, found {{found!r}}"
 ERROR_DOCUMENT_NOT_OBJECT: str = "ontology file must hold a JSON object"
 ERROR_GRAPH_NOT_OBJECTS: str = f"ontology needs {JSONLD_GRAPH!r} as a list of objects"
 ERROR_ANCHOR_COUNT: str = f'ontology must mark exactly one class with "{OG_ANCHOR}": true, found {{anchor_classes}}'
@@ -84,13 +99,6 @@ ERROR_GUIDELINE_NOT_RECORD: str = (
 ERROR_GUIDELINE_ON_ANCHOR: str = (
     f"the anchor class {{cls!r}} cannot be marked {OG_GUIDELINE!r}"
 )
-ERROR_GUIDELINE_AND_WHEN: str = f"{{cls!r}} is marked {OG_GUIDELINE!r}: {OG_GUIDELINE_WHEN!r} would never decide anything"
-ERROR_GUIDELINE_WHEN_ON_RECORD: str = (
-    f"{OG_GUIDELINE_WHEN!r} of {{cls!r}} must be on a record class"
-)
-ERROR_GUIDELINE_WHEN_UNKNOWN_PROPS: str = f"{OG_GUIDELINE_WHEN!r} of {{cls!r}} names properties the class does not have: {{prop_names}}"
-ERROR_GUIDELINE_WHEN_NOT_OBJECT: str = f"{OG_GUIDELINE_WHEN!r} of {{cls!r}} must be an object of 'property -> list of values', found {{found!r}}"
-ERROR_GUIDELINE_WHEN_NOT_TEXTS: str = f"{OG_GUIDELINE_WHEN!r} of {{cls!r}} needs a list of texts for {{prop_name!r}}, found {{found!r}}"
 
 
 class OntologyError(ValueError):
@@ -151,6 +159,48 @@ def _get_texts(value: JsonValue) -> list[str] | None:
         return None
     strings: list[str] = [val for val in value if isinstance(val, str)]
     return strings if len(strings) == len(value) else None
+
+
+def _parse_enum(
+    item: Mapping[str, JsonValue], domain: str, name: str, range_name: str
+) -> tuple[str | EnumEntry, ...]:
+    if ENUM not in item and OG_ALLOWED_VALUES not in item:
+        return ()
+    key: str = PROPERTY_NAME_PATTERN.format(domain=domain, name=name)
+    if ENUM in item and OG_ALLOWED_VALUES in item:
+        raise OntologyError(ERROR_CONFLICTING_ENUM_KEYS.format(key=key))
+    values: JsonValue = item.get(ENUM, item.get(OG_ALLOWED_VALUES))
+    if not isinstance(values, list) or not values:
+        raise OntologyError(
+            ERROR_ALLOWED_VALUES_NOT_LIST.format(domain=domain, name=name, found=values)
+        )
+
+    enriched: bool = isinstance(values[0], dict)
+    entries: list[str | EnumEntry] = []
+    seen: set[str] = set()
+    for value in values:
+        if range_name in NUMBER_RANGES and type(value) in (int, float):
+            value = str(value)
+        identifier: str
+        if enriched and isinstance(value, dict):
+            identifier = _get_label(value, key, ENUM_ID).strip()
+            label: str = _get_label(value, key, DISPLAY_NAME).strip()
+            if not identifier or not label:
+                raise OntologyError(ERROR_BLANK_ENUM_ENTRY.format(key=key))
+            entries.append(
+                EnumEntry(identifier, label, _get_label(value, key, COMMENT))
+            )
+        elif not enriched and isinstance(value, str) and value.strip():
+            entries.append(value.strip())
+            identifier = value.strip().casefold()
+        else:
+            raise OntologyError(ERROR_INVALID_ENUM_ENTRY.format(key=key))
+        if identifier in seen:
+            raise OntologyError(
+                ERROR_DUPLICATE_ENUM_ID.format(key=key, identifier=identifier)
+            )
+        seen.add(identifier)
+    return tuple(entries)
 
 
 def _get_required_name(item: Mapping[str, JsonValue], key: str, missing: str) -> str:
@@ -235,7 +285,6 @@ class Declarations:
     flags: dict[str, list[str]] = field(
         default_factory=lambda: {flag: [] for flag in CLASS_FLAGS}
     )
-    guideline_when: dict[str, dict[str, list[str]]] = field(default_factory=dict)
     class_labels: dict[str, ClassLabel] = field(default_factory=dict)
 
     @property
@@ -289,29 +338,6 @@ class Declarations:
         for flag, flagged in self.flags.items():
             if item.get(flag) is True:
                 flagged.append(name)
-        if OG_GUIDELINE_WHEN in item:
-            self.guideline_when[name] = self._parse_guideline_when(
-                name, item[OG_GUIDELINE_WHEN]
-            )
-
-    def _parse_guideline_when(
-        self, cls: str, conditions: JsonValue
-    ) -> dict[str, list[str]]:
-        if not isinstance(conditions, dict):
-            raise OntologyError(
-                ERROR_GUIDELINE_WHEN_NOT_OBJECT.format(cls=cls, found=conditions)
-            )
-        parsed: dict[str, list[str]] = {}
-        for prop_name, values in conditions.items():
-            texts: list[str] | None = _get_texts(values)
-            if texts is None:
-                raise OntologyError(
-                    ERROR_GUIDELINE_WHEN_NOT_TEXTS.format(
-                        cls=cls, prop_name=prop_name, found=values
-                    )
-                )
-            parsed[prop_name] = texts
-        return parsed
 
     def _parse_property(self, name: str, item: Mapping[str, JsonValue]) -> None:
         """Adds the property ``name`` to each class of ``item``'s domain."""
@@ -321,27 +347,32 @@ class Declarations:
     def _parse_property_of(
         self, domain: str, name: str, item: Mapping[str, JsonValue]
     ) -> None:
-        missing: str = ERROR_PROPERTY_WITHOUT_KEY
+        range_name: str = _get_required_name(
+            item, RANGE, ERROR_PROPERTY_WITHOUT_KEY.format(name=name, key=RANGE)
+        )
         search: JsonValue = item.get(OG_SEARCH)
-        allowed: JsonValue = item.get(ENUM) or item.get(OG_ALLOWED_VALUES) or []
-        if not isinstance(allowed, list):
-            raise OntologyError(
-                ERROR_ALLOWED_VALUES_NOT_LIST.format(
-                    domain=domain, name=name, found=allowed
-                )
-            )
 
-        prop = Property(
+        def get_as_flag(key: str) -> bool:
+            value: JsonValue = item.get(key, False)
+            if not isinstance(value, bool):
+                raise OntologyError(
+                    ERROR_FLAG_NOT_BOOLEAN.format(domain=domain, name=name, key=key)
+                )
+            return value
+
+        prop: Property = Property(
             name=name,
             domain=domain,
-            range=_get_required_name(item, RANGE, missing.format(name=name, key=RANGE)),
+            range=range_name,
             identity=item.get(OG_IDENTITY) is True,
             edge=self._parse_edge_type(domain, name, item),
             search=None
             if search is None
             else self._parse_search_modes(domain, name, search),
             provenance=item.get(OG_PROVENANCE) is True,
-            allowed=tuple(map(str, allowed)),
+            allowed=_parse_enum(item, domain, name, range_name),
+            multi_value=get_as_flag(OG_MULTI_VALUE),
+            required=get_as_flag(OG_REQUIRED),
             delete_with_parent=item.get(OG_DELETE_WITH_PARENT) is True,
             max_per_parent=self._parse_max_per_parent(domain, name, item),
             display_name=_get_label(item, name, DISPLAY_NAME),
@@ -423,7 +454,6 @@ class Declarations:
         self._validate_guideline_classes()
         self._validate_properties()
         self._validate_parent_links()
-        self._validate_guideline_when()
 
     def _validate_parent_links(self) -> None:
         """
@@ -490,8 +520,6 @@ class Declarations:
             # the anchor groups the facts that answer, guidelines are checked after the answer
             if cls in self.anchor_classes:
                 raise OntologyError(ERROR_GUIDELINE_ON_ANCHOR.format(cls=cls))
-            if cls in self.guideline_when:
-                raise OntologyError(ERROR_GUIDELINE_AND_WHEN.format(cls=cls))
 
     def _validate_properties(self) -> None:
         for prop in self.properties.values():
@@ -502,6 +530,11 @@ class Declarations:
             # literal ranges must be known
             if prop.range not in self.classes and prop.range not in LITERAL_RANGES:
                 raise OntologyError(ERROR_UNKNOWN_RANGE.format(name=prop.name))
+
+            if prop.allowed and prop.range not in LITERAL_RANGES:
+                raise OntologyError(
+                    ERROR_ENUM_NOT_LITERAL.format(domain=prop.domain, name=prop.name)
+                )
 
             # only links have an edge type
             if prop.edge is not None and prop.range not in self.record_classes:
@@ -522,24 +555,5 @@ class Declarations:
                 raise OntologyError(
                     ERROR_MAX_PER_PARENT_NOT_PARENT_EDGE.format(
                         domain=prop.domain, name=prop.name
-                    )
-                )
-
-    def _validate_guideline_when(self) -> None:
-        for cls, conditions in self.guideline_when.items():
-            # class of condition must be a record
-            if cls not in self.record_classes:
-                raise OntologyError(ERROR_GUIDELINE_WHEN_ON_RECORD.format(cls=cls))
-
-            # conditions may only name properties of the class
-            unknown_prop_names: list[str] = [
-                prop_name
-                for prop_name in conditions
-                if (cls, prop_name) not in self.properties
-            ]
-            if unknown_prop_names:
-                raise OntologyError(
-                    ERROR_GUIDELINE_WHEN_UNKNOWN_PROPS.format(
-                        cls=cls, prop_names=unknown_prop_names
                     )
                 )

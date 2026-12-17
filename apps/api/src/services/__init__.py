@@ -73,6 +73,7 @@ from services.llm_service import UnsupportedModelError as UnsupportedModelError
 from services.llm_service import UserMessage as UserMessage
 from services.records import Link as Link
 from services.records import Record as Record
+from services.records import RecordError as RecordError
 from services.records import RecordLinkedError as RecordLinkedError
 from services.records import RecordStore as RecordStore
 from services.records import StaleVersionError as StaleVersionError

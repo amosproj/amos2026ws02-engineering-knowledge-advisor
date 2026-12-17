@@ -38,9 +38,8 @@ LESSON_FACT: AnswerFact = AnswerFact(
     cls="KnowledgeItem",
     anchor_id="AG-IT-003",
     text=(
-        "AG-IT-003: KnowledgeItem itemType: lesson learned;"
-        " KnowledgeProperties statement: Chamfer the nest edges, anodised parts jam on sharp edges.;"
-        " KnowledgeProperties recommendation: 0.5 mm chamfer"
+        "AG-IT-003: KnowledgeItem statement: Chamfer the nest edges by 0.5 mm"
+        " because anodised parts jam on sharp edges."
         " | appliesTo: AssemblyGroup name: Input tray | definedIn: Machine name: Robot cell"
     ),
     cited=False,

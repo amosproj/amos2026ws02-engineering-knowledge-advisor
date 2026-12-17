@@ -45,8 +45,8 @@ def make_group(ontology_version: str, name: str) -> Record:
 
 def make_item(ontology_version: str) -> Record:
     graph: JsonObject = {
-        "itemType": "lesson learned",
-        "properties": {"name": "Chamfer", "statement": "Chamfer the nest."},
+        "buckets": ["buildAndService", "costAndTime"],
+        "statement": "Chamfer the nest.",
         "appliesTo": [GROUP_ID],
     }
     return Record(
@@ -123,7 +123,7 @@ def test_knowledge_index_persists_and_replaces_graph_facts_end_to_end() -> None:
             assert item_fact.anchor_id == GROUP_ID
             assert ("AssemblyGroup name", "Input tray") in item_fact.pairs
             assert (
-                "KnowledgeProperties statement",
+                "KnowledgeItem statement",
                 "Chamfer the nest.",
             ) in item_fact.pairs
             assert {row.kind for row in vector_rows} == {

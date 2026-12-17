@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Generator, Mapping
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from services import JsonObject, JsonValue
+from services import JsonObject, JsonValue, RecordError
 from services.ograg.ontology.names import (
     JSONLD_ID,
     JSONLD_TYPE,
@@ -15,13 +15,17 @@ from services.ograg.ontology.names import (
     get_type,
     to_list,
 )
-from services.ograg.ontology.property import Property
+from services.ograg.ontology.property import EnumEntry, Property
 
 if TYPE_CHECKING:  # at runtime it would be circular: model imports this module
     from services.ograg.ontology.model import Ontology
 
 DROPPED_VALUE_SHOWN_LENGTH: int = 60
 
+ERROR_INVALID_VALUE: str = "{domain}.{name} {shown!r}: {reason}"
+ERROR_LIST_REQUIRED: str = "{domain}.{name} requires a list"
+ERROR_SINGLE_VALUE_REQUIRED: str = "{domain}.{name} requires a single value"
+ERROR_MISSING_REQUIRED_PROPERTY: str = "{domain}.{name} is required"
 ERROR_NOT_ALLOWED: str = "not one of {allowed}"
 ERROR_NOT_A_NUMBER: str = "not a number"
 WARNING_DROPPED_NODE: str = "dropped node of type {node_type!r}"
@@ -64,21 +68,25 @@ def _get_number(text: str) -> int | float:
     return number
 
 
-def _get_allowed_value(text: str, prop: Property) -> str:
-    """Returns value to be stored. ``text``, or the ontology's spelling of an allowed value.
-
-    Raises:
-        ValueError: ``prop`` has allowed values and ``text`` is none of them.
-    """
-    if not prop.allowed:
-        return text
-
-    match: str | None = {val.casefold(): val for val in prop.allowed}.get(
-        text.casefold()
+def _get_allowed_value(value: JsonValue, prop: Property) -> str:
+    if prop.range in NUMBER_RANGES and type(value) in (int, float):
+        value = str(value)
+    if isinstance(value, str):
+        for entry in prop.allowed:
+            if isinstance(entry, EnumEntry):
+                if value == entry.id:
+                    return entry.id
+            elif value.strip().casefold() == entry.casefold():
+                return entry
+    reason: str = ERROR_NOT_ALLOWED.format(allowed=", ".join(prop.allowed_ids))
+    raise RecordError(
+        ERROR_INVALID_VALUE.format(
+            domain=prop.domain,
+            name=prop.name,
+            shown=str(value)[:DROPPED_VALUE_SHOWN_LENGTH],
+            reason=reason,
+        )
     )
-    if match is None:
-        raise ValueError(ERROR_NOT_ALLOWED.format(allowed=", ".join(prop.allowed)))
-    return match
 
 
 class _NodeValidator:
@@ -115,20 +123,36 @@ class _NodeValidator:
                 )
                 continue
 
-            kept: list[JsonValue] = self._get_kept_values(to_list(value), prop, drops)
+            if value is None:
+                continue
+            if prop.multi_value != isinstance(value, list):
+                error: str = (
+                    ERROR_LIST_REQUIRED
+                    if prop.multi_value
+                    else ERROR_SINGLE_VALUE_REQUIRED
+                )
+                raise RecordError(error.format(domain=node_type, name=prop.name))
+
+            kept: list[JsonValue] = []
+            for raw in to_list(value):
+                parsed: JsonValue = self._get_kept_value(raw, prop, drops)
+                if parsed is not None:
+                    kept.append(parsed)
+            if prop.multi_value and (self.ontology.is_link(prop) or prop.allowed):
+                kept = list(dict.fromkeys(kept))
             if kept:
-                clean[prop.name] = kept if isinstance(value, list) else kept[0]
+                clean[prop.name] = kept if prop.multi_value else kept[0]
 
+        for prop in self.ontology.get_properties_of(node_type):
+            if prop.required and prop.name not in clean:
+                raise RecordError(
+                    ERROR_MISSING_REQUIRED_PROPERTY.format(
+                        domain=node_type, name=prop.name
+                    )
+                )
+            if prop.multi_value:
+                clean.setdefault(prop.name, [])
         return clean, drops
-
-    def _get_kept_values(
-        self, values: list[JsonValue], prop: Property, warnings: list[str]
-    ) -> list[JsonValue]:
-        """Returns ``values`` of ``prop`` that fit the ontology, adds to ``warnings`` for each drop."""
-        kept: Generator[str | int | float | JsonObject | None] = (
-            self._get_kept_value(val, prop, warnings) for val in values
-        )
-        return [val for val in kept if val is not None]
 
     def _get_kept_value(
         self, value: JsonValue, prop: Property, warnings: list[str]
@@ -166,7 +190,9 @@ class _NodeValidator:
             {JSONLD_TYPE: prop.range, **value}, prop.range
         )
         warnings += child_warnings
-        has_properties: bool = len(child) > 1  # more than its @type
+        has_properties: bool = any(
+            v != [] for k, v in child.items() if k != JSONLD_TYPE
+        )
         return child if has_properties else None
 
     @staticmethod
@@ -174,6 +200,8 @@ class _NodeValidator:
         value: JsonValue, prop: Property, warnings: list[str]
     ) -> str | int | float | None:
         """Returns ``value`` as number for number properties, else text. ``None`` if dropped."""
+        if prop.allowed:
+            value = _get_allowed_value(value, prop)
         if isinstance(value, (dict, list)):
             warnings.append(
                 WARNING_DROPPED_STRUCTURED.format(domain=prop.domain, name=prop.name)
@@ -185,7 +213,7 @@ class _NodeValidator:
             return None
 
         try:
-            text: str = _get_allowed_value(str(value), prop)
+            text: str = str(value)
             return _get_number(text) if prop.range in NUMBER_RANGES else text
         except ValueError as exc:
             shown = str(value)[:DROPPED_VALUE_SHOWN_LENGTH]

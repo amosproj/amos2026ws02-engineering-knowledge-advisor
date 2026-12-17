@@ -1,10 +1,11 @@
+from dataclasses import replace
 from typing import Any
 
 import pytest
-from fakes import build_ontology_with, make_catalog, make_service
+from fakes import build_ontology_with, load_ontology, make_catalog, make_service
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from services import JsonValue, Link, Record
+from services import JsonValue, Link, Record, RecordError
 from services.cad.model import BoundingBox, CadDefinition, CadModel, CadOccurrence
 from services.catalog import CatalogService, TreeNode
 from services.catalog.records import (
@@ -17,12 +18,8 @@ from services.catalog.records import (
     update_record,
 )
 from services.catalog.service import get_files_status
-from services.ograg.service import (
-    DeleteResult,
-    OgRagService,
-    ParentLimitError,
-    RecordError,
-)
+from services.ograg.ontology import Ontology, Property
+from services.ograg.service import DeleteResult, OgRagService, ParentLimitError
 from services.uploads import UploadStatus
 
 pytestmark = pytest.mark.anyio
@@ -55,7 +52,14 @@ async def create_tree(ograg: OgRagService) -> tuple[str, str, str]:
         },
     )
     cad_file_id, _ = await create_record(
-        ograg, TX, {"@type": "CadFile", "name": "cell.step", "partOf": machine_id}
+        ograg,
+        TX,
+        {
+            "@type": "CadFile",
+            "format": "STEP",
+            "name": "cell.step",
+            "partOf": machine_id,
+        },
     )
     return machine_id, group_id, cad_file_id
 
@@ -76,7 +80,7 @@ async def add_item(ograg: OgRagService, group_id: str) -> None:
         ITEM_ID,
         {
             "@type": "KnowledgeItem",
-            "properties": {"name": "Chamfer", "statement": "Chamfer the nest."},
+            "statement": "Chamfer the nest.",
             "appliesTo": [group_id],
         },
     )
@@ -112,15 +116,36 @@ async def test_a_child_needs_an_existing_parent_of_the_right_class():
     _, group_id, _ = await create_tree(ograg)
     with pytest.raises(RecordError):
         await create_record(
-            ograg, TX, {"@type": "AssemblyGroup", "name": "x", "definedIn": group_id}
+            ograg,
+            TX,
+            {
+                "@type": "AssemblyGroup",
+                "identifier": "x",
+                "name": "x",
+                "definedIn": group_id,
+            },
         )
     with pytest.raises(RecordError):
         await create_record(
-            ograg, TX, {"@type": "CadFile", "name": "x.step", "partOf": group_id}
+            ograg,
+            TX,
+            {
+                "@type": "CadFile",
+                "format": "STEP",
+                "name": "x.step",
+                "partOf": group_id,
+            },
         )
     with pytest.raises(RecordError):
         await create_record(
-            ograg, TX, {"@type": "CadFile", "name": "x.step", "partOf": "missing"}
+            ograg,
+            TX,
+            {
+                "@type": "CadFile",
+                "format": "STEP",
+                "name": "x.step",
+                "partOf": "missing",
+            },
         )
 
 
@@ -128,11 +153,11 @@ async def test_an_update_changes_only_the_given_fields():
     ograg: OgRagService = make_service()
     machine_id, group_id, _ = await create_tree(ograg)
 
-    await update_record(ograg, TX, group_id, {"name": " Tray ", "identifier": ""})
+    await update_record(ograg, TX, group_id, {"name": " Tray "})
 
     group: Record = await get_record(ograg, TX, group_id)
     assert group.graph["name"] == "Tray"
-    assert "identifier" not in group.graph
+    assert group.graph["identifier"] == "AG-01"
     assert group.graph["definedIn"] == machine_id
 
 
@@ -142,7 +167,7 @@ async def test_invalid_fields_are_refused():
     with pytest.raises(RecordError):
         await create_record(ograg, TX, {"@type": "Machine", "name": "  "})
     with pytest.raises(RecordError):
-        await update_record(ograg, TX, machine_id, {"name": None, "identifier": None})
+        await update_record(ograg, TX, machine_id, {"name": None})
     with pytest.raises(RecordError):
         await update_record(ograg, TX, group_id, {"colour": "red"})
     # a link must still name a record of the right class
@@ -157,7 +182,7 @@ async def test_an_update_is_a_json_merge_patch():
     machine_id, group_id, _ = await create_tree(ograg)
     root_id: str = await add_instance(ograg, "Tray:1", group_id, rootOf=machine_id)
     other_id: str = await add_instance(ograg, "Feeder:1", group_id, partOf=root_id)
-    inner_id: str = await add_instance(ograg, "Gripper:1", group_id, partOf=[root_id])
+    inner_id: str = await add_instance(ograg, "Gripper:1", group_id, partOf=root_id)
     await update_record(
         ograg, TX, group_id, {"properties": {"sizeX": 0.8, "sizeY": 0.5}}
     )
@@ -169,9 +194,9 @@ async def test_an_update_is_a_json_merge_patch():
     group: Record = await get_record(ograg, TX, group_id)
     assert group.graph["properties"] == {"@type": "AssemblyProperties", "sizeX": 0.9}
     # links are replaced as a whole
-    await update_record(ograg, TX, inner_id, {"instanceOf": None, "partOf": [other_id]})
+    await update_record(ograg, TX, inner_id, {"instanceOf": None, "partOf": other_id})
     moved: Record = await get_record(ograg, TX, inner_id)
-    assert (moved.graph.get("instanceOf"), moved.graph["partOf"]) == (None, [other_id])
+    assert (moved.graph.get("instanceOf"), moved.graph["partOf"]) == (None, other_id)
 
 
 async def test_identifiers_may_be_shared():
@@ -247,10 +272,19 @@ def test_the_files_status_is_the_most_urgent_upload_status():
 
 
 async def test_a_status_counts_only_the_file_records_pointing_straight_at_the_record():
-    ograg: OgRagService = make_service(build_ontology_with(PART_OF_GROUP))
+    onto: Ontology = build_ontology_with(PART_OF_GROUP)
+    part_of: Property = replace(onto.properties["CadFile", "partOf"], required=False)
+    ograg: OgRagService = make_service(onto.copy_with_changes(add=[part_of]))
     machine_id, group_id, _ = await create_tree(ograg)
     group_file_id, _ = await create_record(
-        ograg, TX, {"@type": "CadFile", "name": "tray.step", "partOfGroup": group_id}
+        ograg,
+        TX,
+        {
+            "@type": "CadFile",
+            "format": "STEP",
+            "name": "tray.step",
+            "partOfGroup": group_id,
+        },
     )
     catalog: CatalogService = make_catalog(ograg)
     await catalog.uploads.start_upload(group_file_id, "files/tray", 300, TX)
@@ -278,7 +312,8 @@ async def test_the_tree_holds_every_record_below_once_per_parent():
         ITEM_ID,
         {
             "@type": "KnowledgeItem",
-            "itemType": "lesson learned",
+            "statement": "Chamfer the nest.",
+            "buckets": ["buildAndService", "costAndTime"],
             "appliesToInstance": [inner_id],
             "appliesToMachine": [machine_id],
         },
@@ -313,7 +348,8 @@ async def test_the_ancestors_lead_up_to_the_top_once_per_parent():
         ITEM_ID,
         {
             "@type": "KnowledgeItem",
-            "itemType": "lesson learned",
+            "statement": "Chamfer the nest.",
+            "buckets": ["buildAndService", "costAndTime"],
             "appliesToInstance": [inner_id],
             "appliesToMachine": [machine_id],
         },
@@ -361,15 +397,19 @@ async def test_a_record_never_appears_below_itself():
 
 
 async def test_a_record_with_another_parent_left_is_kept_with_what_hangs_below_it():
-    ograg: OgRagService = make_service()
+    onto: Ontology = load_ontology()
+    part_of: Property = replace(
+        onto.properties["AssemblyInstance", "partOf"], multi_value=True
+    )
+    ograg: OgRagService = make_service(onto.copy_with_changes(add=[part_of]))
     machine_id, group_id, _ = await create_tree(ograg)
     root_id: str = await add_instance(ograg, "Tray:1", group_id, rootOf=machine_id)
-    first_id: str = await add_instance(ograg, "Gripper:1", group_id, partOf=root_id)
-    second_id: str = await add_instance(ograg, "Feeder:1", group_id, partOf=root_id)
+    first_id: str = await add_instance(ograg, "Gripper:1", group_id, partOf=[root_id])
+    second_id: str = await add_instance(ograg, "Feeder:1", group_id, partOf=[root_id])
     shared_id: str = await add_instance(
         ograg, "Shared:1", group_id, partOf=[first_id, second_id]
     )
-    below_id: str = await add_instance(ograg, "Below:1", group_id, partOf=shared_id)
+    below_id: str = await add_instance(ograg, "Below:1", group_id, partOf=[shared_id])
 
     tree: list[Record] = await get_tree_to_delete(ograg, TX, first_id)
     assert [rec.id for rec in tree] == [first_id]
@@ -398,7 +438,6 @@ def cad_model(*roots: str) -> CadModel:
             "screw": CadDefinition("screw", "Screw", screw_box),
         },
         occurrences=occurrences,
-        bounding_box=BoundingBox((0, 0, 0), (1, 2, 3)),
     )
 
 
@@ -406,6 +445,7 @@ async def test_an_import_stores_the_tree_under_the_cad_files_machine():
     ograg: OgRagService = make_service()
     machine_id, _, cad_file_id = await create_tree(ograg)
     await update_record(ograg, TX, machine_id, {"customer": "ACME"})
+    before: Record = await get_record(ograg, TX, machine_id)
 
     warnings: list[str] = await make_catalog(ograg).import_cad_file_tree(
         TX, cad_file_id, cad_model("A")
@@ -413,8 +453,9 @@ async def test_an_import_stores_the_tree_under_the_cad_files_machine():
 
     assert warnings == []
     machine: Record = await get_record(ograg, TX, machine_id)
+    assert machine.version == before.version
     assert machine.graph["customer"] == "ACME"
-    assert machine.input["properties"] == {"sizeX": 1, "sizeY": 2, "sizeZ": 3}
+    assert "properties" not in machine.input
     tree: TreeNode = await make_catalog(ograg).get_tree(TX, machine_id)
     (root,) = [node for node in tree.linked if node.record.cls == "AssemblyInstance"]
     assert root.record.graph["name"] == "A"
