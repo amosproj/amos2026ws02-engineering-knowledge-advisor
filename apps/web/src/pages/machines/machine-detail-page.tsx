@@ -116,7 +116,7 @@ function MachineView({ machineId }: { machineId: string }) {
 
     const keepOpenIds = [...draftIds, ...chatStartedIds]
     if (partTabs.tabs.some((tab) => tab.preview && keepOpenIds.includes(tab.id))) {
-        setPartTabs((current) => keepOpenIds.reduce(pinPartTab, current))
+        setPartTabs((current) => keepOpenIds.reduce((tabs, id) => pinPartTab(tabs, id), current))
     }
     if (closingId !== undefined && closingId !== partTabs.activeId) setClosingId(undefined)
 
