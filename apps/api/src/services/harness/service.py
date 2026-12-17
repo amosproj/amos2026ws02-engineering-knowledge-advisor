@@ -25,10 +25,10 @@ from services import (
     TokenUsage,
     ToolCallEvent,
     ToolMessage,
+    ToolRegistry,
     ToolResultEvent,
     UserMessage,
 )
-from services.harness.registry import ToolRegistry
 from services.harness.system_prompt import build_system_prompt
 
 # The maximum number of steps the harness will take before giving up. A step is a tool call and its result, or a final answer.

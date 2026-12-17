@@ -15,7 +15,7 @@ from services import (
     TokenUsage,
     UnsupportedModelError,
 )
-from services.harness.registry import ToolRegistry
+from services.harness.registry import DefaultToolRegistry
 from services.harness.service import AgentHarness
 
 
@@ -65,7 +65,7 @@ def build_app() -> FastAPI:
     app = FastAPI()
     app.include_router(llm_router)
     app.state.llm = FakeLLMService()
-    app.state.harness = AgentHarness(app.state.llm, ToolRegistry())
+    app.state.harness = AgentHarness(app.state.llm, DefaultToolRegistry())
     exception_handler.register(app)
     service_exception_handler.register(app)
     return app

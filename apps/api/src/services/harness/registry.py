@@ -1,8 +1,12 @@
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-
-from services import MAX_MESSAGE_CHARACTERS, ToolCall, ToolDefinition, ToolResultEvent
-from services.json_types import JsonObject
+from services import (
+    MAX_MESSAGE_CHARACTERS,
+    Tool,
+    ToolCall,
+    ToolDefinition,
+    ToolError,
+    ToolRegistry,
+    ToolResultEvent,
+)
 
 UNKNOWN_TOOL: str = "Unknown tool: {name}"
 TOOL_FAILED: str = "Tool {name} failed: {error}"
@@ -10,18 +14,7 @@ EMPTY_RESULT: str = "No result."
 TRUNCATED: str = "\n[truncated]"
 
 
-class ToolError(Exception):
-    pass
-
-
-@dataclass(frozen=True)
-class Tool:
-    definition: ToolDefinition
-    run: Callable[[JsonObject], Awaitable[str]]
-    instructions: str | None = None
-
-
-class ToolRegistry:
+class DefaultToolRegistry(ToolRegistry):
     def __init__(self, tools: list[Tool] | None = None) -> None:
         self._tools: dict[str, Tool] = {
             tool.definition.name: tool for tool in tools or []

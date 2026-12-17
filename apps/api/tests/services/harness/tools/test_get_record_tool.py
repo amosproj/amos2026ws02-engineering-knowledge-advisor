@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from services import ToolCall
-from services.harness.registry import ToolRegistry
-from services.harness.tools.get_record_tool import get_record_tool
+from services import ToolCall, ToolRegistry
+from services.harness.registry import DefaultToolRegistry
+from services.harness.tools.get_record_tool import GetRecordTool
 from services.records import Record
 
 RECORD: Record = Record(
@@ -20,7 +20,7 @@ async def get_record(record_id: str) -> Record | None:
     return RECORD if record_id == RECORD.id else None
 
 
-REGISTRY: ToolRegistry = ToolRegistry([get_record_tool(get_record)])
+REGISTRY: ToolRegistry = DefaultToolRegistry([GetRecordTool(get_record)])
 
 
 @pytest.mark.anyio

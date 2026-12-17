@@ -5,7 +5,7 @@ from typing import Annotated, Literal, Protocol
 from pydantic import BaseModel, Field
 
 from services.json_types import JsonObject
-from services.llm_service import MessageContent, TokenUsage
+from services.llm_service import MessageContent, TokenUsage, ToolCall, ToolDefinition
 
 INTERNAL_ERROR_CODE: str = "harness_failed"
 INTERNAL_ERROR_DETAIL: str = "The answer could not be completed."
@@ -74,6 +74,34 @@ type HarnessEvent = Annotated[
     | ErrorEvent,
     Field(discriminator="type"),
 ]
+
+
+class ToolError(Exception):
+    """Expected tool failure that the registry can report to the model."""
+
+
+class Tool(Protocol):
+    @property
+    @abstractmethod
+    def definition(self) -> ToolDefinition: ...
+
+    @property
+    @abstractmethod
+    def instructions(self) -> str | None: ...
+
+    @abstractmethod
+    async def run(self, arguments: JsonObject) -> str: ...
+
+
+class ToolRegistry(Protocol):
+    @abstractmethod
+    def definitions(self) -> list[ToolDefinition]: ...
+
+    @abstractmethod
+    def instructions(self) -> dict[str, str]: ...
+
+    @abstractmethod
+    async def run(self, call: ToolCall) -> ToolResultEvent: ...
 
 
 class HarnessService(Protocol):
