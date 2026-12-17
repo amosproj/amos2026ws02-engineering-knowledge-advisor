@@ -4,7 +4,7 @@ from pydantic_core import to_json
 
 from services import Retrieval, ToolDefinition
 from services.harness.registry import Tool, ToolError
-from services.json_types import JsonObject
+from services.json_types import JsonObject, JsonValue
 
 RETRIEVE_FACTS_INSTRUCTIONS: str = (
     "Cite every fact you use with <fact-cite>id</fact-cite> right after the"
@@ -41,7 +41,7 @@ RETRIEVE_FACTS: ToolDefinition = ToolDefinition(
 # TODO: the harness could emit a citations event with the facts cited by <fact-cite> tags, keeping only ids a tool returned, I'm not sure about this r.n.
 def retrieve_facts_tool(retrieve: Callable[[str], Awaitable[Retrieval]]) -> Tool:
     async def run_retrieve_facts(arguments: JsonObject) -> str:
-        query = arguments.get("query")
+        query: JsonValue = arguments.get("query")
         if not isinstance(query, str) or not query.strip():
             raise ToolError(INVALID_QUERY)
         retrieval: Retrieval = await retrieve(query)

@@ -4,7 +4,7 @@ from pydantic_core import to_json
 
 from services import ToolDefinition
 from services.harness.registry import Tool, ToolError
-from services.json_types import JsonObject
+from services.json_types import JsonObject, JsonValue
 from services.ograg.ontology.names import JSONLD_ID
 from services.records import Record
 
@@ -37,7 +37,7 @@ GET_RECORD: ToolDefinition = ToolDefinition(
 
 def get_record_tool(get_record: Callable[[str], Awaitable[Record | None]]) -> Tool:
     async def run_get_record(arguments: JsonObject) -> str:
-        record_id = arguments.get("record_id")
+        record_id: JsonValue = arguments.get("record_id")
         if not isinstance(record_id, str) or not record_id:
             raise ToolError(INVALID_RECORD_ID)
         record: Record | None = await get_record(record_id)
