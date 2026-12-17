@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any, override
 
 import pytest
@@ -11,14 +12,16 @@ from fakes import (
 )
 from helpers import assert_mentions
 
-from services import ConflictError, JsonValue, Record, Tx, UnstorableValueError
-from services.ograg.ontology import Ontology
-from services.ograg.service import (
-    DeleteResult,
-    OgRagService,
-    ParentLimitError,
+from services import (
+    ConflictError,
+    JsonValue,
+    Record,
     RecordError,
+    Tx,
+    UnstorableValueError,
 )
+from services.ograg.ontology import Ontology, Property
+from services.ograg.service import DeleteResult, OgRagService, ParentLimitError
 
 pytestmark = pytest.mark.anyio
 
@@ -47,8 +50,8 @@ INSTANCE: dict[str, Any] = {
 }
 ITEM: dict[str, Any] = {
     "@type": "KnowledgeItem",
-    "itemType": "lesson learned",
-    "properties": {"name": "Chamfer", "statement": "Chamfer the nest."},
+    "statement": "Chamfer the nest.",
+    "buckets": ["process"],
     "appliesTo": [GROUP_ID],
 }
 # not in the ontology file: added where a test needs them
@@ -57,6 +60,7 @@ RELATES_TO: dict[str, Any] = {
     "@type": "rdf:Property",
     "domain": "og:KnowledgeItem",
     "range": "og:KnowledgeItem",
+    "og:multiValue": True,
 }
 
 
@@ -80,8 +84,8 @@ async def get_stored_record(service: OgRagService, record_id: str) -> Record:
     return record
 
 
-async def create_loaded_service() -> OgRagService:
-    service: OgRagService = make_service()
+async def create_loaded_service(ontology: Ontology | None = None) -> OgRagService:
+    service: OgRagService = make_service(ontology)
     await service.upsert_record(MACHINE_ID, MACHINE)
     await service.upsert_record(GROUP_ID, GROUP)
     await service.upsert_record(INSTANCE_ID, INSTANCE)
@@ -113,7 +117,10 @@ async def test_returned_records_have_id():
 
 async def test_type_defaults_to_the_anchor_class():
     service: OgRagService = make_service()
-    await service.upsert_record(GROUP_ID, {"name": "Gripper"})
+    await service.upsert_record(MACHINE_ID, MACHINE)
+    group: dict[str, Any] = GROUP.copy()
+    del group["@type"]
+    await service.upsert_record(GROUP_ID, group)
     assert (await get_stored_record(service, GROUP_ID)).cls == "AssemblyGroup"
 
 
@@ -121,7 +128,7 @@ async def test_type_defaults_to_the_anchor_class():
     ("node", "keywords"),
     [
         ({"@type": "AssemblyProperties", "sizeX": 0.8}, ("AssemblyProperties",)),
-        ({"@type": "Machine", **UNKNOWN}, ("Machine", "colour")),
+        ({"@type": "Machine", **UNKNOWN}, ("Machine", "name")),
         ({"@type": "Machine"}, ("Machine",)),
     ],
 )
@@ -136,18 +143,20 @@ async def test_records_that_do_not_fit_are_refused(
 
 
 @pytest.mark.parametrize(
-    "identity",
-    [{}, {"name": "  "}, {"name": ["", " "]}],
-    ids=["missing", "blank", "blank list"],
+    "fields",
+    [{}, {"name": "  "}, {"name": None}, {"name": ["Tray"]}],
+    ids=["missing", "blank", "null", "list"],
 )
-async def test_a_record_without_an_identity_value_is_refused(
-    identity: dict[str, Any],
-):
+async def test_a_required_name_cannot_be_replaced_by_an_identifier(
+    fields: dict[str, Any],
+) -> None:
     service: OgRagService = make_service()
     group: dict[str, Any] = {
         "@type": "AssemblyGroup",
+        "identifier": GROUP_ID,
+        "definedIn": MACHINE_ID,
         "description": "Feeds the parts.",
-        **identity,
+        **fields,
     }
     with pytest.raises(RecordError) as raised:
         await service.upsert_record(GROUP_ID, group)
@@ -157,13 +166,13 @@ async def test_a_record_without_an_identity_value_is_refused(
 
 async def test_a_class_without_identity_properties_needs_no_name():
     service: OgRagService = make_service()
-    await service.upsert_record("GL-1", {"@type": "Guideline", "description": "x"})
+    await service.upsert_record("GL-1", {"@type": "Guideline", "statement": "x"})
     assert await get_all_record_ids(service) == ["GL-1"]
 
 
 async def test_one_identity_value_is_enough():
     service: OgRagService = make_service()
-    await service.upsert_record(MACHINE_ID, {"@type": "Machine", "identifier": "x"})
+    await service.upsert_record(MACHINE_ID, {"@type": "Machine", "name": "x"})
     assert [rec["@id"] for rec in await service.get_records()] == [MACHINE_ID]
 
 
@@ -186,7 +195,7 @@ async def test_a_link_to_a_record_of_the_wrong_class_is_refused():
 
 async def test_an_id_keeps_its_class():
     service: OgRagService = await create_loaded_service()
-    group: dict[str, Any] = {"@type": "AssemblyGroup", "name": "Not a machine"}
+    group: dict[str, Any] = {**GROUP, "name": "Not a machine"}
     with pytest.raises(RecordError) as raised:
         await service.upsert_record(MACHINE_ID, group)
     assert_mentions(str(raised.value), MACHINE_ID, "Machine", "AssemblyGroup")
@@ -229,7 +238,7 @@ async def test_delete_marks_records_that_lost_their_last_parent_link():
     assert (result.deleted_ids, result.marked_ids) == ([GROUP_ID], [ITEM_ID])
     item: Record = await get_stored_record(service, ITEM_ID)
     # unlinked in graph and input:
-    assert "appliesTo" not in item.graph and "appliesTo" not in item.input
+    assert item.graph["appliesTo"] == [] and "appliesTo" not in item.input
     assert_mentions(item.review, "AssemblyGroup", GROUP_ID)
     assert [rec.id for rec in await service.get_records_to_review()] == [ITEM_ID]
     # its instances stay in the tree without it
@@ -264,9 +273,9 @@ async def test_a_record_with_another_parent_link_left_is_not_marked():
 async def test_assembly_instances_form_a_tree():
     service: OgRagService = await create_loaded_service()
     await service.upsert_record("AI-2", instance("Gripper", INSTANCE_ID))
-    await service.upsert_record("AI-3", instance("Finger", ["AI-2"]))
+    await service.upsert_record("AI-3", instance("Finger", "AI-2"))
     finger: Record = await get_stored_record(service, "AI-3")
-    assert finger.graph["partOf"] == ["AI-2"]
+    assert finger.graph["partOf"] == "AI-2"
     # moving an instance within the tree is fine
     await service.upsert_record("AI-3", instance("Finger", INSTANCE_ID))
 
@@ -279,7 +288,12 @@ async def test_a_machine_takes_one_root_instance():
 
 
 def cad_file(machine_id: str) -> dict[str, Any]:
-    return {"@type": "CadFile", "name": "cell.step", "partOf": machine_id}
+    return {
+        "@type": "CadFile",
+        "format": "STEP",
+        "name": "cell.step",
+        "partOf": machine_id,
+    }
 
 
 async def test_a_machine_takes_one_cad_file():
@@ -314,9 +328,15 @@ async def test_a_cad_file_moves_only_to_a_machine_without_one():
 async def test_an_instance_cannot_become_its_own_ancestor(
     record_id: str, parent_ids: list[JsonValue]
 ):
-    service: OgRagService = await create_loaded_service()
-    await service.upsert_record("AI-2", instance("Gripper", INSTANCE_ID))
-    await service.upsert_record("AI-3", instance("Finger", "AI-2"))
+    onto: Ontology = load_ontology()
+    part_of: Property = replace(
+        onto.properties["AssemblyInstance", "partOf"], multi_value=True
+    )
+    service: OgRagService = await create_loaded_service(
+        onto.copy_with_changes(add=[part_of])
+    )
+    await service.upsert_record("AI-2", instance("Gripper", [INSTANCE_ID]))
+    await service.upsert_record("AI-3", instance("Finger", ["AI-2"]))
     with pytest.raises(RecordError) as raised:
         await service.upsert_record(record_id, instance("Moved", parent_ids))
     assert_mentions(str(raised.value), record_id, "ancestor", "partOf")
@@ -372,10 +392,7 @@ async def test_a_batch_counts_the_stored_records_against_the_parent_limit():
     service: OgRagService = await create_loaded_service()
     with pytest.raises(ParentLimitError):
         await service.upsert_records({"AI-2": INSTANCE})
-    # the stored root keeps its place, a repeated link counts once
-    await service.upsert_records(
-        {INSTANCE_ID: {**INSTANCE, "rootOf": [MACHINE_ID, MACHINE_ID]}}
-    )
+    await service.upsert_records({INSTANCE_ID: INSTANCE})
 
 
 @pytest.mark.parametrize(

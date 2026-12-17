@@ -1,4 +1,4 @@
-from services.llm.models import ChatRequest
+from services import ChatRequest
 from services.llm.providers.openai import OpenAIProvider
 from services.llm.providers.utils import model_path
 

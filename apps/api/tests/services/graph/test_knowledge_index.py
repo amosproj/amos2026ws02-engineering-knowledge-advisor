@@ -6,7 +6,7 @@ import pytest
 from fakes import load_ontology
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from services import FactRow, JsonObject, Link, Record, Tx, VectorKind
+from services import FactRow, HypernodeSpec, JsonObject, Link, Record, Tx, VectorKind
 from services.graph.knowledge_index import PgKnowledgeIndex
 from services.ograg.ontology import Ontology
 from services.postgres.index_queue import PgIndexQueue
@@ -132,8 +132,9 @@ async def test_index_records_indexes_linked_records_and_parent_identity() -> Non
         ITEM_ID,
         "KnowledgeItem",
         {
-            "itemType": "lesson learned",
-            "properties": {"name": "Chamfer", "statement": "Chamfer the nest."},
+            "buckets": ["buildAndService", "costAndTime"],
+            "statement": "Chamfer the nest.",
+            "editorEmail": "editor@example.com",
             "appliesTo": [GROUP_ID],
         },
         links=(Link("appliesTo", GROUP_ID),),
@@ -175,7 +176,13 @@ async def test_index_records_indexes_linked_records_and_parent_identity() -> Non
     }
     assert ("AssemblyGroup identifier", GROUP_ID) in item_pairs
     assert ("AssemblyGroup name", "Input tray") in item_pairs
-    assert ("KnowledgeProperties statement", "Chamfer the nest.") in item_pairs
+    assert ("KnowledgeItem statement", "Chamfer the nest.") in item_pairs
+    buckets: list[HypernodeSpec] = [
+        node for node in item_fact.nodes if node.key == "KnowledgeItem buckets"
+    ]
+    assert [node.value for node in buckets] == ["Build and service", "Cost and time"]
+    assert all(node.lexical and node.value_vid is not None for node in buckets)
+    assert "editor@example.com" not in item_fact.text
 
     assert {call[0] for call in vectors.calls} == {VectorKind.KEY, VectorKind.VALUE}
     assert all(

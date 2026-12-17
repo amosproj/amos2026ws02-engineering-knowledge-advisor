@@ -1,9 +1,20 @@
 import json
+import re
 from uuid import uuid4
 
-from services.llm.errors import ProviderUnavailableError, StreamingInterruptedError
-from services.llm.models import ChatRequest, ChatResponse, ChatStreamChunk
-from services.llm.providers.base import HTTPProvider
+from services import (
+    AssistantMessage,
+    ChatMessage,
+    ChatRequest,
+    ChatResponse,
+    ProviderUnavailableError,
+    ToolCall,
+    ToolMessage,
+)
+from services.llm.providers.base import INVALID_RESPONSE, HTTPProvider
+
+# These models reject function tools on chat completions unless reasoning is off.
+_NO_REASONING_FOR_TOOLS: re.Pattern[str] = re.compile(r"gpt-(5\.\d|[6-9])")
 
 
 class OpenAIProvider(HTTPProvider):
@@ -15,27 +26,72 @@ class OpenAIProvider(HTTPProvider):
         return f"{self._base_url(self.default_base_url)}/chat/completions"
 
     def _request_payload(self, request: ChatRequest, model: str) -> dict[str, object]:
-        payload: dict[str, object] = super()._request_payload(request, model)
+        max_tokens: int = (
+            request.max_tokens
+            if "max_tokens" in request.model_fields_set
+            else self.default_max_tokens
+        )
+        payload: dict[str, object] = {
+            "model": model,
+            "messages": [self._message(message) for message in request.messages],
+            "stream": False,
+            "max_tokens": max_tokens,
+            **self._options(),
+        }
+        if request.temperature is not None:
+            payload["temperature"] = request.temperature
+        if request.top_p is not None:
+            payload["top_p"] = request.top_p
+        if request.response_format == "json_object":
+            payload["response_format"] = {"type": "json_object"}
         if self.name == "openai":
             payload["max_completion_tokens"] = payload.pop("max_tokens")
+        if request.tools:
+            payload["tools"] = self._function_tools(request.tools)
+            if self.name == "openai" and _NO_REASONING_FOR_TOOLS.match(model):
+                payload["reasoning_effort"] = "none"
         return payload
 
-    def _normalized_response(
-        self, data: dict[str, object], request: ChatRequest, model: str
-    ) -> ChatResponse:
-        del request
+    def _message(self, message: ChatMessage) -> dict[str, object]:
+        if isinstance(message, ToolMessage):
+            return {
+                "role": "tool",
+                "tool_call_id": message.call_id,
+                "content": message.content,
+            }
+        if isinstance(message, AssistantMessage) and message.tool_calls:
+            return {
+                "role": "assistant",
+                "content": message.content or None,
+                "tool_calls": [
+                    {
+                        "id": call.id,
+                        "type": "function",
+                        "function": {
+                            "name": call.name,
+                            "arguments": json.dumps(call.arguments),
+                        },
+                    }
+                    for call in message.tool_calls
+                ],
+            }
+        return {"role": message.role, "content": message.content}
+
+    def _normalized_response(self, data: dict[str, object], model: str) -> ChatResponse:
         choices: object = data.get("choices")
         choice: object = choices[0] if isinstance(choices, list) and choices else None
         if not isinstance(choice, dict) or not isinstance(choice.get("message"), dict):
-            raise ProviderUnavailableError(
-                "The LLM provider returned an invalid response."
-            )
+            raise ProviderUnavailableError(INVALID_RESPONSE)
         message: dict[str, object] = choice["message"]
+        tool_calls: list[ToolCall] = self._function_calls(message.get("tool_calls"))
         return ChatResponse(
             provider=self.name,
             model=model,
             content=self._content(message.get("content")),
-            finish_reason=self._finish_reason(choice.get("finish_reason")),
+            tool_calls=tool_calls,
+            finish_reason=self._call_finish_reason(
+                choice.get("finish_reason"), tool_calls
+            ),
             usage=self._usage(data.get("usage")),
             request_id=self._string(data.get("id")) or uuid4().hex,
         )
@@ -57,31 +113,3 @@ class OpenAIProvider(HTTPProvider):
             if isinstance(models, list)
             else []
         )
-
-    def _parse_stream_data(
-        self, data: str, request: ChatRequest, model: str
-    ) -> ChatStreamChunk | None:
-        del request
-        try:
-            payload: object = json.loads(data)
-        except json.JSONDecodeError as exc:
-            raise StreamingInterruptedError() from exc
-        if not isinstance(payload, dict):
-            return None
-        choices: object = payload.get("choices")
-        choice: object = choices[0] if isinstance(choices, list) and choices else None
-        if not isinstance(choice, dict):
-            return None
-        delta: object = choice.get("delta")
-        content: str = (
-            self._content(delta.get("content")) if isinstance(delta, dict) else ""
-        )
-        chunk: ChatStreamChunk = self._chunk(
-            content,
-            self._finish_reason(choice.get("finish_reason")),
-            self._usage(payload.get("usage")),
-            model,
-        )
-        if not chunk.content and chunk.finish_reason is None:
-            return None
-        return chunk

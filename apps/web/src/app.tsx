@@ -1,6 +1,12 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
-import { SettingsProvider, ThemeProvider, Toaster, TooltipProvider } from '@components'
+import {
+    ChatProvider,
+    SettingsProvider,
+    ThemeProvider,
+    Toaster,
+    TooltipProvider,
+} from '@components'
 import { CadFileImportProvider } from '@pages/machines/components/cad-file-import-provider'
 import { queryClient } from '@queries/query-config'
 import { router } from '@pages/router'
@@ -13,12 +19,14 @@ export function App() {
                     <QueryClientProvider client={queryClient}>
                         <Toaster>
                             <CadFileImportProvider>
-                                <RouterProvider
-                                    router={router}
-                                    context={{
-                                        queryClient,
-                                    }}
-                                />
+                                <ChatProvider>
+                                    <RouterProvider
+                                        router={router}
+                                        context={{
+                                            queryClient,
+                                        }}
+                                    />
+                                </ChatProvider>
                             </CadFileImportProvider>
                         </Toaster>
                     </QueryClientProvider>

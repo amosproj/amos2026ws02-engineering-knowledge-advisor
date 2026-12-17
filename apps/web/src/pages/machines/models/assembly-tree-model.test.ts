@@ -23,7 +23,7 @@ function instance(
             '@type': 'AssemblyInstance',
             name,
             instanceOf: groupId,
-            properties: occurrenceId ? { occurrenceId } : undefined,
+            occurrenceId: occurrenceId ?? undefined,
         },
         children,
     }
@@ -31,10 +31,12 @@ function instance(
 
 describe('toAssemblyNode', () => {
     it('keeps only instances and sorts them by name naturally', () => {
+        const screw = instance('c', 'Screw:1')
+        screw.record.path = 'Cell/Gripper:2/Screw:1'
         const tree = instance('root', 'Cell', [
             instance('b', 'Gripper:10'),
             { record: { '@id': 'k', '@type': 'KnowledgeItem' }, children: [] },
-            instance('a', 'Gripper:2', [instance('c', 'Screw:1')]),
+            instance('a', 'Gripper:2', [screw]),
         ])
 
         const node = toAssemblyNode(tree)
@@ -43,6 +45,7 @@ describe('toAssemblyNode', () => {
         expect(node.children[0].children[0]).toMatchObject({
             id: 'c',
             groupId: 'G-c',
+            path: 'Cell/Gripper:2/Screw:1',
         })
     })
 })

@@ -27,15 +27,12 @@ def frame_model() -> CadModel:
             CadOccurrence("0:1:1:1/0:1:1:1:2", "0:1:1:2", "0:1:1:1", "Screw", "S:2"),
             CadOccurrence("0:1:1:1/0:1:1:1:3", "0:1:1:3", "0:1:1:1", "Plate", None),
         ],
-        bounding_box=BoundingBox((0.1, 0, 0), (0.21, 0.01, 0.02)),
     )
 
 
 def of_type(records: CadRecords, cls: str) -> dict[str, JsonObject]:
     return {
-        record_id: node
-        for record_id, node in records.nodes.items()
-        if node["@type"] == cls
+        record_id: node for record_id, node in records.items() if node["@type"] == cls
     }
 
 
@@ -71,11 +68,9 @@ def test_instances_form_the_tree_under_the_machine():
     (screw,) = by_name(instances, "S:2")
     assert instances[screw]["partOf"] == root
     assert "rootOf" not in instances[screw]
-    assert instances[screw]["properties"] == {
-        "occurrenceId": "0:1:1:1/0:1:1:1:2",
-        "path": "Frame/S:2",
-    }
-    assert list(records.nodes).index(root) < list(records.nodes).index(screw)
+    assert instances[screw]["occurrenceId"] == "0:1:1:1/0:1:1:1:2"
+    assert instances[screw]["path"] == "Frame/S:2"
+    assert list(records).index(root) < list(records).index(screw)
 
 
 def test_unnamed_definition_takes_its_occurrence_name_and_may_have_no_size():
@@ -87,20 +82,21 @@ def test_unnamed_definition_takes_its_occurrence_name_and_may_have_no_size():
     assert "properties" not in groups[plate]
 
 
-def test_machine_size_comes_from_the_model_box():
-    model: CadModel = frame_model()
-    assert to_records(model, MACHINE_ID).machine_properties == {
+def test_root_group_keeps_its_definition_size() -> None:
+    records: CadRecords = to_records(frame_model(), MACHINE_ID)
+    groups: dict[str, JsonObject] = of_type(records, "AssemblyGroup")
+    frame: str
+    (frame,) = by_name(groups, "Frame")
+    assert groups[frame]["properties"] == {
         "sizeX": 0.11,
         "sizeY": 0.01,
         "sizeZ": 0.02,
     }
-    model.bounding_box = None
-    assert to_records(model, MACHINE_ID).machine_properties == {}
 
 
 async def save(service: OgRagService, records: CadRecords) -> None:
     await service.upsert_record(MACHINE_ID, {"@type": "Machine", "name": "RC-01"})
-    for record_id, node in records.nodes.items():
+    for record_id, node in records.items():
         assert await service.upsert_record(record_id, node) == []
 
 

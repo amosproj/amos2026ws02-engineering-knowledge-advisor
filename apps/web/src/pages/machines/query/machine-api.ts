@@ -2,7 +2,7 @@ import { queryOptions } from '@tanstack/react-query'
 import { z } from 'zod'
 
 import { NetworkError, toResponseError } from '@queries/query-errors'
-import { queryMaker } from '@queries/query-maker'
+import { queryMaker } from '@queries/rest/query-maker'
 import { env } from '@utils/env'
 
 const idParams = z.object({ id: z.string() })
@@ -41,7 +41,8 @@ const instanceSchema = z.looseObject({
     '@type': z.string(),
     name: z.string().optional(),
     instanceOf: z.string().optional(),
-    properties: z.looseObject({ occurrenceId: z.string().optional() }).optional(),
+    occurrenceId: z.string().optional(),
+    path: z.string().optional(),
 })
 
 type RecordTree = { record: z.output<typeof instanceSchema>; children: RecordTree[] }

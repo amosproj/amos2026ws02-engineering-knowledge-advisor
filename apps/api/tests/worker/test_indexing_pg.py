@@ -71,6 +71,7 @@ MACHINE: dict[str, Any] = {
 }
 GROUP: dict[str, Any] = {
     "@type": "AssemblyGroup",
+    "identifier": GROUP_ID,
     "name": "Input tray",
     "definedIn": MACHINE_ID,
 }
@@ -81,11 +82,7 @@ LEADING_INDEXERS: list[Indexer] = []
 def make_item(statement: str) -> dict[str, Any]:
     return {
         "@type": "KnowledgeItem",
-        "properties": {
-            "@type": "KnowledgeProperties",
-            "name": "Chamfer",
-            "statement": statement,
-        },
+        "statement": statement,
         "appliesTo": [GROUP_ID],
     }
 

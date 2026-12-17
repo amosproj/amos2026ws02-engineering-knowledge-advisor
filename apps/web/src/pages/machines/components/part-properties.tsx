@@ -7,30 +7,32 @@ import { assemblyGroupQuery } from '../query/machine-api'
 
 type PartPropertiesProps = {
     node: AssemblyNode
-    path: string
     machineName: string
 }
 
-export function PartProperties({ node, path, machineName }: PartPropertiesProps) {
+export function PartProperties({ node, machineName }: PartPropertiesProps) {
+    const { path } = node
     const group = useQuery({ ...assemblyGroupQuery(node.groupId ?? ''), enabled: !!node.groupId })
 
     return (
         <div className="grid gap-1 text-sm">
             <dl className="grid">
                 <Detail label="Instance">{node.name}</Detail>
-                <Detail label="Path">
-                    <div className="flex items-center gap-1">
-                        <span className="min-w-0 flex-1 truncate" title={path}>
-                            {path}
-                        </span>
-                        <CopyButton
-                            key={path}
-                            value={path}
-                            label="Copy path"
-                            copiedLabel="Path copied"
-                        />
-                    </div>
-                </Detail>
+                {path && (
+                    <Detail label="Path">
+                        <div className="flex items-center gap-1">
+                            <span className="min-w-0 flex-1 truncate" title={path}>
+                                {path}
+                            </span>
+                            <CopyButton
+                                key={path}
+                                value={path}
+                                label="Copy path"
+                                copiedLabel="Path copied"
+                            />
+                        </div>
+                    </Detail>
+                )}
                 <Detail label="Machine">{machineName}</Detail>
             </dl>
             {!node.groupId ? (

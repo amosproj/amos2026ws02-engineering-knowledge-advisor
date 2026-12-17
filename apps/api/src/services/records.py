@@ -17,6 +17,10 @@ ERROR_STALE_VERSION: str = (
 ANY_VERSION: str = "*"
 
 
+class RecordError(ValueError):
+    """The record cannot be stored."""
+
+
 class StaleVersionError(Exception):
     """Record changed since the client read it, or doesn't exist."""
 

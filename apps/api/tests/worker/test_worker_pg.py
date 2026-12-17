@@ -143,7 +143,12 @@ class Worker:
             file_id: str = (
                 await self.catalog.create_record(
                     session,
-                    {"@type": "CadFile", "name": name, "partOf": self.machine_id},
+                    {
+                        "@type": "CadFile",
+                        "format": "STEP",
+                        "name": name,
+                        "partOf": self.machine_id,
+                    },
                 )
             ).record.id
             form: PresignedForm = await self.catalog.create_upload_form(
@@ -248,7 +253,8 @@ def test_a_valid_step_file_becomes_ready():
             assert (group.cls, group.input["name"]) == ("AssemblyGroup", "Plate")
             assert instance.input["rootOf"] == worker.machine_id
             assert instance.input["instanceOf"] == group.id
-            assert (await worker.get_machine()).input["properties"] == {
+            assert "properties" not in (await worker.get_machine()).input
+            assert group.input["properties"] == {
                 "sizeX": 0.01,
                 "sizeY": 0.01,
                 "sizeZ": 0.01,
@@ -319,6 +325,7 @@ def test_a_machine_with_an_assembly_tree_refuses_the_import():
                         {
                             "@type": "AssemblyGroup",
                             "name": "Old",
+                            "identifier": "old",
                             "definedIn": worker.machine_id,
                         },
                     )

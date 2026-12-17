@@ -39,8 +39,8 @@ def test_collect_specs_rejects_facts_outside_the_replacement_set() -> None:
 
 
 def test_membership_rows_keep_node_order_and_positions() -> None:
-    first: HypernodeSpec = make_spec("KnowledgeItem itemType", "lesson learned")
-    second: HypernodeSpec = make_spec("KnowledgeProperties statement", "Chamfer it")
+    first: HypernodeSpec = make_spec("KnowledgeItem buckets", "Process")
+    second: HypernodeSpec = make_spec("KnowledgeItem statement", "Chamfer it")
     fact: FactRow = make_fact("KI-1", first, second)
 
     rows = PgGraphStore._to_membership_rows([fact], [41])

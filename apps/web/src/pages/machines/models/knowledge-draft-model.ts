@@ -1,27 +1,15 @@
 import { z } from 'zod'
 
-import { CONFIDENCE_LEVELS, ITEM_TYPES } from '../query/knowledge-api'
-import type { KnowledgeForm } from './knowledge-model'
+import { draftValues, sameBuckets, type KnowledgeForm } from './knowledge-model'
 
 const KEY_PREFIX = 'knowledge-draft:'
-
-const text = z.string().catch('')
 
 const knowledgeDraftSchema = z.object({
     machineId: z.string(),
     itemId: z.string().optional(),
     version: z.string().optional(),
-    values: z.object({
-        statement: text,
-        name: text,
-        reasoning: text,
-        condition: text,
-        consequence: text,
-        recommendation: text,
-        confidence: z.enum(['', ...CONFIDENCE_LEVELS]).catch(''),
-        itemType: z.enum(['', ...ITEM_TYPES]).catch(''),
-        reference: text,
-    }),
+    recovered: z.boolean().optional(),
+    values: draftValues,
 })
 
 export type KnowledgeDraft = z.output<typeof knowledgeDraftSchema>
@@ -37,7 +25,13 @@ export function parseKnowledgeDraft(raw: string | null): KnowledgeDraft | undefi
 }
 
 export function isDraftChanged(values: KnowledgeForm, base: KnowledgeForm) {
-    return Object.entries(base).some(([key, value]) => values[key as keyof KnowledgeForm] !== value)
+    return (
+        values.statement !== base.statement ||
+        values.source !== base.source ||
+        values.reference !== base.reference ||
+        values.scope !== base.scope ||
+        !sameBuckets(values.buckets, base.buckets)
+    )
 }
 
 const listeners = new Set<() => void>()

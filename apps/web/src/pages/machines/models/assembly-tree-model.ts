@@ -3,6 +3,7 @@ import type { AssemblyGroup, RecordTree } from '../query/machine-api'
 export type AssemblyNode = {
     id: string
     name: string
+    path: string | undefined
     groupId: string | undefined
     /** Matches ``userData.occurrenceId`` of the node in the 3D model. */
     occurrenceId: string | undefined
@@ -16,8 +17,9 @@ export function toAssemblyNode({ record, children }: RecordTree): AssemblyNode {
     return {
         id: record['@id'],
         name: record.name ?? record['@id'],
+        path: record.path,
         groupId: record.instanceOf,
-        occurrenceId: record.properties?.occurrenceId,
+        occurrenceId: record.occurrenceId,
         children: children
             .filter((child) => child.record['@type'] === 'AssemblyInstance')
             .map(toAssemblyNode)

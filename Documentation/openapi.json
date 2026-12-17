@@ -57,7 +57,7 @@
             }
           },
           "422": {
-            "description": "Does not fit ontology. Link target is missing, or value cannot be stored.",
+            "description": "Invalid record, enum value or cardinality, missing link target, or unstorable value.",
             "content": {
               "application/json": {
                 "schema": {
@@ -234,7 +234,7 @@
             }
           },
           "422": {
-            "description": "Does not fit ontology. Link target is missing, or value cannot be stored.",
+            "description": "Invalid record, enum value or cardinality, missing link target, or unstorable value.",
             "content": {
               "application/json": {
                 "schema": {
@@ -333,7 +333,7 @@
             }
           },
           "422": {
-            "description": "Does not fit ontology. Link target is missing, or value cannot be stored.",
+            "description": "Invalid record, enum value or cardinality, missing link target, or unstorable value.",
             "content": {
               "application/json": {
                 "schema": {
@@ -445,7 +445,7 @@
       "delete": {
         "tags": ["records"],
         "summary": "Delete Record",
-        "description": "Deletes a record and unlinks it everywhere.\n\nRecords left without a parent link are also deleted if ``delete_orphans`` is ``True``, otherwise marked for review.\nRecords whose parent link is marked ``og:deleteWithParent`` are deleted with it.",
+        "description": "Deletes a record and unlinks it everywhere.\n\nRecords left without a parent link are also deleted if ``delete_orphans`` is ``True``, otherwise marked for review.\nRecords whose parent link is marked ``og:deleteWithParent`` are deleted with it.\nDeletion fails with 422 if a remaining record would lose a required link.",
         "operationId": "delete_record_api_v1_records__recordId__delete",
         "parameters": [
           {
@@ -1055,7 +1055,7 @@
       "get": {
         "tags": ["files"],
         "summary": "Get Model",
-        "description": "Redirects to the 3D model (GLB) of the file record, for the 3D view.\n\nEach node of the model carries ``occurrenceId`` in ``extras``, matching\n``properties.occurrenceId`` of the assembly instances.",
+        "description": "Redirects to the 3D model (GLB) of the file record, for the 3D view.\n\nEach node of the model carries ``occurrenceId`` in ``extras``, matching\n``occurrenceId`` of the assembly instances.",
         "operationId": "get_model_api_v1_records__recordId__model_get",
         "parameters": [
           {
@@ -1186,19 +1186,39 @@
         }
       }
     },
-    "/api/v1/ontology": {
+    "/api/v1/ontology/schema": {
       "get": {
         "tags": ["ontology"],
         "summary": "Get Ontology",
         "description": "Returns loaded ontology with every class and property.",
-        "operationId": "get_ontology_api_v1_ontology_get",
+        "operationId": "get_ontology_api_v1_ontology_schema_get",
         "responses": {
           "200": {
             "description": "Every class of the ontology with its properties and annotations.",
             "content": {
               "application/json": {
+                "schema": { "$ref": "#/components/schemas/OntologyDescription" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ontology/buckets": {
+      "get": {
+        "tags": ["ontology"],
+        "summary": "Get Buckets",
+        "description": "Knowledge buckets in ontology order.",
+        "operationId": "get_buckets_api_v1_ontology_buckets_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OntologyDescription"
+                  "items": { "$ref": "#/components/schemas/OntologyEnumEntry" },
+                  "type": "array",
+                  "title": "Response Get Buckets Api V1 Ontology Buckets Get"
                 }
               }
             }
@@ -1206,17 +1226,17 @@
         }
       }
     },
-    "/api/v1/llm/chat": {
+    "/api/v1/llm/answers": {
       "post": {
         "tags": ["llm"],
-        "summary": "Chat",
-        "description": "Sends a chat request to an LLM provider and returns the completed response.",
-        "operationId": "chat_api_v1_llm_chat_post",
+        "summary": "Answers",
+        "description": "Answers a chat message with the agent harness and streams its events as server-sent events.",
+        "operationId": "answers_api_v1_llm_answers_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ChatRequest"
+                "$ref": "#/components/schemas/HarnessRequest"
               }
             }
           },
@@ -1224,97 +1244,7 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChatResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid provider or model.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Request validation failed.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Provider rate limit reached.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "Provider request failed.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Provider is unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "504": {
-            "description": "Provider request timed out.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/llm/chat/stream": {
-      "post": {
-        "tags": ["llm"],
-        "summary": "Chat Stream",
-        "description": "Streams a chat completion from an LLM provider as server-sent events.",
-        "operationId": "chat_stream_api_v1_llm_chat_stream_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ChatRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
+            "description": "Server-sent events. Each event is named after its type: harness_reasoning, tool_call, tool_result, text, done or error.",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -1326,7 +1256,7 @@
           "400": {
             "description": "Invalid provider or model.",
             "content": {
-              "text/event-stream": {
+              "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
@@ -1336,27 +1266,7 @@
           "422": {
             "description": "Request validation failed.",
             "content": {
-              "text/event-stream": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Provider rate limit reached.",
-            "content": {
-              "text/event-stream": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "Provider request failed.",
-            "content": {
-              "text/event-stream": {
+              "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
@@ -1364,19 +1274,9 @@
             }
           },
           "503": {
-            "description": "Provider is unavailable.",
+            "description": "Provider is not enabled.",
             "content": {
-              "text/event-stream": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "504": {
-            "description": "Provider request timed out.",
-            "content": {
-              "text/event-stream": {
+              "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
@@ -1422,9 +1322,7 @@
     },
     "/api/v1/answers": {
       "post": {
-        "tags": [
-          "answers"
-        ],
+        "tags": ["answers"],
         "summary": "Answer Request",
         "description": "Answers a request from stored knowledge and cites used facts. Refusal is also 200 OK.",
         "operationId": "answer_request_api_v1_answers_post",
@@ -1466,7 +1364,7 @@
                           "recordId": "KI-1",
                           "cls": "KnowledgeItem",
                           "anchorId": "AG-IT-003",
-                          "text": "AG-IT-003: KnowledgeItem itemType: lesson learned; KnowledgeProperties statement: Chamfer the nest edges, anodised parts jam on sharp edges.; KnowledgeProperties recommendation: 0.5 mm chamfer | appliesTo: AssemblyGroup name: Input tray | definedIn: Machine name: Robot cell",
+                          "text": "AG-IT-003: KnowledgeItem statement: Chamfer the nest edges by 0.5 mm because anodised parts jam on sharp edges. | appliesTo: AssemblyGroup name: Input tray | definedIn: Machine name: Robot cell",
                           "cited": true
                         }
                       ],
@@ -1510,7 +1408,7 @@
                           "recordId": "KI-1",
                           "cls": "KnowledgeItem",
                           "anchorId": "AG-IT-003",
-                          "text": "AG-IT-003: KnowledgeItem itemType: lesson learned; KnowledgeProperties statement: Chamfer the nest edges, anodised parts jam on sharp edges.; KnowledgeProperties recommendation: 0.5 mm chamfer | appliesTo: AssemblyGroup name: Input tray | definedIn: Machine name: Robot cell",
+                          "text": "AG-IT-003: KnowledgeItem statement: Chamfer the nest edges by 0.5 mm because anodised parts jam on sharp edges. | appliesTo: AssemblyGroup name: Input tray | definedIn: Machine name: Robot cell",
                           "cited": false
                         }
                       ],
@@ -1591,13 +1489,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "status",
-          "answer",
-          "reason",
-          "facts",
-          "indexComplete"
-        ],
+        "required": ["status", "answer", "reason", "facts", "indexComplete"],
         "title": "Answer",
         "description": "Response of ``POST /answers``."
       },
@@ -1643,14 +1535,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "number",
-          "recordId",
-          "cls",
-          "anchorId",
-          "text",
-          "cited"
-        ],
+        "required": ["number", "recordId", "cls", "anchorId", "text", "cited"],
         "title": "AnswerFact",
         "description": "Numbered fact the LLM got."
       },
@@ -1665,164 +1550,15 @@
           }
         },
         "type": "object",
-        "required": [
-          "request"
-        ],
+        "required": ["request"],
         "title": "AnswerRequest",
         "description": "Body of ``POST /answers``."
       },
       "AnswerStatus": {
         "type": "string",
-        "enum": [
-          "answered",
-          "no_grounded_answer",
-          "retrieved"
-        ],
+        "enum": ["answered", "no_grounded_answer", "retrieved"],
         "title": "AnswerStatus",
         "description": "End status of a request."
-      },
-      "ChatMessage": {
-        "properties": {
-          "role": {
-            "type": "string",
-            "enum": ["system", "user", "assistant"],
-            "title": "Role"
-          },
-          "content": {
-            "type": "string",
-            "maxLength": 32000,
-            "minLength": 1,
-            "title": "Content"
-          }
-        },
-        "type": "object",
-        "required": ["role", "content"],
-        "title": "ChatMessage"
-      },
-      "ChatRequest": {
-        "properties": {
-          "provider": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 40,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Provider"
-          },
-          "model": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 200,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Model"
-          },
-          "messages": {
-            "items": {
-              "$ref": "#/components/schemas/ChatMessage"
-            },
-            "type": "array",
-            "maxItems": 100,
-            "minItems": 1,
-            "title": "Messages"
-          },
-          "temperature": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 2.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Temperature"
-          },
-          "max_tokens": {
-            "type": "integer",
-            "maximum": 32768.0,
-            "minimum": 1.0,
-            "title": "Max Tokens",
-            "default": 1024
-          },
-          "top_p": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 1.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Top P"
-          },
-          "response_format": {
-            "type": "string",
-            "enum": ["text", "json_object"],
-            "title": "Response Format",
-            "default": "text"
-          }
-        },
-        "type": "object",
-        "required": ["messages"],
-        "title": "ChatRequest"
-      },
-      "ChatResponse": {
-        "properties": {
-          "provider": {
-            "type": "string",
-            "title": "Provider"
-          },
-          "model": {
-            "type": "string",
-            "title": "Model"
-          },
-          "content": {
-            "type": "string",
-            "title": "Content"
-          },
-          "finish_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finish Reason"
-          },
-          "usage": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TokenUsage"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "request_id": {
-            "type": "string",
-            "title": "Request Id"
-          }
-        },
-        "type": "object",
-        "required": ["provider", "model", "content", "request_id"],
-        "title": "ChatResponse"
       },
       "EdgeType": {
         "type": "string",
@@ -1921,6 +1657,54 @@
         "title": "FileUpload",
         "description": "Upload state of a file record."
       },
+      "HarnessRequest": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 32000,
+            "minLength": 1,
+            "title": "Message"
+          },
+          "provider": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryMessage"
+            },
+            "type": "array",
+            "maxItems": 40,
+            "title": "History"
+          }
+        },
+        "type": "object",
+        "required": ["message", "provider", "model"],
+        "title": "HarnessRequest"
+      },
+      "HistoryMessage": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": ["user", "assistant"],
+            "title": "Role"
+          },
+          "content": {
+            "$ref": "#/components/schemas/MessageContent"
+          }
+        },
+        "type": "object",
+        "required": ["role", "content"],
+        "title": "HistoryMessage"
+      },
       "JsonObject": {
         "additionalProperties": {
           "$ref": "#/components/schemas/JsonValue"
@@ -1955,19 +1739,23 @@
             "type": "object"
           },
           {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
             "type": "null"
           }
         ],
         "description": "Any JSON value."
       },
+      "MessageContent": {
+        "type": "string",
+        "maxLength": 32000,
+        "minLength": 1
+      },
       "NoAnswerReason": {
         "type": "string",
-        "enum": [
-          "nothing_close",
-          "not_grounded",
-          "llm_unavailable",
-          "llm_failed"
-        ],
+        "enum": ["nothing_close", "not_grounded", "llm_unavailable", "llm_failed"],
         "title": "NoAnswerReason",
         "description": "Reason for why request led to no answer."
       },
@@ -2050,7 +1838,29 @@
         "type": "object",
         "required": ["version", "classes"],
         "title": "OntologyDescription",
-        "description": "Response of ``GET /ontology``."
+        "description": "Response of ``GET /ontology/schema``."
+      },
+      "OntologyEnumEntry": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "Case-sensitive value stored in records."
+          },
+          "displayName": {
+            "type": "string",
+            "title": "Displayname",
+            "description": "Name to show."
+          },
+          "comment": {
+            "type": "string",
+            "title": "Comment",
+            "description": "What it means."
+          }
+        },
+        "type": "object",
+        "required": ["id", "displayName", "comment"],
+        "title": "OntologyEnumEntry"
       },
       "OntologyProperty": {
         "properties": {
@@ -2070,12 +1880,32 @@
             "description": "What it means."
           },
           "enum": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OntologyEnumEntry"
+                },
+                "type": "array"
+              }
+            ],
             "title": "Enum",
-            "description": "Allowed values, empty if any is allowed."
+            "description": "Allowed strings or entries with an id and label. Empty if unrestricted."
+          },
+          "multiValue": {
+            "type": "boolean",
+            "title": "Multivalue",
+            "description": "Whether the property takes a list."
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "description": "Whether at least one value is required."
           },
           "link": {
             "type": "boolean",
@@ -2135,6 +1965,8 @@
           "displayName",
           "comment",
           "enum",
+          "multiValue",
+          "required",
           "link",
           "edge",
           "deleteWithParent",
@@ -2233,12 +2065,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "provider",
-          "default_model",
-          "is_default_provider",
-          "enabled_models"
-        ],
+        "required": ["provider", "default_model", "is_default_provider", "enabled_models"],
         "title": "ProviderInfo"
       },
       "RecordAncestors": {
@@ -2596,45 +2423,6 @@
         "enum": ["semantic", "lexical", "filter"],
         "title": "SearchMode",
         "description": "How a property's values are searched (``og:search``). Members are plain strings."
-      },
-      "TokenUsage": {
-        "properties": {
-          "prompt_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Prompt Tokens"
-          },
-          "completion_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Completion Tokens"
-          },
-          "total_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Total Tokens"
-          }
-        },
-        "type": "object",
-        "title": "TokenUsage"
       },
       "UpAxis": {
         "type": "string",

@@ -15,6 +15,13 @@ class EdgeType(StrEnum):
 
 
 @dataclass(frozen=True)
+class EnumEntry:
+    id: str
+    display_name: str
+    comment: str = ""
+
+
+@dataclass(frozen=True)
 class Property:
     """A property inside the ontology.
 
@@ -40,11 +47,17 @@ class Property:
     edge: EdgeType | None = None
     search: tuple[SearchMode, ...] | None = None
     provenance: bool = False
-    allowed: tuple[str, ...] = ()
+    allowed: tuple[str | EnumEntry, ...] = ()
+    multi_value: bool = False
+    required: bool = False
     delete_with_parent: bool = False
     max_per_parent: int | None = None
     display_name: str = ""
     comment: str = ""
+
+    @property
+    def allowed_ids(self) -> tuple[str, ...]:
+        return tuple(v if isinstance(v, str) else v.id for v in self.allowed)
 
     @property
     def is_parent_link(self) -> bool:

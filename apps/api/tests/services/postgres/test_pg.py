@@ -34,16 +34,11 @@ from db.session import (
 )
 from handler.exception_handler import register
 from handler.service_exception_handler import register as register_service
-from services import Lane, Record, SearchMode, UnstorableValueError
-from services.cad.model import BoundingBox, CadDefinition, CadModel, CadOccurrence
+from services import Lane, Record, RecordError, SearchMode, UnstorableValueError
+from services.cad.model import CadDefinition, CadModel, CadOccurrence
 from services.catalog import CatalogService
 from services.ograg.ontology import Ontology
-from services.ograg.service import (
-    DeleteResult,
-    OgRagService,
-    ParentLimitError,
-    RecordError,
-)
+from services.ograg.service import DeleteResult, OgRagService, ParentLimitError
 from services.postgres.record_store import PgRecordStore
 from services.postgres.upload_store import PgUploadStore
 from services.vectors import VectorKind
@@ -67,6 +62,7 @@ MACHINE: dict[str, Any] = {
 }
 GROUP: dict[str, Any] = {
     "@type": "AssemblyGroup",
+    "identifier": GROUP_ID,
     "name": "Input tray",
     "definedIn": MACHINE_ID,
 }
@@ -74,11 +70,7 @@ ORPHAN: dict[str, Any] = {**GROUP, "definedIn": MISSING_MACHINE_ID}
 ITEM_ID: str = "KI-1"
 ITEM: dict[str, Any] = {
     "@type": "KnowledgeItem",
-    "properties": {
-        "@type": "KnowledgeProperties",
-        "name": "Chamfer",
-        "statement": "Chamfer the nest.",
-    },
+    "statement": "Chamfer the nest.",
     "appliesTo": [GROUP_ID],
 }
 
@@ -232,8 +224,14 @@ def test_writes_join_the_callers_transaction_and_roll_back_with_it():
             assert [rec["@id"] for rec in stored] == [GROUP_ID, MACHINE_ID]
 
             # In the service's own transaction:
-            result: DeleteResult = await service.delete_record(MACHINE_ID)
-            assert (result.deleted_ids, result.marked_ids) == ([MACHINE_ID], [GROUP_ID])
+            with pytest.raises(
+                RecordError, match="AssemblyGroup.definedIn is required"
+            ):
+                await service.delete_record(MACHINE_ID)
+            result: DeleteResult = await service.delete_record(
+                MACHINE_ID, delete_orphans=True
+            )
+            assert result.deleted_ids == [MACHINE_ID, GROUP_ID]
         finally:
             await engine.dispose()
 
@@ -247,6 +245,7 @@ def test_two_cad_files_written_at_once_take_one_place():
         service: OgRagService = create_service_on(engine)
         cad_file: dict[str, Any] = {
             "@type": "CadFile",
+            "format": "STEP",
             "name": "cell.step",
             "partOf": MACHINE_ID,
         }
@@ -295,12 +294,15 @@ def test_an_import_and_a_move_of_its_cad_file_agree_on_the_machine():
         await create_fresh_tables(engine)
         service: OgRagService = create_service_on(engine)
         catalog = CatalogService(service, PgUploadStore(), MemoryStorage())
-        cad_file: dict[str, Any] = {"@type": "CadFile", "name": "cell.step"}
+        cad_file: dict[str, Any] = {
+            "@type": "CadFile",
+            "format": "STEP",
+            "name": "cell.step",
+        }
         model = CadModel(
             source_name="cell.step",
             definitions={"frame": CadDefinition("frame", "Frame", None)},
             occurrences=[CadOccurrence("frame", "frame", None, "Frame", None)],
-            bounding_box=BoundingBox((0, 0, 0), (1, 2, 3)),
         )
         try:
             await service.upsert_records(
@@ -319,14 +321,17 @@ def test_an_import_and_a_move_of_its_cad_file_agree_on_the_machine():
             )
             assert not any(isinstance(result, Exception) for result in results)
 
-            sized: list[str] = [
-                machine.id
-                for machine in await service.store.get_records(
-                    [MACHINE_ID, OTHER_MACHINE_ID]
-                )
-                if "properties" in machine.input
+            assemblies: list[Record] = [
+                record
+                for record in await service.store.get_all_records()
+                if record.cls in ("AssemblyGroup", "AssemblyInstance")
             ]
-            assert sized == [OTHER_MACHINE_ID]
+            assert len(assemblies) == 2
+            assert all(
+                record.graph.get("rootOf", record.graph.get("definedIn"))
+                == OTHER_MACHINE_ID
+                for record in assemblies
+            )
         finally:
             await engine.dispose()
 
@@ -361,7 +366,7 @@ def test_the_records_api_commits_or_rolls_back_with_the_request():
 
         unstorable: dict[str, Any] = {
             **ITEM,
-            "properties": {"statement": UNSTORABLE_NAME},
+            "statement": UNSTORABLE_NAME,
         }
         bad: Response = client.put(f"{RECORDS_URL}/KI-2", json=unstorable)
         assert bad.status_code == 422

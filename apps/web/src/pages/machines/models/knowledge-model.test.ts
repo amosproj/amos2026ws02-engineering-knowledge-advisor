@@ -2,166 +2,141 @@ import { describe, expect, it } from 'vitest'
 
 import type { KnowledgeItemView } from '../query/knowledge-api'
 import {
-    knowledgeDetails,
-    newKnowledgeForm,
-    TOPICS,
+    knowledgeScope,
     toKnowledgeBody,
     toKnowledgeChanges,
     toKnowledgeForm,
-    unusedTopics,
     type KnowledgeForm,
 } from './knowledge-model'
+import { isDraftChanged, parseKnowledgeDraft } from './knowledge-draft-model'
 
-function item(id: string): KnowledgeItemView {
+function item(): KnowledgeItemView {
     return {
-        record: { '@id': id, properties: { statement: `Text ${id}` } },
+        record: {
+            '@id': 'KI-1',
+            statement: 'Text',
+            buckets: [],
+            appliesTo: [],
+            appliesToInstance: ['AI-1'],
+            appliesToMachine: [],
+        },
         version: '1',
     }
 }
 
 const EDITOR = { name: 'Max Muster', email: 'max.muster@example.com' }
-
 const EMPTY: KnowledgeForm = {
     statement: '',
-    name: '',
-    reasoning: '',
-    condition: '',
-    consequence: '',
-    recommendation: '',
-    confidence: '',
-    itemType: '',
+    source: '',
     reference: '',
+    buckets: [],
+    scope: 'instance',
 }
 
 describe('toKnowledgeBody', () => {
-    it('links the item to the instance and leaves out empty values', () => {
-        const body = toKnowledgeBody({ ...EMPTY, statement: 'Chamfer the nest.' }, 'AI-1', {
-            name: 'Max Muster',
-            email: '',
-        })
-
-        expect(body).toEqual({
+    it('links the item to the instance and leaves out empty text', () => {
+        expect(
+            toKnowledgeBody({ ...EMPTY, statement: 'Chamfer the nest.' }, 'AI-1', 'AG-1', {
+                name: EDITOR.name,
+                email: '',
+            }),
+        ).toEqual({
             '@type': 'KnowledgeItem',
-            editorName: 'Max Muster',
-            properties: { statement: 'Chamfer the nest.' },
-            appliesToInstance: 'AI-1',
+            editorName: EDITOR.name,
+            statement: 'Chamfer the nest.',
+            buckets: [],
+            appliesToInstance: ['AI-1'],
         })
     })
-
-    it('puts the knowledge properties in properties and the rest on the item', () => {
-        const body = toKnowledgeBody(
-            {
-                statement: 'Chamfer the nest.',
-                name: 'Nest chamfer',
-                reasoning: 'Parts jam on sharp edges.',
-                condition: 'Parts under 5 mm',
-                consequence: 'Line stops',
-                recommendation: 'Chamfer 0.5 mm',
-                confidence: 'rule of thumb',
-                itemType: 'lesson learned',
-                reference: 'DIN EN ISO 13849',
-            },
-            'AI-1',
-            EDITOR,
-        )
-
-        expect(body).toEqual({
+    it('links the flat record to the group only', () => {
+        const fields = {
+            statement: 'Check the stop.',
+            source: 'Meeting',
+            reference: 'DIN',
+            buckets: ['safety', 'other'],
+        }
+        expect(toKnowledgeBody({ ...fields, scope: 'group' }, 'AI-1', 'AG-1', EDITOR)).toEqual({
             '@type': 'KnowledgeItem',
-            itemType: 'lesson learned',
-            reference: 'DIN EN ISO 13849',
-            editorName: 'Max Muster',
-            editorEmail: 'max.muster@example.com',
-            properties: {
-                statement: 'Chamfer the nest.',
-                name: 'Nest chamfer',
-                reasoning: 'Parts jam on sharp edges.',
-                condition: 'Parts under 5 mm',
-                consequence: 'Line stops',
-                recommendation: 'Chamfer 0.5 mm',
-                confidence: 'rule of thumb',
-            },
-            appliesToInstance: 'AI-1',
+            ...fields,
+            editorName: EDITOR.name,
+            editorEmail: EDITOR.email,
+            appliesTo: ['AG-1'],
         })
     })
 })
 
 describe('toKnowledgeChanges', () => {
-    it('replaces the editor and removes cleared values with null', () => {
+    it('clears fields and moves group knowledge to one instance', () => {
         expect(
-            toKnowledgeChanges({ ...EMPTY, statement: 'X' }, { name: 'Erika', email: '' }),
+            toKnowledgeChanges(
+                { ...EMPTY, statement: 'X' },
+                { ...EMPTY, buckets: ['a'], scope: 'group' },
+                'AI-1',
+                'AG-1',
+                { name: 'Erika', email: '' },
+            ),
         ).toEqual({
-            itemType: null,
+            statement: 'X',
+            source: null,
             reference: null,
             editorName: 'Erika',
             editorEmail: null,
-            properties: {
-                statement: 'X',
-                name: null,
-                reasoning: null,
-                condition: null,
-                consequence: null,
-                recommendation: null,
-                confidence: null,
-            },
+            buckets: [],
+            appliesTo: [],
+            appliesToInstance: ['AI-1'],
+        })
+    })
+    it('preserves multiple targets and unchanged buckets', () => {
+        const shared = item()
+        shared.record.appliesToMachine = ['M']
+        shared.record.buckets = ['unknown']
+        const base = toKnowledgeForm(shared)
+        expect(knowledgeScope(shared)).toBe('multiple')
+        expect(
+            toKnowledgeChanges({ ...base, statement: 'X' }, base, 'AI-1', 'AG-1', EDITOR),
+        ).toEqual({
+            statement: 'X',
+            source: null,
+            reference: null,
+            editorName: EDITOR.name,
+            editorEmail: EDITOR.email,
         })
     })
 })
 
 describe('toKnowledgeForm', () => {
     it('starts empty for a new item and from the item when editing', () => {
-        expect(toKnowledgeForm(undefined)).toEqual(EMPTY)
-        const edited = item('KI-1')
-        edited.record.itemType = 'requirement'
+        expect(toKnowledgeForm()).toEqual(EMPTY)
+        const edited = item()
         edited.record.reference = 'VDI 2221'
-        edited.record.properties.confidence = 'unverified'
-        edited.record.properties.condition = 'Wet parts'
-
+        edited.record.source = 'Meeting'
         expect(toKnowledgeForm(edited)).toEqual({
             ...EMPTY,
-            statement: 'Text KI-1',
-            itemType: 'requirement',
+            statement: 'Text',
             reference: 'VDI 2221',
-            confidence: 'unverified',
-            condition: 'Wet parts',
+            source: 'Meeting',
         })
     })
-})
-
-describe('newKnowledgeForm', () => {
-    it('names a new item after its topic, as a requirement', () => {
-        expect(newKnowledgeForm(TOPICS[1])).toEqual({
-            ...EMPTY,
-            name: 'Cycle time of system',
-            itemType: 'requirement',
-        })
-    })
-
-    it('starts empty without a topic', () => {
-        expect(newKnowledgeForm(undefined)).toEqual(EMPTY)
+    it('allows reading group items without a statement', () => {
+        const edited = item()
+        delete edited.record.statement
+        edited.record.appliesToInstance = []
+        edited.record.appliesTo = ['AG']
+        expect(toKnowledgeForm(edited)).toEqual({ ...EMPTY, scope: 'group' })
     })
 })
 
-describe('unusedTopics', () => {
-    it('leaves out the topics an item is named after', () => {
-        const used = item('a')
-        used.record.properties.name = 'Cycle time of system'
-
-        const names = unusedTopics([used, item('b')]).map((topic) => topic.name)
-
-        expect(names).toHaveLength(TOPICS.length - 1)
-        expect(names).not.toContain('Cycle time of system')
+describe('knowledge drafts', () => {
+    it('restores scope and buckets before statement validation', () => {
+        const values = { ...EMPTY, scope: 'group', buckets: ['a'] }
+        expect(parseKnowledgeDraft(JSON.stringify({ machineId: 'M', values }))?.values).toEqual(
+            values,
+        )
     })
-})
-
-describe('knowledgeDetails', () => {
-    it('lists only the filled details, in ontology order', () => {
-        const entry = item('a')
-        entry.record.properties.recommendation = 'Chamfer it'
-        entry.record.properties.reasoning = 'Parts jam'
-
-        expect(knowledgeDetails(entry)).toEqual([
-            { key: 'reasoning', label: 'Why it holds', value: 'Parts jam' },
-            { key: 'recommendation', label: 'What to do', value: 'Chamfer it' },
-        ])
+    it('compares bucket selections by content and detects scope changes', () => {
+        const values = { ...EMPTY, buckets: ['a', 'b'] }
+        expect(isDraftChanged(values, { ...values, buckets: ['b', 'a'] })).toBe(false)
+        expect(isDraftChanged(values, EMPTY)).toBe(true)
+        expect(isDraftChanged(values, { ...values, scope: 'group' })).toBe(true)
     })
 })

@@ -40,6 +40,7 @@ from services.postgres.upload_store import PgUploadStore
 pytestmark = needs_database
 
 RECORDS_URL: str = "/api/v1/records"
+RECORD_URL_PATTERN: str = f"{RECORDS_URL}/{{record_id}}"
 PROBLEM_JSON: str = "application/problem+json"
 SIZE: int = 300
 
@@ -240,18 +241,20 @@ def test_records_can_be_created_listed_changed_and_deleted(client: TestClient):
         f"{RECORDS_URL}/{machine_id}", json={"customer": "ACME", "name": "Cell"}
     )
     assert changed.status_code == 200
-    client.patch(f"{RECORDS_URL}/{group_id}", json={"identifier": None})
+    group_url: str = RECORD_URL_PATTERN.format(record_id=group_id)
+    rejected: Response = client.patch(group_url, json={"identifier": None})
+    assert_problem(rejected, 422, None)
 
     view: dict[str, Any] = get_view(client, machine_id)
     assert (view["record"]["customer"], view["record"]["name"]) == ("ACME", "Cell")
     assert view["status"] == "empty"
     [group] = view["children"]
-    assert group["@id"] == group_id and "identifier" not in group
+    assert group["@id"] == group_id and group["identifier"] == "AG-01"
 
-    assert client.delete(f"{RECORDS_URL}/{group_id}").status_code == 200
+    assert client.delete(group_url).status_code == 200
     assert client.delete(f"{RECORDS_URL}/{machine_id}").status_code == 200
     assert_problem(client.get(f"{RECORDS_URL}/{machine_id}"), 404, None)
-    assert_problem(client.get(f"{RECORDS_URL}/{group_id}"), 404, None)
+    assert_problem(client.get(group_url), 404, None)
     blank: Response = client.post(RECORDS_URL, json={"@type": "Machine", "name": " "})
     assert_problem(blank, 422, None)
 
@@ -311,7 +314,13 @@ def test_completing_without_upload_is_refused(
 ):
     machine_id, group_id = tree(client)
     file_id: str = create_record(
-        client, {"@type": "CadFile", "name": "cell.step", "partOf": machine_id}
+        client,
+        {
+            "@type": "CadFile",
+            "format": "STEP",
+            "name": "cell.step",
+            "partOf": machine_id,
+        },
     )
     assert_problem(complete(client, file_id), 409, "upload_not_found")
     ask_form(client, file_id)
@@ -345,7 +354,12 @@ def test_a_machine_takes_one_cad_file(client: TestClient):
     file_id, _ = create_file(client, machine_id)
     second: Response = client.post(
         RECORDS_URL,
-        json={"@type": "CadFile", "name": "b.step", "partOf": machine_id},
+        json={
+            "@type": "CadFile",
+            "format": "STEP",
+            "name": "b.step",
+            "partOf": machine_id,
+        },
     )
     assert_problem(second, 409, "max_per_parent")
     assert [rec["@id"] for rec in client.get(f"{RECORDS_URL}?cls=CadFile").json()] == [
