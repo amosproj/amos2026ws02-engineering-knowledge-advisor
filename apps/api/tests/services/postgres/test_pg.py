@@ -34,16 +34,11 @@ from db.session import (
 )
 from handler.exception_handler import register
 from handler.service_exception_handler import register as register_service
-from services import Lane, Record, SearchMode, UnstorableValueError
+from services import Lane, Record, RecordError, SearchMode, UnstorableValueError
 from services.cad.model import CadDefinition, CadModel, CadOccurrence
 from services.catalog import CatalogService
 from services.ograg.ontology import Ontology
-from services.ograg.service import (
-    DeleteResult,
-    OgRagService,
-    ParentLimitError,
-    RecordError,
-)
+from services.ograg.service import DeleteResult, OgRagService, ParentLimitError
 from services.postgres.record_store import PgRecordStore
 from services.postgres.upload_store import PgUploadStore
 from services.vectors import VectorKind

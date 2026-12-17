@@ -4,9 +4,8 @@ import pytest
 from fakes import build_ontology_with, load_ontology
 from helpers import assert_mentions
 
-from services import JsonObject, JsonValue, Link
+from services import JsonObject, JsonValue, Link, RecordError
 from services.ograg.ontology import Ontology
-from services.ograg.service import RecordError
 
 GROUP_ID: str = "AG-1"
 OTHER_GROUP_ID: str = "AG-2"

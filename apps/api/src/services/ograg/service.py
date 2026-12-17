@@ -9,6 +9,7 @@ from services import (
     JsonValue,
     Link,
     Record,
+    RecordError,
     RecordStore,
     StaleVersionError,
     Tx,
@@ -23,7 +24,6 @@ from services.ograg.ontology import (
     get_type,
     to_list,
 )
-from services.ograg.ontology.validation import RecordError
 from services.records import ANY_VERSION, ERROR_STALE_VERSION
 
 log = logging.getLogger(__name__)

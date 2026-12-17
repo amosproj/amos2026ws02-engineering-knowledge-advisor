@@ -4,7 +4,7 @@ import math
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from services import JsonObject, JsonValue
+from services import JsonObject, JsonValue, RecordError
 from services.ograg.ontology.names import (
     JSONLD_ID,
     JSONLD_TYPE,
@@ -34,10 +34,6 @@ WARNING_DROPPED_LINK: str = "dropped link of {domain}.{name} without an id"
 WARNING_DROPPED_NON_OBJECT: str = "dropped non-object value of {domain}.{name}"
 WARNING_DROPPED_STRUCTURED: str = "dropped structured value of {domain}.{name}"
 WARNING_DROPPED_VALUE: str = "dropped {domain}.{name} {shown!r}: {reason}"
-
-
-class RecordError(ValueError):
-    """The record cannot be stored."""
 
 
 def validate_node(

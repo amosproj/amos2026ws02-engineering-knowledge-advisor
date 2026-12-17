@@ -12,14 +12,16 @@ from fakes import (
 )
 from helpers import assert_mentions
 
-from services import ConflictError, JsonValue, Record, Tx, UnstorableValueError
-from services.ograg.ontology import Ontology, Property
-from services.ograg.service import (
-    DeleteResult,
-    OgRagService,
-    ParentLimitError,
+from services import (
+    ConflictError,
+    JsonValue,
+    Record,
     RecordError,
+    Tx,
+    UnstorableValueError,
 )
+from services.ograg.ontology import Ontology, Property
+from services.ograg.service import DeleteResult, OgRagService, ParentLimitError
 
 pytestmark = pytest.mark.anyio
 

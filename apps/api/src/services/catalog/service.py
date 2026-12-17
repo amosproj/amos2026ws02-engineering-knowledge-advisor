@@ -18,7 +18,7 @@ from collections.abc import (
 from contextlib import closing
 from dataclasses import dataclass
 
-from services import JsonValue, Record, Tx
+from services import JsonValue, Record, RecordError, Tx
 from services.cad.model import CadModel
 from services.cad.to_records import to_records
 from services.catalog import records
@@ -32,7 +32,7 @@ from services.catalog.errors import (
 from services.catalog.files import get_folder, get_source_key
 from services.catalog.records import Fields
 from services.object_storage import ObjectStorage
-from services.ograg.service import DeleteResult, OgRagService, RecordError
+from services.ograg.service import DeleteResult, OgRagService
 from services.uploads import (
     UpAxis,
     Upload,

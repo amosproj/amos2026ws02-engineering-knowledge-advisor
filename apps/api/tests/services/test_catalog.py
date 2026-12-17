@@ -5,7 +5,7 @@ import pytest
 from fakes import build_ontology_with, load_ontology, make_catalog, make_service
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from services import JsonValue, Link, Record
+from services import JsonValue, Link, Record, RecordError
 from services.cad.model import BoundingBox, CadDefinition, CadModel, CadOccurrence
 from services.catalog import CatalogService, TreeNode
 from services.catalog.records import (
@@ -19,12 +19,7 @@ from services.catalog.records import (
 )
 from services.catalog.service import get_files_status
 from services.ograg.ontology import Ontology, Property
-from services.ograg.service import (
-    DeleteResult,
-    OgRagService,
-    ParentLimitError,
-    RecordError,
-)
+from services.ograg.service import DeleteResult, OgRagService, ParentLimitError
 from services.uploads import UploadStatus
 
 pytestmark = pytest.mark.anyio

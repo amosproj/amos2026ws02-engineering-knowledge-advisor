@@ -18,14 +18,14 @@ from test_knowledge_index_pg import create_index
 
 from db import UploadModel
 from db.session import create_sessionmaker
-from services import Link, Record
+from services import Link, Record, RecordError
 from services.catalog import CatalogService
 from services.catalog.errors import BusyError
 from services.catalog.service import DeletedRecords
 from services.graph.knowledge_index import PgKnowledgeIndex
 from services.index_queue import QueueEntry
 from services.ograg.ontology import Ontology
-from services.ograg.service import OgRagService, RecordError
+from services.ograg.service import OgRagService
 from services.postgres.index_queue import PgIndexQueue
 from services.postgres.record_store import PgRecordStore
 from services.postgres.upload_store import PgUploadStore
