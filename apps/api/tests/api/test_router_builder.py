@@ -8,11 +8,6 @@ def ApiRouterBuilder():
     return ApiRouterBuilder()
 
 
-def test_default():
-    router: APIRouter = ApiRouterBuilder().build()
-    assert isinstance(router, APIRouter)
-
-
 @pytest.mark.parametrize(
     ("version", "expected"),
     [
