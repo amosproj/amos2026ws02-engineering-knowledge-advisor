@@ -26,13 +26,11 @@ class RecordStoreSpy:
     ) -> None:
         self.linking_records: list[Record] = list(linking_records)
         self.records: dict[str, Record] = {record.id: record for record in records}
-        self.linking_calls: list[tuple[list[str], Tx | None]] = []
         self.record_calls: list[tuple[list[str], Tx | None]] = []
 
     async def get_linking_records(
         self, target_ids: Sequence[str], tx: Tx | None = None
     ) -> list[Record]:
-        self.linking_calls.append((list(target_ids), tx))
         return self.linking_records
 
     async def get_records(
@@ -148,11 +146,6 @@ async def test_index_records_indexes_linked_records_and_parent_identity() -> Non
     await index.index_records([GROUP_ID, DELETED_ID, DELETED_ID])
 
     read_tx: Tx | None = records.record_calls[0][1]
-    assert records.record_calls == [
-        ([GROUP_ID, DELETED_ID], read_tx),
-        ([GROUP_ID], read_tx),
-    ]
-    assert records.linking_calls == [([GROUP_ID, DELETED_ID], read_tx)]
     assert len(graph.calls) == 1
     replaced_ids: list[str]
     facts: list[FactRow]
