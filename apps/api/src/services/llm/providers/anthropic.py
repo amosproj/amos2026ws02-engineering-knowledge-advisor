@@ -92,10 +92,7 @@ class AnthropicProvider(HTTPProvider):
             )
         return blocks
 
-    def _normalized_response(
-        self, data: dict[str, object], request: ChatRequest, model: str
-    ) -> ChatResponse:
-        del request
+    def _normalized_response(self, data: dict[str, object], model: str) -> ChatResponse:
         content: object = data.get("content")
         tool_calls: list[ToolCall] = (
             [

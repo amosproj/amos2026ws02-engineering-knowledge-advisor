@@ -2,9 +2,8 @@ from collections.abc import Awaitable, Callable
 
 from pydantic_core import to_json
 
-from services import Retrieval, ToolDefinition
-from services.harness.registry import Tool, ToolError
-from services.json_types import JsonObject
+from services import Retrieval, Tool, ToolDefinition, ToolError
+from services.json_types import JsonObject, JsonValue
 
 RETRIEVE_FACTS_INSTRUCTIONS: str = (
     "Cite every fact you use with <fact-cite>id</fact-cite> right after the"
@@ -39,12 +38,23 @@ RETRIEVE_FACTS: ToolDefinition = ToolDefinition(
 
 # TODO: register in create_harness_service once PgKnowledgeIndex.retrieve_facts is implemented and the API creates a KnowledgeIndex, then set index_complete from KnowledgeIndex.is_index_complete
 # TODO: the harness could emit a citations event with the facts cited by <fact-cite> tags, keeping only ids a tool returned, I'm not sure about this r.n.
-def retrieve_facts_tool(retrieve: Callable[[str], Awaitable[Retrieval]]) -> Tool:
-    async def run_retrieve_facts(arguments: JsonObject) -> str:
-        query = arguments.get("query")
+class RetrieveFactsTool(Tool):
+    def __init__(self, retrieve: Callable[[str], Awaitable[Retrieval]]) -> None:
+        self._retrieve = retrieve
+
+    @property
+    def definition(self) -> ToolDefinition:
+        return RETRIEVE_FACTS
+
+    @property
+    def instructions(self) -> str:
+        return RETRIEVE_FACTS_INSTRUCTIONS
+
+    async def run(self, arguments: JsonObject) -> str:
+        query: JsonValue = arguments.get("query")
         if not isinstance(query, str) or not query.strip():
             raise ToolError(INVALID_QUERY)
-        retrieval: Retrieval = await retrieve(query)
+        retrieval: Retrieval = await self._retrieve(query)
         return to_json(
             {
                 "index_complete": None,
@@ -59,5 +69,3 @@ def retrieve_facts_tool(retrieve: Callable[[str], Awaitable[Retrieval]]) -> Tool
                 ],
             }
         ).decode()
-
-    return Tool(RETRIEVE_FACTS, run_retrieve_facts, RETRIEVE_FACTS_INSTRUCTIONS)

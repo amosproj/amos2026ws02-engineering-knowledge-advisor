@@ -27,8 +27,7 @@ class GoogleProvider(HTTPProvider):
         )
 
     def completions_url(self, model: str) -> str:
-        del model
-        raise NotImplementedError
+        return self._url(model, "generateContent")
 
     def _request_payload(self, request: ChatRequest, model: str) -> dict[str, object]:
         del model
@@ -122,24 +121,15 @@ class GoogleProvider(HTTPProvider):
     def completion_headers(self) -> dict[str, str]:
         return {}
 
-    async def complete(self, request: ChatRequest, model: str) -> ChatResponse:
-        response: httpx2.Response = await self._post(
-            self._url(model, "generateContent"),
-            request,
-            model,
-            params=self._api_key_params(),
-        )
-        return self._normalized_response(self._json(response), request, model)
+    def completion_params(self) -> dict[str, str]:
+        return self._api_key_params()
 
     def _api_key_params(self) -> dict[str, str]:
         if self.config.api_key is None:
             return {}
         return {"key": self.config.api_key.get_secret_value()}
 
-    def _normalized_response(
-        self, data: dict[str, object], request: ChatRequest, model: str
-    ) -> ChatResponse:
-        del request
+    def _normalized_response(self, data: dict[str, object], model: str) -> ChatResponse:
         candidates: object = data.get("candidates")
         candidate: object = (
             candidates[0] if isinstance(candidates, list) and candidates else None

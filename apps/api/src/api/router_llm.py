@@ -19,17 +19,14 @@ from services import (
     ProviderInfo,
 )
 
+RESPONSE_DETAIL_400: str = "Invalid provider or model."
 RESPONSE_DETAIL_422: str = "Request validation failed."
+RESPONSE_DETAIL_503: str = "Provider is not enabled."
 LOG_EVENT_NOT_SERIALIZABLE: str = "A harness event could not be serialized"
-PROBLEM_CONTENT: dict[str, object] = {
-    "application/json": {"schema": {"$ref": "#/components/schemas/Problem"}}
-}
+SSE_FORMAT: str = "event: {event_type}\ndata: {json}\n\n"
+SSE_MEDIA_TYPE: str = "text/event-stream"
 
 llm_router = ApiRouterBuilder().version("v1").add_tags(["llm"]).build()
-
-
-class ServerSentEventResponse(StreamingResponse):
-    media_type = "text/event-stream"
 
 
 def get_llm_service(request: Request) -> LLMService:
@@ -46,47 +43,50 @@ Harness = Annotated[HarnessService, Depends(get_harness_service)]
 
 @llm_router.post(
     "/llm/answers",
-    response_class=ServerSentEventResponse,
+    response_class=StreamingResponse,
     responses={
         200: {
             "description": (
                 "Server-sent events. Each event is named after its type:"
                 " harness_reasoning, tool_call, tool_result, text, done or error."
             ),
+            "content": {SSE_MEDIA_TYPE: {"schema": {"type": "string"}}},
         },
-        400: {"description": "Invalid provider or model.", "content": PROBLEM_CONTENT},
-        422: {"description": RESPONSE_DETAIL_422, "content": PROBLEM_CONTENT},
-        503: {"description": "Provider is not enabled.", "content": PROBLEM_CONTENT},
+        400: {"model": Problem, "description": RESPONSE_DETAIL_400},
+        422: {"model": Problem, "description": RESPONSE_DETAIL_422},
+        503: {"model": Problem, "description": RESPONSE_DETAIL_503},
     },
 )
-async def answers(body: HarnessRequest, harness: Harness) -> ServerSentEventResponse:
+async def answers(body: HarnessRequest, harness: Harness) -> StreamingResponse:
     """Answers a chat message with the agent harness and streams its events as server-sent events."""
     stream: AsyncGenerator[HarnessEvent] = harness.run(body)
 
     async def events() -> AsyncGenerator[str]:
         async for event in stream:
             try:
-                line: str = _encode(event)
+                line: str = SSE_FORMAT.format(
+                    event_type=event.type, json=event.model_dump_json()
+                )
             except PydanticSerializationError:
                 logger.exception(LOG_EVENT_NOT_SERIALIZABLE)
                 await stream.aclose()
-                yield _encode(
-                    ErrorEvent(code=INTERNAL_ERROR_CODE, detail=INTERNAL_ERROR_DETAIL)
+                error: ErrorEvent = ErrorEvent(
+                    code=INTERNAL_ERROR_CODE, detail=INTERNAL_ERROR_DETAIL
+                )
+                yield SSE_FORMAT.format(
+                    event_type=error.type, json=error.model_dump_json()
                 )
                 return
             yield line
 
-    return ServerSentEventResponse(
+    return StreamingResponse(
         events(),
+        media_type=SSE_MEDIA_TYPE,
         headers={
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",
         },
     )
-
-
-def _encode(event: HarnessEvent) -> str:
-    return f"event: {event.type}\ndata: {event.model_dump_json()}\n\n"
 
 
 @llm_router.get(

@@ -26,7 +26,24 @@ class OpenAIProvider(HTTPProvider):
         return f"{self._base_url(self.default_base_url)}/chat/completions"
 
     def _request_payload(self, request: ChatRequest, model: str) -> dict[str, object]:
-        payload: dict[str, object] = super()._request_payload(request, model)
+        max_tokens: int = (
+            request.max_tokens
+            if "max_tokens" in request.model_fields_set
+            else self.default_max_tokens
+        )
+        payload: dict[str, object] = {
+            "model": model,
+            "messages": [self._message(message) for message in request.messages],
+            "stream": False,
+            "max_tokens": max_tokens,
+            **self._options(),
+        }
+        if request.temperature is not None:
+            payload["temperature"] = request.temperature
+        if request.top_p is not None:
+            payload["top_p"] = request.top_p
+        if request.response_format == "json_object":
+            payload["response_format"] = {"type": "json_object"}
         if self.name == "openai":
             payload["max_completion_tokens"] = payload.pop("max_tokens")
         if request.tools:
@@ -60,10 +77,7 @@ class OpenAIProvider(HTTPProvider):
             }
         return {"role": message.role, "content": message.content}
 
-    def _normalized_response(
-        self, data: dict[str, object], request: ChatRequest, model: str
-    ) -> ChatResponse:
-        del request
+    def _normalized_response(self, data: dict[str, object], model: str) -> ChatResponse:
         choices: object = data.get("choices")
         choice: object = choices[0] if isinstance(choices, list) and choices else None
         if not isinstance(choice, dict) or not isinstance(choice.get("message"), dict):

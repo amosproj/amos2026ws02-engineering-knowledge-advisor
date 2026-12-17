@@ -14,14 +14,16 @@ from services import (
     ProviderInfo,
     TextEvent,
     TokenUsage,
+    Tool,
     ToolCall,
     ToolCallEvent,
     ToolDefinition,
     ToolMessage,
+    ToolRegistry,
     ToolResultEvent,
     UserMessage,
 )
-from services.harness.registry import Tool, ToolRegistry
+from services.harness.registry import DefaultToolRegistry
 from services.harness.service import MAX_STEPS, AgentHarness
 from services.harness.system_prompt import CONVERSATION_SECTION
 from services.json_types import JsonObject
@@ -73,22 +75,24 @@ def call(call_id: str, name: str = "lookup", query: str = "pump") -> ToolCall:
     return ToolCall(id=call_id, name=name, arguments={"query": query})
 
 
-async def lookup(arguments: JsonObject) -> str:
-    if arguments["query"] == "huge":
-        return "x" * 40_000
-    return f"found {arguments['query']}"
+class LookupTool(Tool):
+    @property
+    def definition(self) -> ToolDefinition:
+        return ToolDefinition(
+            name="lookup", description="Finds.", input_schema={"type": "object"}
+        )
+
+    @property
+    def instructions(self) -> str:
+        return "Cite what you found."
+
+    async def run(self, arguments: JsonObject) -> str:
+        if arguments["query"] == "huge":
+            return "x" * 40_000
+        return f"found {arguments['query']}"
 
 
-SCHEMA: JsonObject = {"type": "object"}
-TOOLS: ToolRegistry = ToolRegistry(
-    [
-        Tool(
-            ToolDefinition(name="lookup", description="Finds.", input_schema=SCHEMA),
-            lookup,
-            "Cite what you found.",
-        ),
-    ]
-)
+TOOLS: ToolRegistry = DefaultToolRegistry([LookupTool()])
 
 
 async def run(

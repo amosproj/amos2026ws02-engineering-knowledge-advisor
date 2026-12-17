@@ -1,52 +1,71 @@
 import pytest
 
-from services import ToolCall, ToolDefinition, ToolResultEvent
-from services.harness.registry import Tool, ToolError, ToolRegistry
+from services import (
+    Tool,
+    ToolCall,
+    ToolDefinition,
+    ToolError,
+    ToolRegistry,
+    ToolResultEvent,
+)
+from services.harness.registry import DefaultToolRegistry
 from services.json_types import JsonObject
 
-
-async def echo(arguments: JsonObject) -> str:
-    return str(arguments["text"])
-
-
-async def fail(arguments: JsonObject) -> str:
-    raise ToolError("broken")
-
-
-async def crash(arguments: JsonObject) -> str:
-    raise RuntimeError("bug")
-
-
-async def huge(arguments: JsonObject) -> str:
-    if arguments.get("fail"):
-        raise ToolError("x" * 40_000)
-    return "x" * 40_000
-
-
 SCHEMA: JsonObject = {"type": "object"}
-REGISTRY: ToolRegistry = ToolRegistry(
-    [
-        Tool(
-            ToolDefinition(
-                name="echo", description="Repeats the text.", input_schema=SCHEMA
-            ),
-            echo,
-        ),
-        Tool(
-            ToolDefinition(
-                name="fail", description="Always fails.", input_schema=SCHEMA
-            ),
-            fail,
-        ),
-        Tool(
-            ToolDefinition(name="crash", description="Crashes.", input_schema=SCHEMA),
-            crash,
-        ),
-        Tool(
-            ToolDefinition(name="huge", description="Too long.", input_schema=SCHEMA),
-            huge,
-        ),
-    ]
+
+
+class RegistryTestTool(Tool):
+    _definition: ToolDefinition
+
+    @property
+    def definition(self) -> ToolDefinition:
+        return self._definition
+
+    @property
+    def instructions(self) -> None:
+        return None
+
+
+class EchoTool(RegistryTestTool):
+    _definition: ToolDefinition = ToolDefinition(
+        name="echo", description="Repeats the text.", input_schema=SCHEMA
+    )
+
+    async def run(self, arguments: JsonObject) -> str:
+        return str(arguments["text"])
+
+
+class FailTool(RegistryTestTool):
+    _definition: ToolDefinition = ToolDefinition(
+        name="fail", description="Always fails.", input_schema=SCHEMA
+    )
+
+    async def run(self, arguments: JsonObject) -> str:
+        raise ToolError("broken")
+
+
+class CrashTool(RegistryTestTool):
+    _definition: ToolDefinition = ToolDefinition(
+        name="crash", description="Crashes.", input_schema=SCHEMA
+    )
+
+    async def run(self, arguments: JsonObject) -> str:
+        raise RuntimeError("bug")
+
+
+class HugeTool(RegistryTestTool):
+    _definition: ToolDefinition = ToolDefinition(
+        name="huge", description="Too long.", input_schema=SCHEMA
+    )
+
+    async def run(self, arguments: JsonObject) -> str:
+        if arguments.get("fail"):
+            raise ToolError("x" * 40_000)
+        return "x" * 40_000
+
+
+REGISTRY: ToolRegistry = DefaultToolRegistry(
+    [EchoTool(), FailTool(), CrashTool(), HugeTool()]
 )
 
 

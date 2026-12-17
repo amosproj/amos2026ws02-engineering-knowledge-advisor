@@ -25,9 +25,10 @@ from services import (
     TokenUsage,
     ToolCallEvent,
     ToolMessage,
+    ToolRegistry,
+    ToolResultEvent,
     UserMessage,
 )
-from services.harness.registry import ToolRegistry
 from services.harness.system_prompt import build_system_prompt
 
 # The maximum number of steps the harness will take before giving up. A step is a tool call and its result, or a final answer.
@@ -82,7 +83,7 @@ class AgentHarness(HarnessService):
                     yield ToolCallEvent(
                         call_id=call.id, name=call.name, arguments=call.arguments
                     )
-                    result = await self._tools.run(call)
+                    result: ToolResultEvent = await self._tools.run(call)
                     yield result
                     messages.append(
                         ToolMessage(
@@ -96,7 +97,7 @@ class AgentHarness(HarnessService):
             yield ErrorEvent(code=exc.error_code, detail=exc.detail)
             return
         except ValidationError:
-            error = ContextLengthError()
+            error: ContextLengthError = ContextLengthError()
             yield ErrorEvent(code=error.error_code, detail=error.detail)
             return
         except Exception:  # noqa: BLE001

@@ -1,4 +1,4 @@
-from services.harness.registry import ToolRegistry
+from services import ToolRegistry
 
 # System prompt sections for the harness service. The system prompt is built from these sections and the tool instructions.
 ROLE_SECTION: str = (
