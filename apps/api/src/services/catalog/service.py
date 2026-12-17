@@ -41,6 +41,7 @@ from services.uploads import (
 )
 
 FILE_MISMATCH: str = "file_mismatch"
+MAX_CATALOG_DEPTH: int = 80
 # most urgent first
 STATUS_PRIORITY: tuple[UploadStatus, ...] = (
     UploadStatus.UPLOADING,
@@ -286,7 +287,7 @@ class CatalogService:
         Args:
             session: transaction.
             record_id: the top of the tree.
-            depth: levels below the record, ``None`` for all.
+            depth: levels below the record, ``None`` for all up to ``MAX_CATALOG_DEPTH``.
 
         Raises:
             NotFoundError: no record ``record_id``.
@@ -308,7 +309,7 @@ class CatalogService:
         Args:
             session: transaction.
             record_id: the record to start from.
-            depth: levels above the record, ``None`` for all.
+            depth: levels above the record, ``None`` for all up to ``MAX_CATALOG_DEPTH``.
 
         Raises:
             NotFoundError: no record ``record_id``.
@@ -585,8 +586,11 @@ class CatalogService:
         linked_by_id: dict[str, list[Record]] = {}
         found: dict[str, Record] = {start.id: start}
         level_records: list[Record] = [start]
+        max_depth: int = (
+            MAX_CATALOG_DEPTH if depth is None else min(depth, MAX_CATALOG_DEPTH)
+        )
         level: int = 0
-        while level_records and (depth is None or level < depth):
+        while level_records and level < max_depth:
             next_records: list[Record] = []
             for linking_id, linked in (await get_linked(level_records)).items():
                 linked_by_id[linking_id] = linked
@@ -601,17 +605,11 @@ class CatalogService:
             session, list(found.values())
         )
 
-        def build(
-            record: Record, levels_left: int | None, path_ids: set[str]
-        ) -> TreeNode:
+        def build(record: Record, levels_left: int, path_ids: set[str]) -> TreeNode:
             linked_nodes: list[TreeNode] = []
             if levels_left != 0:
                 linked_nodes = [
-                    build(
-                        rec,
-                        None if levels_left is None else levels_left - 1,
-                        path_ids | {rec.id},
-                    )
+                    build(rec, levels_left - 1, path_ids | {rec.id})
                     for rec in linked_by_id.get(record.id, [])
                     if rec.id not in path_ids
                 ]
@@ -625,7 +623,7 @@ class CatalogService:
                 linked=linked_nodes,
             )
 
-        return build(start, depth, {start.id})
+        return build(start, max_depth, {start.id})
 
     async def _get_file_record(self, session: Tx, file_id: str) -> Record:
         """

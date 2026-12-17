@@ -126,7 +126,7 @@ class RecordView(CamelModel):
 
 
 class RecordTree(CamelModel):
-    """Response of ``GET /records/{id}/tree``. Record with every record below it."""
+    """Response of ``GET /records/{id}/tree``. Record with records below it, up to 80 levels."""
 
     record: RecordNode = Field(description=FIELD_DESCRIPTION_RECORD)
     version: str = Field(description=FIELD_DESCRIPTION_VERSION)
@@ -148,7 +148,7 @@ class RecordTree(CamelModel):
 
 
 class RecordAncestors(CamelModel):
-    """Response of ``GET /records/{id}/ancestors``. Record with its parents up to the top."""
+    """Response of ``GET /records/{id}/ancestors``. Record with parents, up to 80 levels."""
 
     record: RecordNode = Field(description=FIELD_DESCRIPTION_RECORD)
     version: str = Field(description=FIELD_DESCRIPTION_VERSION)
