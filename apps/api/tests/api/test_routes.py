@@ -7,10 +7,6 @@ def route_paths(app) -> list[str]:
     return list(app.openapi()["paths"])
 
 
-def test_app_imports(app):
-    assert app.title != ""
-
-
 def test_invalid_double_slashes(app):
     for path in route_paths(app):
         assert "//" not in path

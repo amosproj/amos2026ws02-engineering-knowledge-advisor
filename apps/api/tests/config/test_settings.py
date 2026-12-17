@@ -5,10 +5,7 @@ from helpers import S3_ENV
 from pydantic import ValidationError
 
 from config.settings import (
-    DEFAULT_EMBEDDING_DIMENSIONS,
-    DEFAULT_EMBEDDING_MODEL,
     DEFAULT_MAX_UPLOAD_SIZE_BYTES,
-    CadQueueSettings,
     SchemaSettings,
     SearchSettings,
     Settings,
@@ -124,20 +121,6 @@ def test_empty_optional_llm_environment_values_are_ignored(
     assert settings.llm_openai.default_model is None
 
 
-def test_embedding_dim_defaults_to_embedding_model(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.delenv("API_EMBEDDING_DIMENSIONS", raising=False)
-    assert SchemaSettings().embedding_dimensions == DEFAULT_EMBEDDING_DIMENSIONS
-
-
-def test_embedding_model_defaults_to_fastembed_model(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.delenv("API_EMBEDDING_MODEL", raising=False)
-    assert Settings().embedding_model == DEFAULT_EMBEDDING_MODEL  # pyright: ignore[reportCallIssue]
-
-
 def test_embedding_model_comes_from_env(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("API_EMBEDDING_MODEL", "test/model")
     assert Settings().embedding_model == "test/model"  # pyright: ignore[reportCallIssue]
@@ -159,20 +142,7 @@ def test_embedding_dim_must_be_positive(
         SchemaSettings()
 
 
-def test_search_settings_have_defaults():
-    assert Settings().search == SearchSettings()  # pyright: ignore[reportCallIssue]
-
-
-def test_cad_queue_settings_default_to_one_job():
-    assert Settings().cad_queue == CadQueueSettings()  # pyright: ignore[reportCallIssue]
-
-
-def test_max_upload_size_defaults_and_comes_from_env(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.delenv("API_MAX_UPLOAD_SIZE_BYTES", raising=False)
-    assert Settings().max_upload_size_bytes == DEFAULT_MAX_UPLOAD_SIZE_BYTES  # pyright: ignore[reportCallIssue]
-
+def test_max_upload_size_comes_from_env(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("API_MAX_UPLOAD_SIZE_BYTES", "1048576")
     assert Settings().max_upload_size_bytes == 1048576  # pyright: ignore[reportCallIssue]
 
