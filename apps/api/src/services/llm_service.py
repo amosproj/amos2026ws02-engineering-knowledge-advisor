@@ -1,17 +1,51 @@
 from abc import abstractmethod
+from enum import StrEnum
 from typing import Annotated, Literal, Protocol, Self
 
 from pydantic import BaseModel, Field, model_validator
 
 from services.json_types import JsonObject
 
-ResponseFormat = Literal["text", "json_object"]
 MAX_PROMPT_CHARACTERS: int = 128_000
 MAX_MESSAGE_CHARACTERS: int = 32_000
 
 type MessageContent = Annotated[
     str, Field(min_length=1, max_length=MAX_MESSAGE_CHARACTERS)
 ]
+
+
+class MessageRole(StrEnum):
+    SYSTEM = "system"
+    USER = "user"
+    ASSISTANT = "assistant"
+    TOOL = "tool"
+
+
+class FinishReason(StrEnum):
+    """Why the model stopped, normalized over the providers. Unknown provider reasons pass through."""
+
+    STOP = "stop"
+    LENGTH = "length"
+    CONTENT_FILTER = "content_filter"
+    TOOL_CALLS = "tool_calls"
+
+
+class ResponseFormat(StrEnum):
+    TEXT = "text"
+    JSON_OBJECT = "json_object"
+
+
+class LLMErrorCode(StrEnum):
+    PROVIDER_ERROR = "llm_provider_error"
+    INVALID_PROVIDER = "invalid_provider"
+    PROVIDER_DISABLED = "provider_disabled"
+    UNSUPPORTED_MODEL = "unsupported_model"
+    INVALID_REQUEST = "invalid_llm_request"
+    CONTEXT_LENGTH_EXCEEDED = "context_length_exceeded"
+    PROVIDER_AUTHENTICATION_FAILED = "provider_authentication_failed"
+    PROVIDER_RATE_LIMITED = "provider_rate_limited"
+    PROVIDER_TIMEOUT = "provider_timeout"
+    PROVIDER_UNAVAILABLE = "provider_unavailable"
 
 
 class ToolDefinition(BaseModel):
@@ -28,17 +62,17 @@ class ToolCall(BaseModel):
 
 
 class SystemMessage(BaseModel):
-    role: Literal["system"] = "system"
+    role: Literal[MessageRole.SYSTEM] = MessageRole.SYSTEM
     content: MessageContent
 
 
 class UserMessage(BaseModel):
-    role: Literal["user"] = "user"
+    role: Literal[MessageRole.USER] = MessageRole.USER
     content: MessageContent
 
 
 class AssistantMessage(BaseModel):
-    role: Literal["assistant"] = "assistant"
+    role: Literal[MessageRole.ASSISTANT] = MessageRole.ASSISTANT
     content: Annotated[str, Field(max_length=MAX_MESSAGE_CHARACTERS)] = ""
     tool_calls: list[ToolCall] = Field(default_factory=list)
 
@@ -50,7 +84,7 @@ class AssistantMessage(BaseModel):
 
 
 class ToolMessage(BaseModel):
-    role: Literal["tool"] = "tool"
+    role: Literal[MessageRole.TOOL] = MessageRole.TOOL
     call_id: Annotated[str, Field(min_length=1)]
     name: Annotated[str, Field(min_length=1)]
     content: MessageContent
@@ -70,18 +104,20 @@ class ChatRequest(BaseModel):
     temperature: Annotated[float | None, Field(default=None, ge=0, le=2)]
     max_tokens: Annotated[int, Field(default=1024, ge=1, le=32_768)]
     top_p: Annotated[float | None, Field(default=None, ge=0, le=1)]
-    response_format: ResponseFormat = "text"
+    response_format: ResponseFormat = ResponseFormat.TEXT
     tools: list[ToolDefinition] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_prompt(self) -> Self:
-        if not any(message.role == "user" for message in self.messages):
+        if not any(message.role == MessageRole.USER for message in self.messages):
             raise ValueError("At least one user message is required")
         conversation_started: bool = False
         for message in self.messages:
-            if message.role == "system" and conversation_started:
+            if message.role == MessageRole.SYSTEM and conversation_started:
                 raise ValueError("System messages must precede conversation messages")
-            conversation_started = conversation_started or message.role != "system"
+            conversation_started = (
+                conversation_started or message.role != MessageRole.SYSTEM
+            )
         if (
             sum(len(message.content) for message in self.messages)
             > MAX_PROMPT_CHARACTERS
@@ -115,7 +151,7 @@ class ProviderInfo(BaseModel):
 
 class LLMError(Exception):
     status_code: int = 502
-    error_code: str = "llm_provider_error"
+    error_code: LLMErrorCode = LLMErrorCode.PROVIDER_ERROR
     detail: str = "The LLM provider could not complete the request."
 
     def __init__(self, detail: str | None = None) -> None:
@@ -125,55 +161,55 @@ class LLMError(Exception):
 
 class InvalidProviderError(LLMError):
     status_code = 400
-    error_code = "invalid_provider"
+    error_code = LLMErrorCode.INVALID_PROVIDER
     detail = "The requested LLM provider is not supported."
 
 
 class ProviderDisabledError(LLMError):
     status_code = 503
-    error_code = "provider_disabled"
+    error_code = LLMErrorCode.PROVIDER_DISABLED
     detail = "The requested LLM provider is not enabled."
 
 
 class UnsupportedModelError(LLMError):
     status_code = 400
-    error_code = "unsupported_model"
+    error_code = LLMErrorCode.UNSUPPORTED_MODEL
     detail = "The requested model is not available from the selected provider."
 
 
 class InvalidLLMRequestError(LLMError):
     status_code = 422
-    error_code = "invalid_llm_request"
+    error_code = LLMErrorCode.INVALID_REQUEST
     detail = "The LLM provider rejected the request."
 
 
 class ContextLengthError(LLMError):
     status_code = 413
-    error_code = "context_length_exceeded"
+    error_code = LLMErrorCode.CONTEXT_LENGTH_EXCEEDED
     detail = "The request exceeds the model's context limit."
 
 
 class ProviderAuthenticationError(LLMError):
     status_code = 502
-    error_code = "provider_authentication_failed"
+    error_code = LLMErrorCode.PROVIDER_AUTHENTICATION_FAILED
     detail = "The configured LLM provider credentials were rejected."
 
 
 class ProviderRateLimitError(LLMError):
     status_code = 429
-    error_code = "provider_rate_limited"
+    error_code = LLMErrorCode.PROVIDER_RATE_LIMITED
     detail = "The LLM provider rate limit was reached."
 
 
 class ProviderTimeoutError(LLMError):
     status_code = 504
-    error_code = "provider_timeout"
+    error_code = LLMErrorCode.PROVIDER_TIMEOUT
     detail = "The LLM provider request timed out."
 
 
 class ProviderUnavailableError(LLMError):
     status_code = 503
-    error_code = "provider_unavailable"
+    error_code = LLMErrorCode.PROVIDER_UNAVAILABLE
     detail = "The LLM provider is temporarily unavailable."
 
 

@@ -12,6 +12,7 @@ from services import (
     ChatRequest,
     ChatResponse,
     ContextLengthError,
+    FinishReason,
     InvalidLLMRequestError,
     ProviderAuthenticationError,
     ProviderRateLimitError,
@@ -247,13 +248,13 @@ class HTTPProvider(ABC):
             return None
         normalized: str = reason.casefold()
         return {
-            "end_turn": "stop",
-            "stop_sequence": "stop",
-            "max_tokens": "length",
-            "max_output_tokens": "length",
-            "safety": "content_filter",
-            "recitation": "content_filter",
-            "tool_use": "tool_calls",
+            "end_turn": FinishReason.STOP,
+            "stop_sequence": FinishReason.STOP,
+            "max_tokens": FinishReason.LENGTH,
+            "max_output_tokens": FinishReason.LENGTH,
+            "safety": FinishReason.CONTENT_FILTER,
+            "recitation": FinishReason.CONTENT_FILTER,
+            "tool_use": FinishReason.TOOL_CALLS,
         }.get(normalized, normalized)
 
     @classmethod
@@ -261,7 +262,11 @@ class HTTPProvider(ABC):
         cls, value: object, tool_calls: list[ToolCall]
     ) -> str | None:
         reason: str | None = cls._finish_reason(value)
-        return "tool_calls" if tool_calls and reason != "length" else reason
+        return (
+            FinishReason.TOOL_CALLS
+            if tool_calls and reason != FinishReason.LENGTH
+            else reason
+        )
 
     @staticmethod
     def _content(value: object) -> str:

@@ -8,6 +8,7 @@ from services import (
     ChatRequest,
     ChatResponse,
     ProviderUnavailableError,
+    ResponseFormat,
     ToolCall,
     ToolMessage,
 )
@@ -42,7 +43,7 @@ class OpenAIProvider(HTTPProvider):
             payload["temperature"] = request.temperature
         if request.top_p is not None:
             payload["top_p"] = request.top_p
-        if request.response_format == "json_object":
+        if request.response_format == ResponseFormat.JSON_OBJECT:
             payload["response_format"] = {"type": "json_object"}
         if self.name == "openai":
             payload["max_completion_tokens"] = payload.pop("max_tokens")

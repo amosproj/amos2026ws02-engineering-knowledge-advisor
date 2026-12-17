@@ -6,11 +6,14 @@ from services import (
     ChatResponse,
     DoneEvent,
     ErrorEvent,
+    HarnessErrorCode,
     HarnessEvent,
     HarnessReasoningEvent,
     HarnessRequest,
     HistoryMessage,
+    LLMErrorCode,
     LLMService,
+    MessageRole,
     ProviderInfo,
     TextEvent,
     TokenUsage,
@@ -172,7 +175,8 @@ async def test_too_many_steps_end_with_an_error() -> None:
 
     assert len(llm.requests) == MAX_STEPS
     assert events[-1] == ErrorEvent(
-        code="max_steps_exceeded", detail="The answer needed too many tool calls."
+        code=HarnessErrorCode.MAX_STEPS_EXCEEDED,
+        detail="The answer needed too many tool calls.",
     )
 
 
@@ -185,7 +189,7 @@ async def test_oversized_history_ends_with_context_length_error() -> None:
     events: list[HarnessEvent] = await run(llm)
 
     assert events[-1] == ErrorEvent(
-        code="context_length_exceeded",
+        code=LLMErrorCode.CONTEXT_LENGTH_EXCEEDED,
         detail="The request exceeds the model's context limit.",
     )
 
@@ -207,10 +211,10 @@ async def test_history_goes_between_the_system_prompt_and_the_new_message() -> N
     await run(
         llm,
         [
-            HistoryMessage(role="user", content="Which pump?"),
-            HistoryMessage(role="assistant", content="Pump P-100."),
-            HistoryMessage(role="user", content="Thanks"),
-            HistoryMessage(role="user", content="And its valve?"),
+            HistoryMessage(role=MessageRole.USER, content="Which pump?"),
+            HistoryMessage(role=MessageRole.ASSISTANT, content="Pump P-100."),
+            HistoryMessage(role=MessageRole.USER, content="Thanks"),
+            HistoryMessage(role=MessageRole.USER, content="And its valve?"),
         ],
     )
 
@@ -231,12 +235,12 @@ async def test_too_large_conversation_history_is_not_sent() -> None:
     llm = ScriptedLLM([])
 
     events: list[HarnessEvent] = await run(
-        llm, [HistoryMessage(role="user", content="x" * 32_000)] * 4
+        llm, [HistoryMessage(role=MessageRole.USER, content="x" * 32_000)] * 4
     )
 
     assert events == [
         ErrorEvent(
-            code="context_length_exceeded",
+            code=LLMErrorCode.CONTEXT_LENGTH_EXCEEDED,
             detail="The request exceeds the model's context limit.",
         )
     ]

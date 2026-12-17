@@ -4,7 +4,6 @@ from pydantic import ValidationError
 
 from logger import logger
 from services import (
-    INTERNAL_ERROR_CODE,
     INTERNAL_ERROR_DETAIL,
     AssistantMessage,
     ChatMessage,
@@ -13,6 +12,8 @@ from services import (
     ContextLengthError,
     DoneEvent,
     ErrorEvent,
+    FinishReason,
+    HarnessErrorCode,
     HarnessEvent,
     HarnessReasoningEvent,
     HarnessRequest,
@@ -20,6 +21,7 @@ from services import (
     HistoryMessage,
     LLMError,
     LLMService,
+    MessageRole,
     SystemMessage,
     TextEvent,
     TokenUsage,
@@ -34,7 +36,6 @@ from services.harness.system_prompt import build_system_prompt
 # The maximum number of steps the harness will take before giving up. A step is a tool call and its result, or a final answer.
 MAX_STEPS: int = 8
 LOG_HARNESS_FAILED: str = "The harness failed while answering"
-MAX_STEPS_CODE: str = "max_steps_exceeded"
 MAX_STEPS_DETAIL: str = "The answer needed too many tool calls."
 
 
@@ -62,7 +63,10 @@ class AgentHarness(HarnessService):
                     self._request(messages, provider, model)
                 )
                 usages.append(response.usage)
-                if response.finish_reason != "tool_calls" or not response.tool_calls:
+                if (
+                    response.finish_reason != FinishReason.TOOL_CALLS
+                    or not response.tool_calls
+                ):
                     if response.content:
                         yield TextEvent(content=response.content)
                     yield DoneEvent(
@@ -102,9 +106,13 @@ class AgentHarness(HarnessService):
             return
         except Exception:  # noqa: BLE001
             logger.exception(LOG_HARNESS_FAILED)
-            yield ErrorEvent(code=INTERNAL_ERROR_CODE, detail=INTERNAL_ERROR_DETAIL)
+            yield ErrorEvent(
+                code=HarnessErrorCode.HARNESS_FAILED, detail=INTERNAL_ERROR_DETAIL
+            )
             return
-        yield ErrorEvent(code=MAX_STEPS_CODE, detail=MAX_STEPS_DETAIL)
+        yield ErrorEvent(
+            code=HarnessErrorCode.MAX_STEPS_EXCEEDED, detail=MAX_STEPS_DETAIL
+        )
 
     def _request(
         self, messages: list[ChatMessage], provider: str, model: str
@@ -120,7 +128,7 @@ class AgentHarness(HarnessService):
 
 
 def _history_message(message: HistoryMessage) -> ChatMessage:
-    if message.role == "user":
+    if message.role == MessageRole.USER:
         return UserMessage(content=message.content)
     return AssistantMessage(content=message.content)
 

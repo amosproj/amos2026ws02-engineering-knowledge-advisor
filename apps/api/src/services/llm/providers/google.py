@@ -7,6 +7,8 @@ from services import (
     ChatMessage,
     ChatRequest,
     ChatResponse,
+    MessageRole,
+    ResponseFormat,
     SystemMessage,
     TokenUsage,
     ToolCall,
@@ -38,7 +40,7 @@ class GoogleProvider(HTTPProvider):
             if isinstance(message, SystemMessage):
                 system.append(message.content)
                 continue
-            role: str = "model" if message.role == "assistant" else "user"
+            role: str = "model" if message.role == MessageRole.ASSISTANT else "user"
             if not contents or contents[-1]["role"] != role:
                 parts = []
                 contents.append({"role": role, "parts": parts})
@@ -64,7 +66,7 @@ class GoogleProvider(HTTPProvider):
             generation["temperature"] = request.temperature
         if request.top_p is not None:
             generation["topP"] = request.top_p
-        if request.response_format == "json_object":
+        if request.response_format == ResponseFormat.JSON_OBJECT:
             generation["responseMimeType"] = "application/json"
         payload: dict[str, object] = {
             "contents": contents,
