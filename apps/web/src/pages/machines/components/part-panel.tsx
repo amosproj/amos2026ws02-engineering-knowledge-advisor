@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft01Icon, InformationCircleIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -17,6 +18,7 @@ import {
 import { useHasKnowledgeDraft } from '../hooks/use-knowledge-drafts'
 import type { AssemblyNode } from '../models/assembly-tree-model'
 import { knowledgeItemsQuery } from '../query/knowledge-api'
+import { DiscardAlert } from './discard-alert'
 import { KnowledgeMenu } from './knowledge-menu'
 import { PartProperties } from './part-properties'
 
@@ -42,13 +44,22 @@ export function PartPanel({
     onCloseCancel,
 }: PartPanelProps) {
     const [knowledgeOpen, setKnowledgeOpen] = useState(false)
-    const chat = useChat()
+    const chat = useChat({
+        machineId,
+        machineName,
+        partId: node.id,
+        partName: node.name,
+        path: node.path ?? node.name,
+    })
     const knowledgeToggleRef = useRef<HTMLButtonElement>(null)
+    const textareaRef = useRef<HTMLTextAreaElement>(null)
     const knowledge = useQuery(knowledgeItemsQuery(node.id, node.groupId))
     const knowledgeId = useId()
     const hasDraft = useHasKnowledgeDraft(node.id)
 
-    if (closing && !knowledgeOpen) setKnowledgeOpen(true)
+    if (closing && hasDraft && !knowledgeOpen) setKnowledgeOpen(true)
+    const chatClosing = closing && !hasDraft
+    const hasChatDraft = chat.conversation.draft.trim() !== ''
 
     useEffect(() => {
         if (!knowledgeOpen || !onKnowledgeChange) return
@@ -132,11 +143,11 @@ export function PartPanel({
                 </Button>
             </div>
             <div className="@container-size relative flex min-h-0 flex-1 flex-col overflow-hidden">
-                <div className="flex min-h-0 flex-1 flex-col" inert={knowledgeOpen}>
+                <div className="flex min-h-0 flex-1 flex-col" inert={knowledgeOpen || chatClosing}>
                     <Chat
+                        chat={chat}
+                        textareaRef={textareaRef}
                         label={`Chat about ${node.name}`}
-                        messages={chat.messages}
-                        onSend={chat.send}
                         emptyState={`Ask anything about ${node.name} or tell what you know about it.`}
                     />
                 </div>
@@ -151,7 +162,7 @@ export function PartPanel({
                 <section
                     id={knowledgeId}
                     aria-label="Knowledge"
-                    inert={!knowledgeOpen}
+                    inert={!knowledgeOpen || chatClosing}
                     className={cn(
                         'bg-card dark:bg-sidebar absolute inset-y-0 right-0 left-0 flex flex-col border-l shadow-xl transition-[translate] duration-200 ease-out motion-reduce:transition-none @min-[260px]:left-8',
                         !knowledgeOpen && 'translate-x-[calc(100%+2rem)]',
@@ -163,11 +174,26 @@ export function PartPanel({
                         open={knowledgeOpen}
                         instanceName={node.name}
                         machineId={machineId}
-                        closing={closing}
+                        closing={closing && hasDraft}
+                        closingDescription={
+                            hasChatDraft
+                                ? 'Both your unsaved knowledge and your unsent chat message will be discarded.'
+                                : undefined
+                        }
                         onCloseConfirm={onCloseConfirm}
                         onCloseCancel={onCloseCancel}
                     />
                 </section>
+                {chatClosing ? (
+                    <DiscardAlert
+                        description="Your unsent chat message will be discarded."
+                        onDiscard={onCloseConfirm}
+                        onKeep={() => {
+                            flushSync(onCloseCancel)
+                            textareaRef.current?.focus()
+                        }}
+                    />
+                ) : null}
             </div>
         </div>
     )

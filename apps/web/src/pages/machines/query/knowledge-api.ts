@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import { z } from 'zod'
 
-import { queryMaker } from '@queries/query-maker'
+import { queryMaker } from '@queries/rest/query-maker'
 
 import { machinesQueryKey } from './machine-api'
 

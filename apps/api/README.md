@@ -162,21 +162,19 @@ API_LLM_GOOGLE__API_KEY=<google-api-key>
 API_LLM_GOOGLE__DEFAULT_MODEL=gemini-2.0-flash
 ```
 
-Then POST a request through the API:
+Then ask the agent harness through the API:
 
 ```sh
-curl http://localhost:8080/api/v1/llm/chat \
+curl -N http://localhost:8080/api/v1/llm/answers \
   -H "Content-Type: application/json" \
   -d '{
+    "message": "Explain a gear train.",
     "provider": "google",
-    "model": "gemini-3.6-flash",
-    "messages": [
-      {"role": "user", "content": "Explain a gear train."}
-    ]
+    "model": "gemini-2.0-flash"
   }'
 ```
 
-See [LLM integration](../../Documentation/architecture/llm-integration.md) for chat API, supported providers, environment settings, streaming format, error codes, and extension instructions.
+See [LLM integration](../../Documentation/architecture/llm-integration.md) for the answers API, supported providers, environment settings, streaming format, error codes, and extension instructions.
 
 ## Seed knowledge
 

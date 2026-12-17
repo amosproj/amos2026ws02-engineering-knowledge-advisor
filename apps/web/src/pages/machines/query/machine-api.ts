@@ -2,7 +2,7 @@ import { queryOptions } from '@tanstack/react-query'
 import { z } from 'zod'
 
 import { NetworkError, toResponseError } from '@queries/query-errors'
-import { queryMaker } from '@queries/query-maker'
+import { queryMaker } from '@queries/rest/query-maker'
 import { env } from '@utils/env'
 
 const idParams = z.object({ id: z.string() })

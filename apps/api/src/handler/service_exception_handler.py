@@ -3,9 +3,14 @@ from fastapi import FastAPI, Request
 from api.router_files import RESPONSE_DETAIL_503
 from logger import logger
 from model.problem import ProblemResponse
-from services import ConflictError, RecordError, StaleVersionError, UnstorableValueError
+from services import (
+    ConflictError,
+    LLMError,
+    RecordError,
+    StaleVersionError,
+    UnstorableValueError,
+)
 from services.catalog import CadFileConflictError, NotFoundError
-from services.llm.errors import LLMError
 from services.object_storage import ObjectStorageError
 from services.ograg.service import ParentLimitError
 

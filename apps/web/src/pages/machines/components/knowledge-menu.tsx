@@ -18,6 +18,7 @@ type KnowledgeMenuProps = {
     instanceName: string
     machineId: string
     closing: boolean
+    closingDescription?: string
     onCloseConfirm: () => void
     onCloseCancel: () => void
 }
@@ -29,6 +30,7 @@ export function KnowledgeMenu({
     instanceName,
     machineId,
     closing,
+    closingDescription,
     onCloseConfirm,
     onCloseCancel,
 }: KnowledgeMenuProps) {
@@ -160,7 +162,13 @@ export function KnowledgeMenu({
                     )}
                 </div>
             </ScrollArea>
-            {alertOpen ? <DiscardAlert onDiscard={discard} onKeep={keep} /> : null}
+            {alertOpen ? (
+                <DiscardAlert
+                    onDiscard={discard}
+                    onKeep={keep}
+                    description={closing ? closingDescription : undefined}
+                />
+            ) : null}
         </>
     )
 }
