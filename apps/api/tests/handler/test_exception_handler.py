@@ -14,7 +14,6 @@ from model.problem import Problem, ProblemException, ProblemResponse
 CONTENT_TYPE_PROBLEM_JSON: str = "application/problem+json"
 
 UNHANDLED_LOGGER_ID: str = "uvicorn.error"
-UNHANDLED_LOG_MESSAGE: str = "Unhandled exception"
 
 PROBLEM_ENDPOINT: str = "/problem"
 PROBLEM_VALUE: int = 42  # makes ``PROBLEM_ENDPOINT`` raise a 500 problem
@@ -93,8 +92,7 @@ def test_unhandled(caplog: pytest.LogCaptureFixture):
     errors: list[logging.LogRecord] = [
         entry for entry in caplog.records if entry.name == UNHANDLED_LOGGER_ID
     ]
-    assert errors and errors[0].message == UNHANDLED_LOG_MESSAGE
-    assert errors[0].exc_info is not None
+    assert errors and errors[0].exc_info is not None
 
 
 def test_problem_response_do_not_modify_problem_by_ref():

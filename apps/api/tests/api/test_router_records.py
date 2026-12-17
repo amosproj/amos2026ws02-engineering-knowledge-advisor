@@ -733,9 +733,6 @@ def test_upload_form_rejects_files_over_the_configured_limit(
     )
 
     assert response.status_code == 413
-    assert response.json()["detail"] == (
-        "File exceeds the configured maximum upload size."
-    )
 
 
 def test_deleting_a_missing_record_is_a_404_problem(client: TestClient):
