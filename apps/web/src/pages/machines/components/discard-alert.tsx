@@ -5,9 +5,14 @@ import { Button } from '@components'
 type DiscardAlertProps = {
     onDiscard: () => void
     onKeep: () => void
+    description?: string
 }
 
-export function DiscardAlert({ onDiscard, onKeep }: DiscardAlertProps) {
+export function DiscardAlert({
+    onDiscard,
+    onKeep,
+    description = 'Entered changes are not yet saved.',
+}: DiscardAlertProps) {
     const titleId = useId()
     const descriptionId = useId()
     const focusRef = useCallback((button: HTMLButtonElement | null) => {
@@ -46,7 +51,7 @@ export function DiscardAlert({ onDiscard, onKeep }: DiscardAlertProps) {
                         Discard your changes?
                     </h2>
                     <p id={descriptionId} className="text-muted-foreground text-sm">
-                        Entered changes are not yet saved.
+                        {description}
                     </p>
                 </div>
                 <div className="flex justify-end gap-2">

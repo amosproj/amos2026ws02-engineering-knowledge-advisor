@@ -242,8 +242,8 @@ export function KnowledgeForm({ instanceId, machineId, item, topics, onDone }: K
                                     />
                                     More details
                                 </CollapsibleTrigger>
-                                <CollapsibleContent>
-                                    <FieldGroup className="gap-3 pt-2">
+                                <CollapsibleContent className="-mx-1 -mb-1 px-1">
+                                    <FieldGroup className="gap-3 pt-2 pb-1">
                                         {DETAIL_FIELDS.map((key) => (
                                             <form.AppField key={key} name={key}>
                                                 {(field) => (

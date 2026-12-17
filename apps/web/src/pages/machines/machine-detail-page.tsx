@@ -11,6 +11,9 @@ import {
     EmptyHeader,
     EmptyTitle,
     Skeleton,
+    useChatDraftPartIds,
+    useChatStartedPartIds,
+    useDiscardChatDraft,
     useIsMobile,
     useSettings,
 } from '@components'
@@ -70,10 +73,14 @@ function MachineView({ machineId }: { machineId: string }) {
     })
     const { part } = useSearch({ from: '/machines/$machineId' })
     const navigate = useNavigate({ from: '/machines/$machineId' })
+    const chatDraftIds = useChatDraftPartIds(machineId)
+    const chatStartedIds = useChatStartedPartIds(machineId)
+    const discardChatDraft = useDiscardChatDraft()
     const [partTabs, setPartTabs] = useState(() =>
-        initialPartTabs(part, knowledgeDraftPartIds(machineId)),
+        initialPartTabs(part, [...new Set([...knowledgeDraftPartIds(machineId), ...chatDraftIds])]),
     )
     const draftIds = useKnowledgeDraftPartIds(machineId)
+    const isDirty = (id: string) => draftIds.has(id) || chatDraftIds.has(id)
     const [closingId, setClosingId] = useState<string>()
     const [selectedId, setSelectedId] = useState(part)
     const [frameRequest, setFrameRequest] = useState<FrameRequest>()
@@ -108,8 +115,9 @@ function MachineView({ machineId }: { machineId: string }) {
 
     if (!isMobile && drawer !== null) setDrawer(null)
 
-    if (partTabs.tabs.some((tab) => tab.preview && draftIds.has(tab.id))) {
-        setPartTabs((current) => [...draftIds].reduce(pinPartTab, current))
+    const keepOpenIds = [...draftIds, ...chatStartedIds]
+    if (partTabs.tabs.some((tab) => tab.preview && keepOpenIds.includes(tab.id))) {
+        setPartTabs((current) => keepOpenIds.reduce(pinPartTab, current))
     }
     if (closingId !== undefined && closingId !== partTabs.activeId) setClosingId(undefined)
 
@@ -232,7 +240,7 @@ function MachineView({ machineId }: { machineId: string }) {
         if (id !== undefined) showPart(id)
     }
     const closeTab = (id: string) => {
-        if (draftIds.has(id)) {
+        if (isDirty(id)) {
             activateTab(id)
             setClosingId(id)
             return
@@ -318,6 +326,7 @@ function MachineView({ machineId }: { machineId: string }) {
             showName={showName}
             closing={closingId === node.id}
             onCloseConfirm={() => {
+                discardChatDraft(machineId, node.id)
                 flushSync(() => {
                     setClosingId(undefined)
                     removeTab(node.id)
@@ -331,7 +340,7 @@ function MachineView({ machineId }: { machineId: string }) {
     const tabViews = partTabs.tabs.flatMap((tab) => {
         const node = index?.byId.get(tab.id)
         return node
-            ? [{ ...tab, dirty: draftIds.has(tab.id), name: node.name, path: pathOf(tab.id) }]
+            ? [{ ...tab, dirty: isDirty(tab.id), name: node.name, path: pathOf(tab.id) }]
             : []
     })
 

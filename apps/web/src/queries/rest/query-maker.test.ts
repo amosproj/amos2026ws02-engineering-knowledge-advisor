@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { DecodeError, HttpError, InvalidInputError, NetworkError } from './query-errors'
+import { DecodeError, HttpError, InvalidInputError, NetworkError } from '@queries/query-errors'
 import { queryMaker } from './query-maker'
 
 const todoSchema = z.object({ id: z.string(), title: z.string() })
