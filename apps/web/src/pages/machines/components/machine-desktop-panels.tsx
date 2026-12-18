@@ -173,7 +173,7 @@ function PanelHandle({ label, disabled }: { label: string; disabled?: boolean })
         <ResizableHandle
             aria-label={label}
             disabled={disabled}
-            className="focus-visible:bg-ring pointer-events-auto mx-0.5 my-3 w-1 rounded-full bg-transparent focus-visible:ring-0"
+            className="focus-visible:after:bg-ring pointer-events-auto my-3 w-2.5 bg-transparent after:rounded-full focus-visible:ring-0"
         />
     )
 }
