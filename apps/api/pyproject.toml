@@ -10,6 +10,7 @@ authors = [
 requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.20.0",
+    "anyio>=4.15.1",
     "boto3>=1.43.116",
     "fastapi>=0.156.8",
     "httpx2>=2.16.0",
