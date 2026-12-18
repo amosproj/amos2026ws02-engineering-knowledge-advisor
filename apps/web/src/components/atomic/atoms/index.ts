@@ -1,7 +1,6 @@
 export * from './badge'
 export * from './button'
 export * from './copy-button'
-export * from './dot-matrix'
 export * from './input'
 export * from './kbd'
 export * from './label'

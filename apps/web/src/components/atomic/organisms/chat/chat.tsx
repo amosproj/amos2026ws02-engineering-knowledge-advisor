@@ -11,7 +11,7 @@ import { cn } from 'cn'
 
 import { Button } from '../../atoms/button'
 import { CopyButton } from '../../atoms/copy-button'
-import { DotMatrix } from '../../atoms/dot-matrix'
+import { Spinner } from '../../atoms/spinner'
 import { Alert, AlertDescription, AlertTitle } from '../../molecules/alert'
 import { Bubble, BubbleContent, BubbleGroup } from '../../molecules/bubble'
 import {
@@ -245,7 +245,7 @@ function Turn({ turn, retry }: { turn: ChatTurn; retry: ReactNode }) {
                 ) : null}
                 {turn.status === 'pending' && visibleActivities(turn.activities).length === 0 ? (
                     <p className="text-muted-foreground flex items-center gap-2">
-                        <DotMatrix aria-hidden />
+                        <Spinner className="[animation-duration:600ms]" aria-hidden />
                         Generating the answer…
                     </p>
                 ) : null}
