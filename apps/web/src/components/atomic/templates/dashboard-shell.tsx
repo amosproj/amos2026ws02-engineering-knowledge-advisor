@@ -82,7 +82,7 @@ function Brand() {
     return (
         <SidebarMenu>
             <SidebarMenuItem>
-                <div className="flex h-12 w-full items-center gap-2 overflow-hidden rounded-xl px-3 text-sm font-medium whitespace-nowrap transition-[width,height,padding] duration-100 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-0!">
+                <div className="flex h-12 w-full items-center gap-2 overflow-hidden rounded-xl pr-3 pl-2.5 text-sm font-medium whitespace-nowrap transition-[width,height,padding] duration-100 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-0!">
                     <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg">
                         <HugeiconsIcon icon={AiBrain01Icon} strokeWidth={2} className="size-4" />
                     </div>
