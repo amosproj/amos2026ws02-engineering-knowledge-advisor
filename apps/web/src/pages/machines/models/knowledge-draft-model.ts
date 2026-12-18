@@ -95,7 +95,7 @@ export function knowledgeDraftPartIds(machineId: string): string[] {
             .filter((key) => key.startsWith(KEY_PREFIX))
             .map((key) => key.slice(KEY_PREFIX.length))
             .filter((partId) => readKnowledgeDraft(partId)?.machineId === machineId)
-            .sort()
+            .sort((a, b) => a.localeCompare(b))
     } catch {
         return []
     }

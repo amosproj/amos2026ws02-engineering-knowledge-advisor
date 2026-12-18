@@ -53,4 +53,4 @@ class GetRecordTool(Tool):
         record: Record | None = await self._get_record(record_id)
         if record is None:
             raise ToolError(RECORD_NOT_FOUND.format(record_id=record_id))
-        return to_json({**record.graph, JSONLD_ID: record.id}).decode()
+        return to_json({**record.graph, JSONLD_ID: record.id}, fallback=str).decode()

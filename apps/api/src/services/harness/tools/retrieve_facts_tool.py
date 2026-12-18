@@ -67,5 +67,6 @@ class RetrieveFactsTool(Tool):
                     }
                     for fact in retrieval.facts
                 ],
-            }
+            },
+            fallback=str,
         ).decode()

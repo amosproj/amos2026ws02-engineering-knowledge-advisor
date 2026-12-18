@@ -609,6 +609,7 @@ def test_the_tree_nests_every_record_below_and_gives_files_a_status(
     )
     assert_problem(client.get(f"{RECORDS_URL}/missing/tree"), 404)
     assert_problem(client.get(f"{RECORDS_URL}/{MACHINE_ID}/tree?depth=0"), 422)
+    assert_problem(client.get(f"{RECORDS_URL}/{MACHINE_ID}/tree?depth=81"), 422)
 
 
 def test_the_ancestors_lead_from_a_record_up_to_its_machine(
@@ -643,6 +644,7 @@ def test_the_ancestors_lead_from_a_record_up_to_its_machine(
     ).json()
     assert near["parents"][0]["parents"] == []
     assert_problem(client.get(f"{RECORDS_URL}/missing/ancestors"), 404)
+    assert_problem(client.get(f"{RECORDS_URL}/{ITEM_ID}/ancestors?depth=81"), 422)
 
 
 def test_an_unknown_include_is_a_422_problem(client: TestClient):

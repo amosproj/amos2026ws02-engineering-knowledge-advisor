@@ -104,7 +104,7 @@ async def get_session(request: Request) -> AsyncGenerator[AsyncSession]:
     """Request's read-only unit of work, an ``AsyncSession`` inside ``session.begin()``. Writes go through ``run_write``.
 
     Commits when route returns, rolls back when it raises.
-    Use with ``Depends(get_session, scope="function")``: commits before response is sent => failing commit errors out
+    Use with ``Depends(get_session)``.
     """
     sessions: async_sessionmaker[AsyncSession] = request.app.state.read_sessions
     async with sessions() as session, session.begin():

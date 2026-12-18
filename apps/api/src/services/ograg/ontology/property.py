@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import NamedTuple
 
 from services.ograg.ontology.names import LITERAL_RANGES, NUMBER_RANGES
 from services.search import SearchMode
@@ -19,6 +20,11 @@ class EnumEntry:
     id: str
     display_name: str
     comment: str = ""
+
+
+class _DefaultSearchModes(NamedTuple):
+    number: SearchMode | None
+    literal: SearchMode | None
 
 
 @dataclass(frozen=True)
@@ -67,11 +73,14 @@ class Property:
     def __post_init__(self) -> None:
         """Sets the default search modes by range when none are given."""
         if self.search is None:
-            object.__setattr__(self, "search", self._get_default_search_modes())
+            modes = self._get_default_search_modes()
+            object.__setattr__(
+                self, "search", tuple(mode for mode in modes if mode is not None)
+            )
 
-    def _get_default_search_modes(self) -> tuple[SearchMode, ...]:
+    def _get_default_search_modes(self) -> _DefaultSearchModes:
         if self.range in NUMBER_RANGES:
-            return (SearchMode.FILTER,)
+            return _DefaultSearchModes(SearchMode.FILTER, None)
         if self.range in LITERAL_RANGES:
-            return (SearchMode.SEMANTIC,)
-        return ()
+            return _DefaultSearchModes(None, SearchMode.SEMANTIC)
+        return _DefaultSearchModes(None, None)

@@ -40,13 +40,11 @@ from model import (
 from model.problem import Problem, ProblemResponse
 from services.catalog import PresignedForm, TreeNode, UploadMismatch
 from services.catalog.files import PREVIEW_CONTENT_TYPE
-from services.catalog.service import FILE_MISMATCH
+from services.catalog.service import FILE_MISMATCH, MAX_CATALOG_DEPTH
 from services.uploads import Upload
 
-RESPONSE_DETAIL_200_GET_TREE: str = (
-    "Record with every record below it. File records carry status and upload metadata."
-)
-RESPONSE_DETAIL_200_GET_ANCESTORS: str = "Record with its parents up to the top."
+RESPONSE_DETAIL_200_GET_TREE: str = "Record with records below it, up to 80 levels. File records carry status and upload metadata."
+RESPONSE_DETAIL_200_GET_ANCESTORS: str = "Record with its parents up to 80 levels."
 RESPONSE_DETAIL_200_UPLOAD_FORM: str = "Form to upload the file with."
 RESPONSE_DETAIL_202_COMPLETE: str = "File is queued for processing, or processed."
 RESPONSE_DETAIL_409_UPLOAD_FORM: str = (
@@ -111,10 +109,14 @@ async def get_record_tree(
     session: Session,
     depth: Annotated[
         int | None,
-        Query(ge=1, description="Levels below the record. All if None."),
+        Query(
+            ge=1,
+            le=MAX_CATALOG_DEPTH,
+            description="Levels below the record, up to 80. At most 80 if omitted.",
+        ),
     ] = None,
 ) -> RecordTree:
-    """Returns record with every record linking to it through a parent link."""
+    """Returns record with records linking to it through a parent link, up to 80 levels."""
     return _to_tree(await catalog.get_tree(session, record_id, depth))
 
 
@@ -135,10 +137,14 @@ async def get_record_ancestors(
     session: Session,
     depth: Annotated[
         int | None,
-        Query(ge=1, description="Levels above the record. All if None."),
+        Query(
+            ge=1,
+            le=MAX_CATALOG_DEPTH,
+            description="Levels above the record, up to 80. At most 80 if omitted.",
+        ),
     ] = None,
 ) -> RecordAncestors:
-    """Returns record with its parents, their parents and so on."""
+    """Returns record with its parents and so on, up to 80 levels."""
     return _to_ancestors(await catalog.get_ancestors(session, record_id, depth))
 
 
@@ -191,7 +197,7 @@ async def post_upload_form(
     },
 )
 async def complete_upload(
-    record_id: RecordId,
+    recordId: RecordId,
     request: Request,
     catalog: Catalog,
     sessions: Sessions,
@@ -201,7 +207,7 @@ async def complete_upload(
 
     async def complete_file_upload(session: AsyncSession) -> CompletedUpload:
         completed: Upload | UploadMismatch = await catalog.complete_upload(
-            session, record_id
+            session, recordId
         )
         if isinstance(completed, UploadMismatch):
             return CompletedUpload(completed, None)
@@ -235,12 +241,12 @@ async def complete_upload(
     },
 )
 async def patch_upload(
-    record_id: RecordId, body: UploadChanges, catalog: Catalog, sessions: Sessions
+    recordId: RecordId, body: UploadChanges, catalog: Catalog, sessions: Sessions
 ) -> FileUpload:
     """Sets the up axis of a ready file, for every user. The 3D model itself is not changed."""
     upload: Upload = await run_write(
         sessions,
-        lambda session: catalog.set_up_axis(session, record_id, body.up_axis),
+        lambda session: catalog.set_up_axis(session, recordId, body.up_axis),
     )
     return to_file_upload(upload)
 
@@ -258,14 +264,14 @@ async def patch_upload(
     },
 )
 async def get_model(
-    record_id: RecordId, request: Request, catalog: Catalog, session: Session
+    recordId: RecordId, request: Request, catalog: Catalog, session: Session
 ) -> Response:
     """Redirects to the 3D model (GLB) of the file record, for the 3D view.
 
     Each node of the model carries ``occurrenceId`` in ``extras``, matching
     ``occurrenceId`` of the assembly instances.
     """
-    url: str | None = await catalog.get_model_url(session, record_id)
+    url: str | None = await catalog.get_model_url(session, recordId)
     if url is None:
         return ProblemResponse.from_status(
             404,
@@ -291,10 +297,10 @@ async def get_model(
     },
 )
 async def get_preview(
-    record_id: RecordId, request: Request, catalog: Catalog, session: Session
+    recordId: RecordId, request: Request, catalog: Catalog, session: Session
 ) -> Response:
     """Returns the preview image (PNG) of the file record, rendered from its 3D model."""
-    image: bytes | None = await catalog.get_preview(session, record_id)
+    image: bytes | None = await catalog.get_preview(session, recordId)
     if image is None:
         return ProblemResponse.from_status(
             404,
