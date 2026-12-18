@@ -45,12 +45,6 @@ export class CameraRig {
         this.controls.removeEventListener('update', this.onUpdate)
     }
 
-    setInset(inset: ViewInset, size: ViewSize) {
-        const shift = inset.left / 2
-        this.camera.setViewOffset(size.width, size.height, -shift, 0, size.width, size.height)
-        this.controls.setViewport(shift, 0, size.width, size.height)
-    }
-
     fitToModel(sphere: Sphere) {
         this.sphere = sphere
         // Small enough to frame a screw of a large machine
@@ -78,7 +72,7 @@ export class CameraRig {
             ISOMETRIC.clone().multiplyScalar(distance).add(sphere.center),
             sphere.center,
             transition,
-            this.detailsShift(distance, inset, size),
+            this.centerShift(distance, inset, size),
         )
     }
 
@@ -89,7 +83,7 @@ export class CameraRig {
             .negate()
             .multiplyScalar(distance)
             .add(bounds.center)
-        this.lookAt(position, bounds.center, true, this.detailsShift(distance, inset, size))
+        this.lookAt(position, bounds.center, true, this.centerShift(distance, inset, size))
     }
 
     lookFrom(direction: Vector3) {
@@ -112,10 +106,10 @@ export class CameraRig {
         this.controls.normalizeRotations()
     }
 
-    private detailsShift(distance: number, inset: ViewInset, size: ViewSize) {
+    private centerShift(distance: number, inset: ViewInset, size: ViewSize) {
         const worldPerPixel =
             (2 * distance * Math.tan((this.camera.fov * Math.PI) / 360)) / size.height
-        return (inset.right / 2) * worldPerPixel
+        return ((inset.right - inset.left) / 2) * worldPerPixel
     }
 
     private fitDistance(radius: number, inset: ViewInset, size: ViewSize) {

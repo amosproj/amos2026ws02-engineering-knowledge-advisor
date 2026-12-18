@@ -25,13 +25,10 @@ export function useMachineDesktopLayout() {
         (element: HTMLDivElement | null) => {
             if (!element) return
             const observer = new ResizeObserver(() => {
-                const container = containerRef.current
-                if (!container) return
                 const visible = element.getBoundingClientRect()
-                const bounds = container.getBoundingClientRect()
                 insetStore.set({
-                    left: visible.left - bounds.left,
-                    right: bounds.right - visible.right,
+                    left: visible.left,
+                    right: document.documentElement.clientWidth - visible.right,
                 })
             })
             observer.observe(element)
