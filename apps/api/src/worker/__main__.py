@@ -11,7 +11,6 @@ import threading
 import time
 from collections.abc import Callable
 from functools import partial
-from pathlib import Path
 from typing import IO
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -48,7 +47,6 @@ PROCESSING_POLL_SECONDS: int = 2
 RETRY_PAUSE_SECONDS: int = 30
 CLEANUP_INTERVAL_SECONDS: int = 60 * 60
 
-HEARTBEAT_DIR: Path = Path("/tmp/worker-heartbeats")
 HEARTBEAT_INTERVAL_SECONDS: int = 10
 HEARTBEAT_STALE_SECONDS: int = 45
 
@@ -91,9 +89,7 @@ async def run() -> None:
     catalog: CatalogService = create_catalog_service(settings, ograg)
     jobs: int = settings.cad_queue.max_concurrent_jobs
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", prefix="heartbeat-", dir=HEARTBEAT_DIR
-        ) as heartbeat_file:
+        with tempfile.NamedTemporaryFile(mode="w", prefix="heartbeat-") as heartbeat_file:
             heartbeat = Heartbeat(heartbeat_file.file, jobs + 2)
             indexer: Indexer = _create_indexer(
                 settings,

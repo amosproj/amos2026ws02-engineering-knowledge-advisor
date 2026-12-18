@@ -9,14 +9,11 @@ from worker.__main__ import Heartbeat
 def test_heartbeat_uses_unique_temporary_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     monkeypatch.setattr("worker.__main__.time.monotonic", lambda: 20.0)
     with (
-        tempfile.NamedTemporaryFile(
-            mode="w", prefix="heartbeat-", dir=tmp_path
-        ) as first_file,
-        tempfile.NamedTemporaryFile(
-            mode="w", prefix="heartbeat-", dir=tmp_path
-        ) as second_file,
+        tempfile.NamedTemporaryFile(mode="w", prefix="heartbeat-") as first_file,
+        tempfile.NamedTemporaryFile(mode="w", prefix="heartbeat-") as second_file,
     ):
         first: Heartbeat = Heartbeat(first_file.file, loops=1)
         second: Heartbeat = Heartbeat(second_file.file, loops=1)
