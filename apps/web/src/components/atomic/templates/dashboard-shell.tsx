@@ -82,7 +82,7 @@ function Brand() {
     return (
         <SidebarMenu>
             <SidebarMenuItem>
-                <div className="flex h-12 w-full items-center gap-2 overflow-hidden rounded-xl px-3 text-sm font-medium whitespace-nowrap transition-[width,height,padding] duration-200 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-0!">
+                <div className="flex h-12 w-full items-center gap-2 overflow-hidden rounded-xl pr-3 pl-2.5 text-sm font-medium whitespace-nowrap transition-[width,height,padding] duration-100 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-0!">
                     <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg">
                         <HugeiconsIcon icon={AiBrain01Icon} strokeWidth={2} className="size-4" />
                     </div>
@@ -267,7 +267,7 @@ export function DashboardShell({ navConfig, headerActions, children }: Dashboard
             <SidebarInset className="min-w-0">
                 <header
                     className={cn(
-                        'flex h-16 shrink-0 items-center justify-between gap-2 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12',
+                        'flex h-12 shrink-0 items-center justify-between gap-2',
                         sidebarHeader && 'dark:bg-sidebar',
                     )}
                 >

@@ -3,13 +3,15 @@ import { usePanelRef, type Layout, type LayoutChangedMeta } from 'react-resizabl
 
 import { readPanelLayout, savePanelLayout, updatePanelLayout } from '../models/panel-layout-model'
 import type { ViewInset } from '../utils/camera-rig'
+import { createInsetStore } from '../utils/inset-store'
 
-export const NO_INSET: ViewInset = { left: 0, right: 0 }
+const NO_INSET: ViewInset = { left: 0, right: 0 }
+export const NO_INSET_STORE = createInsetStore(NO_INSET)
 export const MIN_VIEWER_WIDTH = 320
 
 export function useMachineDesktopLayout() {
     const containerRef = useRef<HTMLDivElement>(null)
-    const [inset, setInset] = useState(NO_INSET)
+    const [insetStore] = useState(() => createInsetStore(NO_INSET))
     const treePanelRef = usePanelRef()
     const viewerPanelRef = usePanelRef()
     const detailsPanelRef = usePanelRef()
@@ -19,18 +21,21 @@ export function useMachineDesktopLayout() {
     const [detailsCollapsed, setDetailsCollapsed] = useState(initialLayout.detailsCollapsed)
 
     // The 3D view spans the whole area; the free space between the floating panels is measured here
-    const visibleRef = useCallback((element: HTMLDivElement | null) => {
-        if (!element) return
-        const observer = new ResizeObserver(() => {
-            const container = containerRef.current
-            if (!container) return
-            const visible = element.getBoundingClientRect()
-            const bounds = container.getBoundingClientRect()
-            setInset({ left: visible.left - bounds.left, right: bounds.right - visible.right })
-        })
-        observer.observe(element)
-        return () => observer.disconnect()
-    }, [])
+    const visibleRef = useCallback(
+        (element: HTMLDivElement | null) => {
+            if (!element) return
+            const observer = new ResizeObserver(() => {
+                const visible = element.getBoundingClientRect()
+                insetStore.set({
+                    left: visible.left,
+                    right: document.documentElement.clientWidth - visible.right,
+                })
+            })
+            observer.observe(element)
+            return () => observer.disconnect()
+        },
+        [insetStore],
+    )
 
     const leavesViewerRoom = (treeWidth: number, detailsWidth: number) =>
         (containerRef.current?.clientWidth ?? 0) - treeWidth - detailsWidth >= MIN_VIEWER_WIDTH
@@ -82,7 +87,7 @@ export function useMachineDesktopLayout() {
 
     return {
         containerRef,
-        inset,
+        insetStore,
         expandDetails,
         revealTree,
         panels: {

@@ -30,7 +30,7 @@ import { MachineViewerArea } from './components/machine-viewer-area'
 import { PartPanel } from './components/part-panel'
 import { PartTabs } from './components/part-tabs'
 import { useKnowledgeDraftPartIds } from './hooks/use-knowledge-drafts'
-import { NO_INSET, useMachineDesktopLayout } from './hooks/use-machine-desktop-layout'
+import { NO_INSET_STORE, useMachineDesktopLayout } from './hooks/use-machine-desktop-layout'
 import {
     indexAssembly,
     isWithin,
@@ -90,7 +90,8 @@ function MachineView({ machineId }: { machineId: string }) {
     const isMobile = useIsMobile()
     const { items } = useCadFileImport()
     const importItem = items.find((item) => item.machineId === machineId)
-    const { containerRef, inset, expandDetails, revealTree, panels } = useMachineDesktopLayout()
+    const { containerRef, insetStore, expandDetails, revealTree, panels } =
+        useMachineDesktopLayout()
     const [drawer, setDrawer] = useState<MachineDrawer>(
         isMobile && part !== undefined ? 'details' : null,
     )
@@ -351,7 +352,7 @@ function MachineView({ machineId }: { machineId: string }) {
         <div ref={containerRef} className="relative flex-1 overflow-hidden">
             <MachineViewerArea
                 machine={machine.data}
-                inset={isMobile ? NO_INSET : inset}
+                insetStore={isMobile ? NO_INSET_STORE : insetStore}
                 view={view}
                 frameRequest={frameRequest}
                 onPick={pickInView}

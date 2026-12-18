@@ -27,7 +27,7 @@ export function ViewerToolbar({
                 size="icon"
                 aria-label="Viewer settings"
                 title="Viewer settings"
-                className="text-muted-foreground absolute"
+                className="text-muted-foreground absolute transition-colors"
                 style={{ right: rightInset + 15, bottom: 150 }}
                 onClick={() => onSettingsOpenChange(true)}
             >
@@ -46,7 +46,7 @@ export function ViewerToolbar({
                 size="icon"
                 aria-label="Reset view"
                 title="Reset view"
-                className="text-muted-foreground absolute"
+                className="text-muted-foreground absolute transition-colors"
                 style={{ right: rightInset + 15, bottom: 110 }}
                 onClick={onReset}
             >

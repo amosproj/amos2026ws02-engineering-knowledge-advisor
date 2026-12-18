@@ -76,10 +76,7 @@ export function ViewerScene({
         return () => cameraRig.dispose()
     }, [get])
 
-    useLayoutEffect(() => {
-        rig?.setInset(inset, size)
-        invalidate()
-    }, [rig, size, inset, invalidate])
+    useLayoutEffect(() => invalidate(), [inset.right, invalidate])
 
     useEffect(() => rig?.fitToModel(sphere), [rig, sphere])
 

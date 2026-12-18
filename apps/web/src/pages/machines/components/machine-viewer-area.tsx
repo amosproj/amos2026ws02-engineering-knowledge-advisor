@@ -7,6 +7,7 @@ import { Button, Spinner } from '@components'
 import { findCadFile } from '../models/machine-model'
 import type { MachineView as MachineData } from '../query/machine-api'
 import type { ViewInset } from '../utils/camera-rig'
+import { useInset, type InsetStore } from '../utils/inset-store'
 import type { FrameRequest, ViewState } from './machine-viewer'
 import { ViewerErrorBoundary } from './viewer-error-boundary'
 
@@ -21,7 +22,8 @@ type ViewerAreaProps = {
     onMiss: () => void
 }
 
-type MachineViewerAreaProps = ViewerAreaProps & {
+type MachineViewerAreaProps = Omit<ViewerAreaProps, 'inset'> & {
+    insetStore: InsetStore
     isolatedName: string | undefined
     onExitIsolation: () => void
 }
@@ -29,17 +31,15 @@ type MachineViewerAreaProps = ViewerAreaProps & {
 export function MachineViewerArea({
     isolatedName,
     onExitIsolation,
+    insetStore,
     ...viewer
 }: MachineViewerAreaProps) {
+    const inset = useInset(insetStore)
     return (
-        <div className="absolute inset-0 border-t bg-linear-to-b from-neutral-100 to-neutral-300 dark:from-neutral-700 dark:to-neutral-900">
-            <ViewerArea {...viewer} />
+        <div className="fixed inset-x-0 top-12 bottom-0 border-t bg-linear-to-b from-neutral-100 to-neutral-300 dark:from-neutral-700 dark:to-neutral-900">
+            <ViewerArea {...viewer} inset={inset} />
             {isolatedName !== undefined ? (
-                <IsolationBanner
-                    name={isolatedName}
-                    inset={viewer.inset}
-                    onExit={onExitIsolation}
-                />
+                <IsolationBanner name={isolatedName} inset={inset} onExit={onExitIsolation} />
             ) : null}
         </div>
     )

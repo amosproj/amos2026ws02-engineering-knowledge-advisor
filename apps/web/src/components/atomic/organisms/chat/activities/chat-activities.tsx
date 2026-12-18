@@ -3,7 +3,7 @@ import { Cancel01Icon, UnavailableIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { cn } from 'cn'
 
-import { DotMatrix } from '../../../atoms/dot-matrix'
+import { Spinner } from '../../../atoms/spinner'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../molecules/collapsible'
 import type { ChatActivity, ChatTurn } from '../chat-model'
 import { Chevron, type ActivityHandler, type ActivityStatus } from './activity-handler'
@@ -32,7 +32,7 @@ function StatusIcon({
     animate: boolean
 }) {
     const [fading, setFading] = useState(animate)
-    if (status === 'running') return <DotMatrix size="sm" />
+    if (status === 'running') return <Spinner className="size-3.5 [animation-duration:600ms]" />
     const { icon, label, className } =
         status === 'success' ? { ...handler.doneIcon, className: '' } : FAILURE_ICONS[status]
     return (
@@ -119,7 +119,9 @@ export function ChatActivities({ turn, isLive }: { turn: ChatTurn; isLive: boole
     return (
         <Collapsible open={open} onOpenChange={setUserOpen} className="min-w-0">
             <CollapsibleTrigger className={cn(triggerClassName, 'text-muted-foreground py-1')}>
-                {isPending ? <DotMatrix size="sm" aria-hidden /> : null}
+                {isPending ? (
+                    <Spinner className="size-3.5 [animation-duration:600ms]" aria-hidden />
+                ) : null}
                 <span aria-live="polite" className="min-w-0 truncate">
                     <span key={header} className={cn(isLive && fadeInClassName)}>
                         {header}
