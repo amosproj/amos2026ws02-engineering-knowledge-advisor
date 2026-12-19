@@ -7,6 +7,7 @@ import {
     Toaster,
     TooltipProvider,
 } from '@components'
+import { VoiceProvider } from '@components/voice/voice-provider'
 import { CadFileImportProvider } from '@pages/machines/components/cad-file-import-provider'
 import { queryClient } from '@queries/query-config'
 import { router } from '@pages/router'
@@ -18,16 +19,18 @@ export function App() {
                 <TooltipProvider>
                     <QueryClientProvider client={queryClient}>
                         <Toaster>
-                            <CadFileImportProvider>
-                                <ChatProvider>
-                                    <RouterProvider
-                                        router={router}
-                                        context={{
-                                            queryClient,
-                                        }}
-                                    />
-                                </ChatProvider>
-                            </CadFileImportProvider>
+                            <VoiceProvider>
+                                <CadFileImportProvider>
+                                    <ChatProvider>
+                                        <RouterProvider
+                                            router={router}
+                                            context={{
+                                                queryClient,
+                                            }}
+                                        />
+                                    </ChatProvider>
+                                </CadFileImportProvider>
+                            </VoiceProvider>
                         </Toaster>
                     </QueryClientProvider>
                 </TooltipProvider>

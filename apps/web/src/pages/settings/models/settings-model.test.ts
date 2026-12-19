@@ -33,3 +33,20 @@ describe('settingsSearchSchema', () => {
         expect(settingsSearchSchema.parse({ section: 'unknown' })).toEqual({ section: undefined })
     })
 })
+
+describe('voice settings', () => {
+    it('defaults to automatic download and automatic language', () => {
+        expect(parseStoredSettings(null).voiceAutoDownload).toBe(true)
+        expect(parseStoredSettings(null).voiceLanguage).toBe('auto')
+    })
+
+    it('falls back to the voice defaults for invalid values', () => {
+        const settings = parseStoredSettings('{"voiceLanguage":"fr","voiceAutoDownload":"x"}')
+        expect(settings.voiceLanguage).toBe('auto')
+        expect(settings.voiceAutoDownload).toBe(true)
+    })
+
+    it('accepts the voice settings section', () => {
+        expect(settingsSearchSchema.parse({ section: 'voice' }).section).toBe('voice')
+    })
+})
