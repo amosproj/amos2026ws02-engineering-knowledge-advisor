@@ -74,7 +74,7 @@ export function partKeysOf(state: ChatState, keep: (conversation: Conversation) 
     return Object.entries(state)
         .filter(([key, conversation]) => key !== ASSISTANT_KEY && keep(conversation))
         .map(([key]) => key)
-        .sort()
+        .sort((a, b) => a.localeCompare(b))
 }
 
 export function partIdsOf(keys: readonly string[], machineId: string) {

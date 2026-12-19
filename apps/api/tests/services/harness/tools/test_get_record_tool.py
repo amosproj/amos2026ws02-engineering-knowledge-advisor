@@ -1,10 +1,12 @@
 import json
+from typing import cast
 
 import pytest
 
 from services import ToolCall, ToolRegistry
 from services.harness.registry import DefaultToolRegistry
 from services.harness.tools.get_record_tool import GetRecordTool
+from services.json_types import JsonValue
 from services.records import Record
 
 RECORD: Record = Record(
@@ -36,6 +38,28 @@ async def test_get_record_returns_the_record_graph_with_its_id() -> None:
         "definedIn": "M-1",
         "@id": "AG-IT-003",
     }
+
+
+@pytest.mark.anyio
+async def test_get_record_serializes_unknown_values_with_the_fallback() -> None:
+    class Unknown:
+        def __str__(self) -> str:
+            return "unknown-value"
+
+    record: Record = Record(
+        id="AG-IT-003",
+        cls="AssemblyGroup",
+        graph={"@type": "AssemblyGroup", "value": cast(JsonValue, Unknown())},
+        input={},
+        ontology_version="1",
+    )
+
+    async def get_record(record_id: str) -> Record | None:
+        return record if record_id == record.id else None
+
+    result: str = await GetRecordTool(get_record).run({"record_id": record.id})
+
+    assert json.loads(result)["value"] == "unknown-value"
 
 
 @pytest.mark.anyio

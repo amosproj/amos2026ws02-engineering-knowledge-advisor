@@ -5,13 +5,17 @@ Run with `python -m worker`. See the "Storage and background jobs" section of th
 
 import asyncio
 import logging
+import shutil
 import signal
+import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
 
+import anyio
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -46,7 +50,6 @@ PROCESSING_POLL_SECONDS: int = 2
 RETRY_PAUSE_SECONDS: int = 30
 CLEANUP_INTERVAL_SECONDS: int = 60 * 60
 
-HEARTBEAT_FILE: Path = Path("/tmp/worker-heartbeat")
 HEARTBEAT_INTERVAL_SECONDS: int = 10
 HEARTBEAT_STALE_SECONDS: int = 45
 
@@ -62,21 +65,54 @@ stopping = threading.Event()
 
 
 class Heartbeat:
-    """Touch a file regularly so the container healthcheck can tell every loop is alive."""
+    """Track when each worker loop last made progress."""
 
-    def __init__(self, path: Path, loops: int) -> None:
-        self._path = path
+    def __init__(self, loops: int) -> None:
         self._last = 0.0
         self._last_seen: list[float] = [time.monotonic()] * loops
+        self._lock = threading.Lock()
 
     def beat(self, loop: int) -> None:
-        now: float = time.monotonic()
-        self._last_seen[loop] = now
-        if now - self._last >= HEARTBEAT_INTERVAL_SECONDS and all(
-            now - seen < HEARTBEAT_STALE_SECONDS for seen in self._last_seen
-        ):
-            self._path.touch()
-            self._last = now
+        with self._lock:
+            self._last_seen[loop] = time.monotonic()
+
+    def should_write(self) -> bool:
+        with self._lock:
+            now: float = time.monotonic()
+            if now - self._last >= HEARTBEAT_INTERVAL_SECONDS and all(
+                now - seen < HEARTBEAT_STALE_SECONDS for seen in self._last_seen
+            ):
+                self._last = now
+                return True
+        return False
+
+
+@asynccontextmanager
+async def _temporary_heartbeat_directory() -> AsyncGenerator[Path]:
+    directory: str = await anyio.to_thread.run_sync(
+        partial(tempfile.mkdtemp, prefix="worker-heartbeat-")
+    )
+    try:
+        yield Path(directory)
+    finally:
+        await anyio.to_thread.run_sync(shutil.rmtree, directory)
+
+
+async def _write_heartbeat_file(
+    heartbeat: Heartbeat, file: anyio.AsyncFile[str]
+) -> None:
+    if heartbeat.should_write():
+        await file.seek(0)
+        await file.write("alive")
+        await file.flush()
+
+
+async def _run_heartbeat_file(
+    heartbeat: Heartbeat, file: anyio.AsyncFile[str], stopping: threading.Event
+) -> None:
+    while not stopping.is_set():
+        await _write_heartbeat_file(heartbeat, file)
+        await pause_worker(stopping, HEARTBEAT_INTERVAL_SECONDS)
 
 
 async def run() -> None:
@@ -86,35 +122,43 @@ async def run() -> None:
     ograg: OgRagService = create_ograg_service(settings, sessions)
     catalog: CatalogService = create_catalog_service(settings, ograg)
     jobs: int = settings.cad_queue.max_concurrent_jobs
-    heartbeat = Heartbeat(HEARTBEAT_FILE, jobs + 2)
-    indexer: Indexer = _create_indexer(
-        settings,
-        create_read_committed_sessionmaker(engine),
-        ograg,
-        partial(heartbeat.beat, jobs + 1),
-    )
     try:
-        async with asyncio.TaskGroup() as tasks:
-            tasks.create_task(
-                _run_cleanup_loop(
-                    sessions,
-                    create_read_only_sessionmaker(engine),
-                    catalog,
-                    partial(heartbeat.beat, jobs),
-                )
+        async with (
+            _temporary_heartbeat_directory() as heartbeat_dir,
+            await anyio.open_file(
+                heartbeat_dir / "heartbeat", mode="w"
+            ) as heartbeat_file,
+        ):
+            heartbeat = Heartbeat(jobs + 2)
+            indexer: Indexer = _create_indexer(
+                settings,
+                create_read_committed_sessionmaker(engine),
+                ograg,
+                partial(heartbeat.beat, jobs + 1),
             )
-            tasks.create_task(run_indexer(engine, indexer, stopping))
-            for job in range(jobs):
+            async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(
-                    _run_jobs(
-                        engine,
+                    _run_heartbeat_file(heartbeat, heartbeat_file, stopping)
+                )
+                tasks.create_task(
+                    _run_cleanup_loop(
                         sessions,
+                        create_read_only_sessionmaker(engine),
                         catalog,
-                        settings,
-                        stopping,
-                        partial(heartbeat.beat, job),
+                        partial(heartbeat.beat, jobs),
                     )
                 )
+                tasks.create_task(run_indexer(engine, indexer, stopping))
+                for job in range(jobs):
+                    tasks.create_task(
+                        _run_jobs(
+                            engine,
+                            catalog,
+                            settings,
+                            stopping,
+                            partial(heartbeat.beat, job),
+                        )
+                    )
     finally:
         await engine.dispose()
     logger.info(LOG_WORKER_STOPPED)
@@ -146,7 +190,6 @@ def _create_indexer(
 
 async def _run_jobs(
     engine: AsyncEngine,
-    sessions: async_sessionmaker[AsyncSession],
     catalog: CatalogService,
     settings: Settings,
     stopping: threading.Event,

@@ -5,6 +5,7 @@ import pytest
 from fakes import build_ontology_with, load_ontology, make_catalog, make_service
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import services.catalog.service as catalog_service_module
 from services import JsonValue, Link, Record, RecordError
 from services.cad.model import BoundingBox, CadDefinition, CadModel, CadOccurrence
 from services.catalog import CatalogService, TreeNode
@@ -337,6 +338,20 @@ async def test_the_tree_holds_every_record_below_once_per_parent():
     assert get_shape(shallow) == {inner_id: {}}
     with pytest.raises(NotFoundError):
         await catalog.get_tree(TX, "missing")
+
+
+async def test_a_tree_without_depth_stops_at_the_catalog_depth_limit(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    ograg: OgRagService = make_service()
+    machine_id, _, _ = await create_tree(ograg)
+    catalog: CatalogService = make_catalog(ograg)
+    monkeypatch.setattr(catalog_service_module, "MAX_CATALOG_DEPTH", 1)
+
+    tree: TreeNode = await catalog.get_tree(TX, machine_id)
+
+    assert tree.linked
+    assert all(not child.linked for child in tree.linked)
 
 
 async def test_the_ancestors_lead_up_to_the_top_once_per_parent():

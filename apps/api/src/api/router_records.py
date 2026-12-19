@@ -129,7 +129,7 @@ def get_expected_versions(
 
 Service = Annotated[OgRagService, Depends(get_service)]
 Catalog = Annotated[CatalogService, Depends(get_catalog)]
-Session = Annotated[AsyncSession, Depends(get_session, scope="function")]
+Session = Annotated[AsyncSession, Depends(get_session)]
 Sessions = Annotated[async_sessionmaker[AsyncSession], Depends(get_sessions)]
 Includes = Annotated[set[Include], Depends(get_include)]
 ExpectedVersions = Annotated[list[str] | None, Depends(get_expected_versions)]

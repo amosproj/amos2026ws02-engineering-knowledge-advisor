@@ -33,6 +33,7 @@ FAILED: str = "failed"
 POLL_SECONDS: int = 2
 MAX_PROCESSING_SECONDS: int = 15 * 60
 COMPLETE_ATTEMPTS: int = 3
+PRIVATE_DIR: Path = Path(__file__).resolve().parents[1] / "private"
 
 ID_KEY: str = "@id"
 TYPE_KEY: str = "@type"
@@ -74,6 +75,22 @@ class MachineNotFound(SeedError):
     """No machine has the identifier or name."""
 
 
+def _resolve_step_file(step_file: Path) -> Path:
+    """Returns the STEP file only if it resolves to a regular file under ``private/``."""
+    try:
+        private_dir: Path = PRIVATE_DIR.resolve(strict=True)
+        resolved: Path = step_file.resolve(strict=True)
+    except (OSError, RuntimeError) as error:
+        raise SeedError(f"could not resolve STEP file under {PRIVATE_DIR}") from error
+    try:
+        resolved.relative_to(private_dir)
+    except ValueError as error:
+        raise SeedError(f"STEP file must resolve inside {PRIVATE_DIR}") from error
+    if not resolved.is_file():
+        raise SeedError(f"no STEP file at {step_file}")
+    return resolved
+
+
 class Api:
     def __init__(self, base_url: str) -> None:
         self.base_url: str = base_url.rstrip("/")
@@ -103,6 +120,7 @@ class Api:
         Returns:
             id of the new machine.
         """
+        step_file = _resolve_step_file(step_file)
         machine_id: str = _written_id(
             self.post({TYPE_KEY: MACHINE_CLASS, NAME_KEY: machine_name})
         )
