@@ -1,4 +1,3 @@
-from datetime import UTC, datetime
 from functools import partial
 from typing import Any
 
@@ -109,9 +108,7 @@ async def index_queued_records(engine: AsyncEngine) -> None:
     """Indexes every queued record once, as one round of the indexer."""
     sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
     index: PgKnowledgeIndex = create_index(sessions)[0]
-    entries: list[QueueEntry] = await PgIndexQueue(sessions).claim_entries(
-        CLAIM_LIMIT, retry_parked_before=datetime.now(UTC)
-    )
+    entries: list[QueueEntry] = await PgIndexQueue(sessions).claim_entries(CLAIM_LIMIT)
     await index.index_records([entry.record_id for entry in entries])
 
 

@@ -136,7 +136,6 @@ def _create_indexer(
         partial(
             create_knowledge_index, settings, sessions, ograg.ontology, records, queue
         ),
-        records,
         PgGraphStore(sessions),
         PgVectorStore(sessions),
         settings.indexer,

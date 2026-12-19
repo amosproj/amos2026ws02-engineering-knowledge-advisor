@@ -1,5 +1,4 @@
 import asyncio
-from datetime import UTC, datetime
 
 from fakes import (
     EMBEDDING_MODEL_NAME,
@@ -214,7 +213,7 @@ def test_embedding_holds_no_transaction_or_lock() -> None:
     run_async(check)
 
 
-def test_the_index_is_complete_only_without_pending_rows() -> None:
+def test_the_index_is_complete_without_untried_rows() -> None:
     async def check() -> None:
         async with open_fresh_tables() as engine:
             sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
@@ -227,13 +226,8 @@ def test_the_index_is_complete_only_without_pending_rows() -> None:
                 await queue.enqueue_records([ITEM_ID], session)
             assert not await index.is_index_complete()
 
-            entry_ids: list[int] = [
-                entry.id
-                for entry in await queue.claim_entries(
-                    1, retry_parked_before=datetime.now(UTC)
-                )
-            ]
-            await queue.park_entries(entry_ids, "failed")
+            entry_ids: list[int] = [entry.id for entry in await queue.claim_entries(1)]
+            await queue.record_error(entry_ids, "failed")
             assert await index.is_index_complete()
 
     run_async(check)

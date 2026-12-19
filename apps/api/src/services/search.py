@@ -44,7 +44,7 @@ class KnowledgeIndex(Protocol):
     async def index_records(
         self,
         record_ids: Sequence[str],
-        fence: Callable[[Tx], Awaitable[None]] | None = None,
+        check_lead: Callable[[Tx], Awaitable[None]] | None = None,
     ) -> None:
         """Rebuilds the facts of ``record_ids`` and of the records linking to them from their committed state.
 
@@ -53,7 +53,7 @@ class KnowledgeIndex(Protocol):
 
         Args:
             record_ids: records whose facts may have changed, duplicates allowed.
-            fence: called first in the write transaction. Raising there cancels the write.
+            check_lead: called first in the write transaction. Raising there cancels the write.
 
         Raises:
             ConflictError: detected concurrent write.
