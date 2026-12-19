@@ -7,12 +7,14 @@ import { GeneralSettings } from './components/general-settings'
 import { ResetSettings } from './components/reset-settings'
 import { UserSettings } from './components/user-settings'
 import { ViewerSettings } from './components/viewer-settings'
+import { VoiceSettings } from './components/voice-settings'
 import { SETTINGS_SECTIONS } from './models/settings-model'
 
 const SECTION_CONTENT = {
     general: GeneralSettings,
     user: UserSettings,
     viewer: ViewerSettings,
+    voice: VoiceSettings,
 }
 
 export const SettingsPage = () => {
