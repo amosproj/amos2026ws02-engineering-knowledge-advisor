@@ -580,6 +580,32 @@ async def test_retrieve_facts_keeps_value_matches_within_margin_of_the_best() ->
     assert graph.fact_id_calls == [[best.id, spelled.id]]
 
 
+async def test_retrieve_facts_drops_similar_spellings_of_a_fully_matched_key() -> None:
+    graph = GraphStoreSpy()
+    index: PgKnowledgeIndex = make_index(
+        load_ontology(),
+        RecordStoreSpy(),
+        graph,
+        VectorStoreSpy(),
+        FixedEmbeddingService(),
+    )
+    named, similar, other_key = (
+        HypernodeView(UUID(int=number), key, value, UUID(int=number + 10), None)
+        for number, (key, value) in enumerate(
+            [
+                ("AssemblyGroup identifier", "G02_007"),
+                ("AssemblyGroup identifier", "G02_002"),
+                ("KnowledgeItem reference", "DIN EN ISO 13849"),
+            ]
+        )
+    )
+    graph.lexical_hits = [(named, 1.0), (similar, 0.86), (other_key, 0.65)]
+
+    await index.retrieve_facts("G02_007 and ISO 13849", SearchSettings())
+
+    assert graph.fact_id_calls == [[named.id, other_key.id]]
+
+
 async def test_retrieve_facts_breaks_equal_set_cover_ties_by_sort_key() -> None:
     ontology: Ontology = load_ontology()
     records = RecordStoreSpy()

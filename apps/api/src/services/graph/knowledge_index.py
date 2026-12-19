@@ -35,6 +35,8 @@ from services.postgres.index_queue import PgIndexQueue
 from services.postgres.record_store import PgRecordStore
 from services.postgres.transaction import get_transaction
 
+FULL_MATCH_SCORE: float = 1.0
+
 
 @dataclass(frozen=True)
 class _HypernodeMatches:
@@ -277,10 +279,12 @@ class PgKnowledgeIndex(KnowledgeIndex):
         self, query: str, settings: SearchSettings
     ) -> _HypernodeMatches:
         """Search both modalities and merge their matching hypernodes."""
-        lexical_hits: list[
-            tuple[HypernodeView, float]
-        ] = await self.graph.search_lexical_hypernodes(
-            query, settings.lexical_min_similarity, settings.top_k
+        lexical_hits: list[tuple[HypernodeView, float]] = (
+            self._drop_hits_below_full_matches(
+                await self.graph.search_lexical_hypernodes(
+                    query, settings.lexical_min_similarity, settings.top_k
+                )
+            )
         )
         query_embedding: np.ndarray = await self.embeddings.embed_query(query)
         value_hits: list[tuple[UUID, float]] = await self.vectors.search_vectors(
@@ -337,6 +341,20 @@ class PgKnowledgeIndex(KnowledgeIndex):
         return add_facts_sharing_matches(
             selected, candidates, matched_scores, settings.max_edges
         )
+
+    @staticmethod
+    def _drop_hits_below_full_matches(
+        hits: Sequence[tuple[HypernodeView, float]],
+    ) -> list[tuple[HypernodeView, float]]:
+        """Drops similar values, e.g. ``G02_002``, of a key whose value the query names in full, e.g. ``G02_007``."""
+        full_match_keys: set[str] = {
+            node.key for node, score in hits if score >= FULL_MATCH_SCORE
+        }
+        return [
+            (node, score)
+            for node, score in hits
+            if score >= FULL_MATCH_SCORE or node.key not in full_match_keys
+        ]
 
     @staticmethod
     def _qualified_vector_ids(
