@@ -29,7 +29,7 @@ repos:
 
       - id: pytest
         name: pytest
-        entry: uv run --project apps/api/tests pytest -q
+        entry: uv run --project apps/api/tests pytest -q -c apps/api/pyproject.toml
         language: system
         pass_filenames: false
         types_or: [python]
