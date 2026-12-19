@@ -39,6 +39,17 @@ class HypernodeSpec:
 
 
 @dataclass(frozen=True)
+class HypernodeView:
+    """Stored hypernode with the vector ids used to find it."""
+
+    id: UUID
+    key: str
+    value: str
+    key_vid: UUID
+    value_vid: UUID | None
+
+
+@dataclass(frozen=True)
 class FactRow:
     """Knowledge fact to store.
 
@@ -69,6 +80,7 @@ class FactView:
         anchor_id: anchor record's id the fact is about, or ``None``.
         pairs: fact's ``"key": value`` pairings in order.
         text: what the LLM receives when this fact is used as context.
+        sort_key: stable tie-break key for fact selection.
     """
 
     id: int
@@ -76,6 +88,7 @@ class FactView:
     anchor_id: str | None
     pairs: tuple[tuple[str, str], ...]
     text: str
+    sort_key: str = ""
 
 
 class GraphStore(Protocol):
@@ -106,6 +119,25 @@ class GraphStore(Protocol):
     @abstractmethod
     async def get_facts(self, fact_ids: Sequence[int]) -> list[FactView]:
         """Returns facts with their pairs and text in any order. Unknown ids are left out."""
+        ...
+
+    @abstractmethod
+    async def get_hypernodes_by_vectors(
+        self, key_ids: Sequence[UUID], value_ids: Sequence[UUID]
+    ) -> list[HypernodeView]:
+        """Returns matching key nodes and semantic value matches."""
+        ...
+
+    @abstractmethod
+    async def search_lexical_hypernodes(
+        self, query: str, min_similarity: float, limit: int
+    ) -> list[tuple[HypernodeView, float]]:
+        """Returns lexical hypernodes matching ``query``, best similarity first."""
+        ...
+
+    @abstractmethod
+    async def get_fact_ids(self, hypernode_ids: Sequence[UUID]) -> list[int]:
+        """Returns fact-lane facts that contain any of the given hypernodes."""
         ...
 
     @abstractmethod

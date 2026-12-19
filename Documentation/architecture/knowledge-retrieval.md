@@ -11,7 +11,8 @@
   * hypergraph: backend-derived knowledge graph from stored records
   * hyperedges (facts): edges of the knowledge graph connecting hypernodes
   * hypernode: string `key: value` pairing of property name and property value
-  * search picks closest hypernodes to request query and the smallest set of facts that covers them
+  * search picks closest hypernodes to request query and a small set of facts that covers them
+  * facts sharing matched identity hypernodes can add related context, up to the context limit
   * answer generation based on chosen facts only with citations
 - **Search:**
   * semantic:
@@ -51,7 +52,8 @@
 - **Additions to paper:**
   * **Gate 1:**
     - before LLM inference
-    - deterministic refusal to answer if nothing passes a similarity threshold
+    - deterministic refusal to answer if neither semantic nor lexical matches pass their similarity thresholds
+    - up to `top_k` candidates are taken from each semantic and lexical search, then merged before fact selection
   * **Gate 2:**
     - after LLM inference
     - answer must cite at least one given fact

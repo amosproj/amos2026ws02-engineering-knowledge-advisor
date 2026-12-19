@@ -43,6 +43,7 @@ from services.hypergraph import FactRow as FactRow
 from services.hypergraph import FactView as FactView
 from services.hypergraph import GraphStore as GraphStore
 from services.hypergraph import HypernodeSpec as HypernodeSpec
+from services.hypergraph import HypernodeView as HypernodeView
 from services.hypergraph import Lane as Lane
 from services.json_types import JsonObject as JsonObject
 from services.json_types import JsonValue as JsonValue
