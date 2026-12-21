@@ -5,6 +5,8 @@ x-api-environment: &api-environment
   API_CAD_QUEUE__MAX_CONCURRENT_JOBS: ${API_CAD_QUEUE__MAX_CONCURRENT_JOBS:-1}
   API_ONTOLOGY_PATH: ${API_ONTOLOGY_PATH}
   API_EMBEDDING_DIMENSIONS: ${API_EMBEDDING_DIMENSIONS:-}
+  API_EMBEDDING_MODEL: ${API_EMBEDDING_MODEL:-}
+  API_EMBEDDING_SERVICE_URL: ${API_EMBEDDING_SERVICE_URL:-}
   API_SEARCH__TOP_K: ${API_SEARCH__TOP_K:-}
   API_SEARCH__MAX_EDGES: ${API_SEARCH__MAX_EDGES:-}
   API_SEARCH__CANDIDATE_POOL: ${API_SEARCH__CANDIDATE_POOL:-}
@@ -16,6 +18,10 @@ x-api-environment: &api-environment
   API_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
   API_S3_REGION: ${API_S3_REGION}
   API_S3_PUBLIC_URL: /storage
+
+x-embedding-environment: &embedding-environment
+  API_EMBEDDING_MODEL: ${API_EMBEDDING_MODEL:-}
+  API_EMBEDDING_DIMENSIONS: ${API_EMBEDDING_DIMENSIONS:-}
 
 x-llm-environment: &llm-environment
   API_LLM_DEFAULT_PROVIDER: ${API_LLM_DEFAULT_PROVIDER:-}
@@ -106,6 +112,8 @@ services:
         condition: service_completed_successfully
       minio:
         condition: service_started
+      embedding:
+        condition: service_started
     healthcheck:
       test:
         - CMD
@@ -164,6 +172,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      embedding:
+        condition: service_healthy
     healthcheck:
       # The worker updates a heartbeat file at least every 10 s while its loop is alive
       test: ["CMD-SHELL", "find \"$(python -c 'import tempfile; print(tempfile.gettempdir())')\" -mindepth 2 -maxdepth 2 -type f -path '*/worker-heartbeat-*/heartbeat' -mmin -1 -uid \"$(id -u)\" | grep -q ."]
@@ -171,6 +181,30 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+    restart: unless-stopped
+
+  embedding:
+    image: engineering-knowledge-advisor-api:local
+    pull_policy: never
+    # Loads the embedding model once for the API and the worker. No port is published.
+    command: ["uv", "run", "--no-sync", "python", "-m", "embedding_server"]
+    environment: *embedding-environment
+    volumes:
+      - embedding_models:/home/appuser/.cache/fastembed
+    healthcheck:
+      test:
+        - CMD
+        - uv
+        - run
+        - --no-sync
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      # The first start downloads the model
+      start_period: 300s
     restart: unless-stopped
 
   minio:
@@ -186,3 +220,4 @@ services:
 volumes:
   postgres_data:
   minio_data:
+  embedding_models:

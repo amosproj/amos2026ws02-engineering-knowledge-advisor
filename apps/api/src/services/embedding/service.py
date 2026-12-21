@@ -5,8 +5,11 @@ import numpy as np
 from fastembed import TextEmbedding
 from fastembed.common.model_description import ModelSource, PoolingType
 
-from config.settings import Settings, get_schema_settings
+from config.settings import get_schema_settings
 from services import EmbeddingService
+from services.embedding.contract import MODEL_NAME
+
+INFERENCE_BATCH_SIZE: int = 8
 
 
 def _prefix_text(text: str, prefix: str) -> str:
@@ -15,8 +18,7 @@ def _prefix_text(text: str, prefix: str) -> str:
 
 
 class FastEmbedService(EmbeddingService):
-    def __init__(self, settings: Settings) -> None:
-        model_name: str = settings.embedding_model
+    def __init__(self, model_name: str) -> None:
         if not any(
             model["model"].lower() == model_name.lower()
             for model in TextEmbedding.list_supported_models()
@@ -30,7 +32,7 @@ class FastEmbedService(EmbeddingService):
                 model_file="onnx/model.onnx",
             )
 
-        self.name = f"fastembed:{model_name}"
+        self.name = MODEL_NAME.format(model_name=model_name)
         self._model = TextEmbedding(model_name=model_name)
 
     async def embed_texts(self, texts: list[str]) -> np.ndarray:
@@ -38,7 +40,7 @@ class FastEmbedService(EmbeddingService):
 
         def _compute() -> np.ndarray:
             embeddings_generator: Iterable[np.ndarray] = self._model.embed(
-                prefixed_texts, normalize=True
+                prefixed_texts, batch_size=INFERENCE_BATCH_SIZE, normalize=True
             )
             return np.array(list(embeddings_generator), dtype=np.float32)
 

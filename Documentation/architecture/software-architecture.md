@@ -220,7 +220,8 @@ folders.
   End-user can change the model for cost, data-protection or quality reasons
   without changing the rest of the code, and tests can use a fake provider.
   Embeddings do not go through it: the embedding model runs locally in the
-  backend.
+  `embedding` container, loaded once at its start and called by the API and the
+  worker over the internal network.
 - **OG-RAG on a knowledge hypergraph over generic domain records.**
   [`knowledge-retrieval.md`](knowledge-retrieval.md). The layer sits behind its
   own module, so it does not affect the frontend or the API.

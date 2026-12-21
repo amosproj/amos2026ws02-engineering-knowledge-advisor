@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from config.settings import IndexerSettings
 from db.names import WorkerTask
 from logger import logger
-from services import ConflictError, GraphStore, Record, Tx
+from services import ConflictError, EmbeddingError, GraphStore, Record, Tx
 from services.graph.knowledge_index import PgKnowledgeIndex
 from services.index_queue import QueueEntry
 from services.postgres.index_queue import PgIndexQueue
@@ -47,8 +47,13 @@ UNKNOWN_WAITING: str = "An unknown number of"
 
 # a record changed while the round ran: the next round reads it again
 CHANGED_SQLSTATES: tuple[str, ...] = (FOREIGN_KEY_VIOLATION, DEADLOCK_DETECTED)
-# the database or the machine failed, not a record
-OUTAGE_ERRORS: tuple[type[Exception], ...] = (SQLAlchemyError, ConflictError, OSError)
+# the database, the embedding service or the machine failed, not a record
+OUTAGE_ERRORS: tuple[type[Exception], ...] = (
+    SQLAlchemyError,
+    ConflictError,
+    EmbeddingError,
+    OSError,
+)
 
 ERROR_LEAD_LOST: str = "this worker no longer leads the indexer"
 ERROR_MODEL_STILL_LOADING: str = "still loading after {seconds:.0f} s"
@@ -124,8 +129,7 @@ class Indexer:
         """
         Args:
             queue: queue of the records to index.
-            create_index: creates the index that builds and stores the facts. Called on the first round, so only
-                the leading worker loads the embedding model.
+            create_index: creates the index that builds and stores the facts. Called on the first round.
             records: where the class of a parked record is read, and whether it still exists.
             graph: pruned of unused hypernodes.
             vectors: pruned of unused vectors.

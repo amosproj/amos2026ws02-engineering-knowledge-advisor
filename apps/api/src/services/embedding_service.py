@@ -6,6 +6,10 @@ from typing import Protocol
 import numpy as np
 
 
+class EmbeddingError(Exception):
+    """The embedding model cannot be reached or fails, e.g. while its service starts."""
+
+
 class EmbeddingService(Protocol):
     """Embeds natural language texts into vectors.
 

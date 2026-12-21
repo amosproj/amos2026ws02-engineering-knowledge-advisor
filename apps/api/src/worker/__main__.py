@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from config.settings import Settings, get_settings
 from db.session import (
     create_catalog_service,
+    create_embedding_service,
     create_engine,
     create_knowledge_index,
     create_ograg_service,
@@ -30,8 +31,9 @@ from db.session import (
     create_sessionmaker,
 )
 from logger import logger
-from services import ConflictError
+from services import ConflictError, EmbeddingService
 from services.catalog import CatalogService
+from services.embedding.http_service import HttpEmbeddingService
 from services.graph.graph_store import PgGraphStore
 from services.object_storage import ObjectStorageError
 from services.ograg.service import OgRagService
@@ -121,6 +123,7 @@ async def run() -> None:
     sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
     ograg: OgRagService = create_ograg_service(settings, sessions)
     catalog: CatalogService = create_catalog_service(settings, ograg)
+    embeddings: HttpEmbeddingService = create_embedding_service(settings)
     jobs: int = settings.cad_queue.max_concurrent_jobs
     try:
         async with (
@@ -134,6 +137,7 @@ async def run() -> None:
                 settings,
                 create_read_committed_sessionmaker(engine),
                 ograg,
+                embeddings,
                 partial(heartbeat.beat, jobs + 1),
             )
             async with asyncio.TaskGroup() as tasks:
@@ -160,6 +164,7 @@ async def run() -> None:
                         )
                     )
     finally:
+        await embeddings.close()
         await engine.dispose()
     logger.info(LOG_WORKER_STOPPED)
 
@@ -168,6 +173,7 @@ def _create_indexer(
     settings: Settings,
     sessions: async_sessionmaker[AsyncSession],
     ograg: OgRagService,
+    embeddings: EmbeddingService,
     beat: Callable[[], None],
 ) -> Indexer:
     records = PgRecordStore(
@@ -178,7 +184,12 @@ def _create_indexer(
     return Indexer(
         queue,
         partial(
-            create_knowledge_index, settings, sessions, ograg.ontology, records, queue
+            create_knowledge_index,
+            sessions,
+            ograg.ontology,
+            records,
+            queue,
+            embeddings,
         ),
         records,
         PgGraphStore(sessions),

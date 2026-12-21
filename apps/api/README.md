@@ -17,7 +17,9 @@ FastAPI backend. Requires Python 3.13 and [uv](https://docs.astral.sh/uv/).
 | `API_INDEXER__RETRY_PARKED_SECONDS`   | a parked record is retried after this time even if not saved again                | `3600`          |
 | `API_INDEXER__PRUNE_INTERVAL_SECONDS` | least time between two prunes of unused hypernodes and vectors                    | `3600`          |
 | `API_INDEXER__REPORT_PARKED_SECONDS`  | time between two logs listing the parked records                                  | `3600`          |
+| `API_EMBEDDING_MODEL`                 | embedding model loaded by the embedding service                                   | `onnx-community/multilingual-e5-base-ONNX` |
 | `API_EMBEDDING_DIMENSIONS`            | embedding model vector dimensionality                                             | `768`           |
+| `API_EMBEDDING_SERVICE_URL`           | where the API and the worker reach the embedding service                          | `http://embedding:8001` |
 | `API_SEARCH__TOP_K`                   | relevant hypernodes: values (from the candidates) + keys closest in meaning, each | `10`            |
 | `API_SEARCH__MAX_EDGES`               | facts given to the LLM as context                                                 | `8`             |
 | `API_SEARCH__CANDIDATE_POOL`          | nearest value embeddings fetched per request, >= `TOP_K`                          | `50`            |
@@ -144,6 +146,8 @@ A record of a class marked `og:file` (CadFile) carries one file, upload state in
 Uploaded files are stored in S3 (MinIO in Docker). The `migrate` service applies the migrations, then creates the bucket if it does not exist yet (`python -m services.s3`).
 
 The `worker` service (`python -m worker`, code in `src/worker/`) checks the uploaded STEP files, parses them in a child process and imports their assembly tree under the machine, and, every hour, deletes abandoned uploads and orphan objects, but their records stay. It also runs the indexer, which rebuilds the search facts of saved records from the index queue. It writes its heartbeat asynchronously to a file in a private temporary directory every 10 s, and the container is reported unhealthy when that file is older than one minute.
+
+The `embedding` service (`python -m embedding_server`, code in `src/embedding_server/`) loads the embedding model once and embeds texts for the indexer and for search queries of the API (`POST /embed`). Its port opens only once the model is loaded, so the worker waits for it to be healthy while the API starts without it. The model is downloaded on its first start into the `embedding_models` volume.
 
 `API_CAD_QUEUE__MAX_CONCURRENT_JOBS` limits the number of CAD imports running at once. The default `1` processes jobs sequentially; any positive integer greater than `1` permits that many concurrent jobs. PostgreSQL coordinates claims across worker processes and containers, preserves FIFO order, and recovers jobs left `processing` after a worker stops. Set the same value on every worker that uses the database. Workers recognize each other's live connections in `pg_stat_activity`, so all of them must connect as the same database role, or as roles with `pg_read_all_stats`: otherwise a running worker looks gone and its file or indexer lead is taken over. Connect the workers directly, not through a transaction-pooling proxy such as PgBouncer in transaction mode, as a worker's claim lives as long as its connection. For resource-constrained hardware, keep the value at `1` (for example, `API_CAD_QUEUE__MAX_CONCURRENT_JOBS=1` in `.env`).
 

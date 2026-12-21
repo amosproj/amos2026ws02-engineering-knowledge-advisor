@@ -23,6 +23,10 @@ USER appuser
 # Set the application directory
 WORKDIR /app
 
+# Embedding model cache
+ENV FASTEMBED_CACHE_PATH=/home/appuser/.cache/fastembed
+RUN mkdir -p "$FASTEMBED_CACHE_PATH"
+
 # Configure uv for predictable container installs
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \

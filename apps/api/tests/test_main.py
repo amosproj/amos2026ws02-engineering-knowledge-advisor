@@ -22,6 +22,10 @@ async def test_lifespan_creates_ograg_service_from_settings_and_sessions(
         async def close(self) -> None:
             pass
 
+    class FakeEmbeddings:
+        async def close(self) -> None:
+            captured["embeddings_closed"] = True
+
     def create_ograg_service(
         received_settings: object, received_sessions: object
     ) -> object:
@@ -38,10 +42,18 @@ async def test_lifespan_creates_ograg_service_from_settings_and_sessions(
     monkeypatch.setattr(
         main, "create_catalog_service", lambda received, ograg: object()
     )
-    monkeypatch.setattr(main, "create_harness_service", lambda llm, ograg: object())
+    monkeypatch.setattr(
+        main, "create_embedding_service", lambda received: FakeEmbeddings()
+    )
+    monkeypatch.setattr(
+        main,
+        "create_harness_service",
+        lambda received, received_sessions, llm, ograg, embeddings: object(),
+    )
 
     async with main.lifespan(FastAPI()):
         pass
 
     assert captured["settings"] is settings
     assert captured["sessions"] is sessions
+    assert captured["embeddings_closed"] is True

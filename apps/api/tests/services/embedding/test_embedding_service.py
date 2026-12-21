@@ -1,15 +1,13 @@
-from pathlib import Path
-
 import numpy as np
 import pytest
-from pydantic import SecretStr
 
 import services.embedding.service as embedding_service
-from config.settings import Settings
 from services.embedding.service import FastEmbedService
 
 
-def test_custom_onnx_model_comes_from_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_custom_onnx_model_is_registered_by_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     registered_models: list[dict[str, object]] = []
     initialized_models: list[str] = []
 
@@ -25,19 +23,9 @@ def test_custom_onnx_model_comes_from_settings(monkeypatch: pytest.MonkeyPatch) 
         def __init__(self, *, model_name: str) -> None:
             initialized_models.append(model_name)
 
-    settings = Settings(
-        ontology_path=Path("unused.jsonld"),
-        s3_endpoint_url="http://localhost:9000",
-        s3_bucket="test",
-        s3_access_key="test",
-        s3_secret_key=SecretStr("test"),
-        s3_region="us-east-1",
-        s3_public_url="/storage",
-        embedding_model="test/embedding-model",
-    )
     monkeypatch.setattr(embedding_service, "TextEmbedding", FakeTextEmbedding)
 
-    service = FastEmbedService(settings)
+    service: FastEmbedService = FastEmbedService("test/embedding-model")
 
     assert service.name == "fastembed:test/embedding-model"
     assert initialized_models == ["test/embedding-model"]
@@ -49,17 +37,9 @@ def test_custom_onnx_model_comes_from_settings(monkeypatch: pytest.MonkeyPatch) 
 async def test_equivalent_german_and_english_sentences_have_similar_embeddings() -> (
     None
 ):
-    settings = Settings(
-        ontology_path=Path("unused.jsonld"),
-        s3_endpoint_url="http://localhost:9000",
-        s3_bucket="test",
-        s3_access_key="test",
-        s3_secret_key=SecretStr("test"),
-        s3_region="us-east-1",
-        s3_public_url="/storage",
-        embedding_model="onnx-community/multilingual-e5-base-ONNX",
+    service: FastEmbedService = FastEmbedService(
+        "onnx-community/multilingual-e5-base-ONNX"
     )
-    service = FastEmbedService(settings)
 
     embeddings = await service.embed_texts(
         [

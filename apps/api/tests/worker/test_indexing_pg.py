@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import (
 from config.settings import IndexerSettings
 from db import HypernodeModel, IndexQueueModel, VectorModel, WorkerTask
 from db.session import create_read_committed_sessionmaker, create_sessionmaker
-from services import ConflictError
+from services import ConflictError, EmbeddingError
 from services.graph.graph_store import PgGraphStore
 from services.graph.knowledge_index import PgKnowledgeIndex
 from services.ograg.ontology import Ontology
@@ -109,6 +109,20 @@ class SwitchableEmbeddingService(FixedEmbeddingService):
     async def embed_texts(self, texts: list[str]) -> np.ndarray:
         if self.down:
             raise RuntimeError(ERROR_MODEL_DOWN)
+        return await super().embed_texts(texts)
+
+
+class UnreachableEmbeddingService(FixedEmbeddingService):
+    """Like an embedding service that is down while ``down`` is set: counts the requests."""
+
+    def __init__(self) -> None:
+        self.down: bool = True
+        self.requests: int = 0
+
+    async def embed_texts(self, texts: list[str]) -> np.ndarray:
+        self.requests += 1
+        if self.down:
+            raise EmbeddingError(ERROR_MODEL_DOWN)
         return await super().embed_texts(texts)
 
 
@@ -418,6 +432,26 @@ def test_a_passed_check_ends_an_outage_although_no_record_is_indexed():
             assert bench.indexer.outage_since is None
             rows: list[IndexQueueModel] = await get_rows(bench)
             assert [row.attempts for row in rows] == [1]
+
+    run_async(check)
+
+
+def test_an_unreachable_embedding_service_is_an_outage_without_attempts():
+    async def check() -> None:
+        async with open_tables_dropping_leads() as engine:
+            embeddings: UnreachableEmbeddingService = UnreachableEmbeddingService()
+            bench: Bench = await create_bench(engine, embeddings)
+            await save_tree(bench, GOOD_ITEM)
+            assert await bench.indexer.run_round() == 0
+
+            assert embeddings.requests == 1
+            assert bench.indexer.outage_since is not None
+            rows: list[IndexQueueModel] = await get_rows(bench)
+            assert all(row.attempts == 0 for row in rows)
+            embeddings.down = False
+            assert await bench.indexer.run_round() == len(rows)
+            assert bench.indexer.outage_since is None
+            assert await get_rows(bench) == []
 
     run_async(check)
 

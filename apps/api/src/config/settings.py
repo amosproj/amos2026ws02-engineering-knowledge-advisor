@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_EMBEDDING_MODEL: str = "onnx-community/multilingual-e5-base-ONNX"
 DEFAULT_EMBEDDING_DIMENSIONS: int = 768
+DEFAULT_EMBEDDING_SERVICE_URL: str = "http://embedding:8001"
 DEFAULT_MAX_UPLOAD_SIZE_BYTES: int = 5 * 1024 * 1024 * 1024
 
 DEFAULT_SEARCH_TOP_K: int = 10
@@ -156,6 +157,7 @@ class Settings(BaseSettings):
     )
     # dim in get_schema_settings().embedding_dimensions
     embedding_model: str = DEFAULT_EMBEDDING_MODEL
+    embedding_service_url: str = DEFAULT_EMBEDDING_SERVICE_URL
 
     search: SearchSettings = Field(default_factory=SearchSettings)
     cad_queue: CadQueueSettings = Field(default_factory=CadQueueSettings)
@@ -213,6 +215,18 @@ class Settings(BaseSettings):
             LLMProviderName.OLLAMA: self.llm_ollama,
             LLMProviderName.AZURE_OPENAI: self.llm_azure_openai,
         }
+
+
+class EmbeddingServerSettings(BaseSettings):
+    """Settings of the embedding service process.
+
+    Attributes:
+        embedding_model: model the service loads. Same as ``Settings.embedding_model``.
+    """
+
+    model_config = Settings.model_config
+
+    embedding_model: str = DEFAULT_EMBEDDING_MODEL
 
 
 class SchemaSettings(BaseSettings):
