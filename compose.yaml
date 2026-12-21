@@ -173,7 +173,7 @@ services:
       migrate:
         condition: service_completed_successfully
       embedding:
-        condition: service_healthy
+        condition: service_started
     healthcheck:
       # The worker updates a heartbeat file at least every 10 s while its loop is alive
       test: ["CMD-SHELL", "find \"$(python -c 'import tempfile; print(tempfile.gettempdir())')\" -mindepth 2 -maxdepth 2 -type f -path '*/worker-heartbeat-*/heartbeat' -mmin -1 -uid \"$(id -u)\" | grep -q ."]
