@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 import time
 from collections.abc import Callable, Collection, Coroutine, Sequence
@@ -318,25 +319,29 @@ class Indexer:
             seconds: ``seconds`` of ``start_log``, ``None`` for the pause before the next round.
         """
         now: float = self.clock()
+        expected: bool = isinstance(error, EmbeddingError)
+        level: int = logging.WARNING if expected else logging.ERROR
         if self.outage_since is None:
             self.outage_since = self._outage_reported_at = now
-            logger.error(
+            logger.log(
+                level,
                 start_log.format(
                     count=count,
                     error=_describe_error(error),
                     waiting=await self._describe_waiting(),
                     seconds=OUTAGE_PAUSE_SECONDS if seconds is None else seconds,
                 ),
-                exc_info=error,
+                exc_info=None if expected else error,
             )
         elif now - self._outage_reported_at >= OUTAGE_REPORT_SECONDS:
             self._outage_reported_at = now
-            logger.error(
+            logger.log(
+                level,
                 LOG_INDEXING_STILL_DOWN.format(
                     seconds=now - self.outage_since,
                     error=_describe_error(error),
                     waiting=await self._describe_waiting(),
-                )
+                ),
             )
 
     async def report_stalled_leader(self) -> None:
