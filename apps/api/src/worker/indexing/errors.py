@@ -11,7 +11,7 @@ class RecordsChangedError(Exception):
 
 
 class IndexUnavailableError(Exception):
-    """The knowledge index cannot be created, or the database or the embedding model fails."""
+    """The database or the embedding model fails."""
 
 
 class LeadLostError(Exception):

@@ -42,14 +42,21 @@ async def test_lifespan_creates_ograg_service_from_settings_and_sessions(
     monkeypatch.setattr(
         main, "create_catalog_service", lambda received, ograg: object()
     )
-    monkeypatch.setattr(
-        main, "create_embedding_service", lambda received: FakeEmbeddings()
-    )
-    monkeypatch.setattr(
-        main,
-        "create_harness_service",
-        lambda received, received_sessions, llm, ograg, embeddings: object(),
-    )
+
+    def create_embedding_service(received_settings: object) -> FakeEmbeddings:
+        return FakeEmbeddings()
+
+    def create_harness_service(
+        received_settings: object,
+        received_sessions: object,
+        llm: object,
+        ograg: object,
+        embeddings: object,
+    ) -> object:
+        return object()
+
+    monkeypatch.setattr(main, "create_embedding_service", create_embedding_service)
+    monkeypatch.setattr(main, "create_harness_service", create_harness_service)
 
     async with main.lifespan(FastAPI()):
         pass

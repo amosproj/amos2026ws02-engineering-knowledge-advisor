@@ -7,11 +7,11 @@ from services import EmbeddingError, EmbeddingService
 from services.embedding.contract import (
     EMBED_PATH,
     MAX_TEXTS_PER_REQUEST,
-    MODEL_NAME,
     EmbeddingKind,
     EmbedRequest,
     EmbedResponse,
 )
+from services.embedding_service import MODEL_NAME_PATTERN
 
 ERROR_UNREACHABLE: str = "Embedding service at {url} is unreachable: {error}"
 ERROR_STATUS: str = "Embedding service answered {status}: {body}"
@@ -33,7 +33,7 @@ class HttpEmbeddingService(EmbeddingService):
         url: str,
         client: httpx2.AsyncClient | None = None,
     ) -> None:
-        self.name = MODEL_NAME.format(model_name=model_name)
+        self.name: str = MODEL_NAME_PATTERN.format(model_name=model_name)
         self._url: str = url
         self._client: httpx2.AsyncClient = client or httpx2.AsyncClient(
             base_url=url, timeout=TIMEOUT_SECONDS

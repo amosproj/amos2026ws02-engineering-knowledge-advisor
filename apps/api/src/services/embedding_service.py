@@ -5,6 +5,8 @@ from typing import Protocol
 
 import numpy as np
 
+MODEL_NAME_PATTERN: str = "fastembed:{model_name}"
+
 
 class EmbeddingError(Exception):
     """The embedding model cannot be reached or fails, e.g. while its service starts."""

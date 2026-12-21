@@ -183,14 +183,7 @@ def _create_indexer(
     queue = PgIndexQueue(sessions)
     return Indexer(
         queue,
-        partial(
-            create_knowledge_index,
-            sessions,
-            ograg.ontology,
-            records,
-            queue,
-            embeddings,
-        ),
+        create_knowledge_index(sessions, ograg.ontology, records, queue, embeddings),
         records,
         PgGraphStore(sessions),
         PgVectorStore(sessions),

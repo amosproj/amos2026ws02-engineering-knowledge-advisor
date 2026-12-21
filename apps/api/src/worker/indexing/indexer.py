@@ -37,9 +37,7 @@ from worker.indexing.errors import (
 
 OUTAGE_PAUSE_SECONDS: float = 10
 OUTAGE_REPORT_SECONDS: float = 60
-# below the worker's heartbeat stale time
-LOAD_BEAT_SECONDS: float = 10
-MODEL_LOAD_REPORT_SECONDS: float = 60
+BEAT_SECONDS: float = 10
 LEAD_STALL_SECONDS: float = 300
 DELETED_CLASS: str = "deleted"
 # embedded when records fail, to tell a broken record from a broken model
@@ -48,7 +46,6 @@ UNKNOWN_WAITING: str = "An unknown number of"
 
 # a record changed while the round ran: the next round reads it again
 CHANGED_SQLSTATES: tuple[str, ...] = (FOREIGN_KEY_VIOLATION, DEADLOCK_DETECTED)
-# the database, the embedding service or the machine failed, not a record
 OUTAGE_ERRORS: tuple[type[Exception], ...] = (
     SQLAlchemyError,
     ConflictError,
@@ -57,7 +54,6 @@ OUTAGE_ERRORS: tuple[type[Exception], ...] = (
 )
 
 ERROR_LEAD_LOST: str = "this worker no longer leads the indexer"
-ERROR_MODEL_STILL_LOADING: str = "still loading after {seconds:.0f} s"
 ERROR_DATABASE_CHECK: str = "the database check failed: {error}"
 ERROR_MODEL_CHECK: str = "the embedding model check failed: {error}"
 
@@ -80,14 +76,6 @@ LOG_INDEXING_OUTAGE: str = (
 LOG_INDEX_DATABASE_FAILED: str = (
     "Search index is not being updated: the database failed: {error}."
     " {waiting} records are waiting. Retrying in {seconds:.0f} s."
-)
-LOG_EMBEDDING_MODEL_UNAVAILABLE: str = (
-    "Search index is not being updated: the embedding model cannot be loaded: {error}."
-    " {waiting} records are waiting. Retrying in {seconds:.0f} s."
-)
-LOG_EMBEDDING_MODEL_LOADING: str = (
-    "Search index is not being updated: the embedding model is still loading after {seconds:.0f} s."
-    " {waiting} records are waiting."
 )
 LOG_INDEXING_STILL_DOWN: str = (
     "Search index is still not being updated after {seconds:.0f} s: {error}."
@@ -119,7 +107,7 @@ class Indexer:
     def __init__(
         self,
         queue: PgIndexQueue,
-        create_index: Callable[[], PgKnowledgeIndex],
+        index: PgKnowledgeIndex,
         records: PgRecordStore,
         graph: GraphStore,
         vectors: PgVectorStore,
@@ -130,7 +118,7 @@ class Indexer:
         """
         Args:
             queue: queue of the records to index.
-            create_index: creates the index that builds and stores the facts. Called on the first round.
+            index: builds and stores the facts.
             records: where the class of a parked record is read, and whether it still exists.
             graph: pruned of unused hypernodes.
             vectors: pruned of unused vectors.
@@ -139,7 +127,7 @@ class Indexer:
             beat: tells the worker's heartbeat that the indexer is alive.
         """
         self.queue: PgIndexQueue = queue
-        self.create_index: Callable[[], PgKnowledgeIndex] = create_index
+        self.index: PgKnowledgeIndex = index
         self.records: PgRecordStore = records
         self.graph: GraphStore = graph
         self.vectors: PgVectorStore = vectors
@@ -149,7 +137,6 @@ class Indexer:
         self.outage_since: float | None = None
         self.leader_pid: int | None = None
         self._leader_started: datetime | None = None
-        self._knowledge_index: PgKnowledgeIndex | None = None
         self._leader: AsyncConnection | None = None
         self._outage_reported_at: float = 0.0
         self._stall_reported_at: float | None = None
@@ -229,11 +216,6 @@ class Indexer:
         Raises:
             LeadLostError: the lead was lost before the facts were written. The rows stay.
         """
-        try:
-            index: PgKnowledgeIndex = await self._get_index()
-        except IndexUnavailableError as error:
-            await self.report_outage(LOG_EMBEDDING_MODEL_UNAVAILABLE, error)
-            return 0
         retry_parked_before: datetime = datetime.now(UTC) - timedelta(
             seconds=self.settings.retry_parked_seconds
         )
@@ -251,16 +233,16 @@ class Indexer:
             return 0
 
         try:
-            await self._index_records(index, record_ids)
+            await self._index_records(record_ids)
         except RecordsChangedError as error:
             if self._repeat_round(error):
                 return 0
-            return await self._index_one_by_one(index, entries, record_ids)
+            return await self._index_one_by_one(entries, record_ids)
         except OUTAGE_ERRORS as error:
             await self.report_outage(LOG_INDEXING_OUTAGE, error, len(record_ids))
             return 0
         except RecordsFailedError:
-            return await self._index_one_by_one(index, entries, record_ids)
+            return await self._index_one_by_one(entries, record_ids)
         self._repeats = 0
         await self._remove_queue_rows(entries, record_ids)
         self.report_recovery()
@@ -319,8 +301,8 @@ class Indexer:
             seconds: ``seconds`` of ``start_log``, ``None`` for the pause before the next round.
         """
         now: float = self.clock()
-        expected: bool = isinstance(error, EmbeddingError)
-        level: int = logging.WARNING if expected else logging.ERROR
+        is_embedding_outage: bool = isinstance(error, EmbeddingError)
+        level: int = logging.WARNING if is_embedding_outage else logging.ERROR
         if self.outage_since is None:
             self.outage_since = self._outage_reported_at = now
             logger.log(
@@ -331,7 +313,7 @@ class Indexer:
                     waiting=await self._describe_waiting(),
                     seconds=OUTAGE_PAUSE_SECONDS if seconds is None else seconds,
                 ),
-                exc_info=None if expected else error,
+                exc_info=None if is_embedding_outage else error,
             )
         elif now - self._outage_reported_at >= OUTAGE_REPORT_SECONDS:
             self._outage_reported_at = now
@@ -389,46 +371,13 @@ class Indexer:
         """Ends the current outage without a log, for a worker without the lead: only the leader can tell whether indexing works again."""
         self.outage_since = None
 
-    async def _get_index(self) -> PgKnowledgeIndex:
-        """
-        Raises:
-            IndexUnavailableError: the index cannot be created, e.g. the embedding model cannot be loaded.
-        """
-        if self._knowledge_index is None:
-            started: float = self.clock()
-
-            async def report_slow_load() -> None:
-                seconds: float = self.clock() - started
-                if seconds >= MODEL_LOAD_REPORT_SECONDS:
-                    await self.report_outage(
-                        LOG_EMBEDDING_MODEL_LOADING,
-                        IndexUnavailableError(
-                            ERROR_MODEL_STILL_LOADING.format(seconds=seconds)
-                        ),
-                        seconds=seconds,
-                    )
-
-            try:
-                self._knowledge_index = await self._beat_while(
-                    asyncio.to_thread(self.create_index), report_slow_load
-                )
-            except Exception as error:
-                raise IndexUnavailableError(_describe_error(error)) from error
-        return self._knowledge_index
-
-    async def _beat_while[T](
-        self,
-        work: Coroutine[object, object, T],
-        on_beat: Callable[[], Coroutine[object, object, None]] | None = None,
-    ) -> T:
-        """Awaits ``work`` and beats every ``LOAD_BEAT_SECONDS`` meanwhile, each time with ``on_beat`` if given."""
+    async def _beat_while[T](self, work: Coroutine[object, object, T]) -> T:
+        """Awaits ``work`` and beats every ``BEAT_SECONDS`` meanwhile."""
         task: asyncio.Task[T] = asyncio.create_task(work)
         try:
             while not task.done():
                 self.beat()
-                if on_beat is not None:
-                    await on_beat()
-                await asyncio.wait({task}, timeout=LOAD_BEAT_SECONDS)
+                await asyncio.wait({task}, timeout=BEAT_SECONDS)
         except BaseException:
             task.cancel()
             # lets the cancelled work roll back before the error goes on
@@ -451,10 +400,7 @@ class Indexer:
             )
 
     async def _index_one_by_one(
-        self,
-        index: PgKnowledgeIndex,
-        entries: Sequence[QueueEntry],
-        record_ids: Sequence[str],
+        self, entries: Sequence[QueueEntry], record_ids: Sequence[str]
     ) -> int:
         failures: list[tuple[str, RecordsFailedError]] = []
         indexed: int = 0
@@ -462,7 +408,7 @@ class Indexer:
         for record_id in record_ids:
             self.beat()
             try:
-                await self._index_records(index, [record_id])
+                await self._index_records([record_id])
             except RecordsChangedError as error:
                 changed = True
                 if self._repeat_round(error):
@@ -480,8 +426,8 @@ class Indexer:
 
         if failures:
             try:
-                await self._check_health(index)
-            except IndexUnavailableError as error:
+                await self._check_health()
+            except (IndexUnavailableError, EmbeddingError) as error:
                 await self.report_outage(LOG_INDEXING_OUTAGE, error, len(failures))
                 return indexed
             self.report_recovery()
@@ -494,10 +440,11 @@ class Indexer:
         await self._log_lag()
         return indexed
 
-    async def _check_health(self, index: PgKnowledgeIndex) -> None:
+    async def _check_health(self) -> None:
         """
         Raises:
             IndexUnavailableError: the database or the embedding model fails.
+            EmbeddingError: the embedding service is unavailable.
         """
         try:
             async with get_transaction(self.queue.sessions, None) as tx:
@@ -507,7 +454,9 @@ class Indexer:
                 ERROR_DATABASE_CHECK.format(error=_describe_error(error))
             ) from error
         try:
-            await index.embeddings.embed_texts([CHECK_TEXT])
+            await self.index.embeddings.embed_texts([CHECK_TEXT])
+        except EmbeddingError:
+            raise
         except Exception as error:
             raise IndexUnavailableError(
                 ERROR_MODEL_CHECK.format(error=_describe_error(error))
@@ -521,9 +470,7 @@ class Indexer:
         self.report_repeat(error.condition)
         return True
 
-    async def _index_records(
-        self, index: PgKnowledgeIndex, record_ids: Sequence[str]
-    ) -> None:
+    async def _index_records(self, record_ids: Sequence[str]) -> None:
         """
         Raises:
             RecordsChangedError: a record changed while it was indexed.
@@ -532,7 +479,7 @@ class Indexer:
         """
         try:
             await self._beat_while(
-                index.index_records(record_ids, fence=self._ensure_lead)
+                self.index.index_records(record_ids, fence=self._ensure_lead)
             )
         except LeadLostError:
             raise

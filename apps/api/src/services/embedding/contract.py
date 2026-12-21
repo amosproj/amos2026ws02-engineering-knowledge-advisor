@@ -3,7 +3,6 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
-MODEL_NAME: str = "fastembed:{model_name}"
 EMBED_PATH: str = "/embed"
 HEALTH_PATH: str = "/health"
 MAX_TEXTS_PER_REQUEST: int = 32

@@ -31,7 +31,7 @@ class FakeEmbeddings(EmbeddingService):
     """Embeds a text as ``[length, sign, 0, ...]``: passages positive, queries negative."""
 
     def __init__(self) -> None:
-        self.name = "fake"
+        self.name: str = "fake"
         self.batches: list[list[str]] = []
 
     async def embed_texts(self, texts: list[str]) -> np.ndarray:

@@ -48,7 +48,6 @@ POLL_SECONDS: float = 0.2
 SETTINGS: IndexerSettings = IndexerSettings(poll_seconds=POLL_SECONDS)
 # bounds a wait for something that takes a few polls
 FINISH_SECONDS: float = 5.0
-# stands in for LOAD_BEAT_SECONDS, so a test sees several beats
 BEAT_SECONDS: float = 0.05
 # three polls plus the time of one round
 LEAD_AGAIN_SECONDS: float = 3 * POLL_SECONDS + 2.0
@@ -199,7 +198,7 @@ async def create_bench(
         queue,
     )
     indexer: Indexer = indexer_class(
-        queue, lambda: index, records, graph, vectors, SETTINGS, clock=clock
+        queue, index, records, graph, vectors, SETTINGS, clock=clock
     )
     if isinstance(indexer, CountingIndexer):
         indexer.calls = []
@@ -436,7 +435,7 @@ def test_a_passed_check_ends_an_outage_although_no_record_is_indexed():
     run_async(check)
 
 
-def test_an_unreachable_embedding_service_is_an_outage_without_attempts():
+def test_an_unreachable_embedding_service_is_an_outage_without_attempts() -> None:
     async def check() -> None:
         async with open_tables_dropping_leads() as engine:
             embeddings: UnreachableEmbeddingService = UnreachableEmbeddingService()
@@ -639,28 +638,6 @@ def test_a_round_that_lost_the_lead_while_embedding_writes_nothing():
     run_async(check)
 
 
-def test_an_embedding_model_that_cannot_load_is_an_outage():
-    async def check() -> None:
-        async with open_tables_dropping_leads() as engine:
-            bench: Bench = await create_bench(engine)
-            await save_tree(bench, GOOD_ITEM)
-            loads: list[int] = []
-
-            def load_after_one_failure() -> PgKnowledgeIndex:
-                loads.append(len(loads))
-                if len(loads) == 1:
-                    raise OSError(ERROR_MODEL_DOWN)
-                return bench.index
-
-            bench.indexer.create_index = load_after_one_failure
-            assert await bench.indexer.run_round() == 0
-            assert bench.indexer.outage_since is not None
-            assert await bench.indexer.run_round() == 3
-            assert bench.indexer.outage_since is None
-
-    run_async(check)
-
-
 async def count_index_rows(bench: Bench) -> tuple[int, int]:
     """Returns the counts of hypernodes and vectors."""
     async with bench.sessions() as session:
@@ -777,9 +754,7 @@ def test_a_slow_round_beats_the_heartbeat(monkeypatch: pytest.MonkeyPatch):
             bench: Bench = await create_bench(engine, embeddings)
             beats: list[float] = []
             bench.indexer.beat = lambda: beats.append(time.monotonic())
-            monkeypatch.setattr(
-                "worker.indexing.indexer.LOAD_BEAT_SECONDS", BEAT_SECONDS
-            )
+            monkeypatch.setattr("worker.indexing.indexer.BEAT_SECONDS", BEAT_SECONDS)
             await save_tree(bench, GOOD_ITEM)
             round_task: asyncio.Task[int] = asyncio.create_task(
                 bench.indexer.run_round()
@@ -796,46 +771,5 @@ def test_a_slow_round_beats_the_heartbeat(monkeypatch: pytest.MonkeyPatch):
                 embeddings.released.set()
 
             assert await round_task == 3
-
-    run_async(check)
-
-
-def test_an_embedding_model_that_loads_slowly_is_an_outage_until_it_loads(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    async def check() -> None:
-        async with open_tables_dropping_leads() as engine:
-            now: list[float] = [0.0]
-            bench: Bench = await create_bench(engine, clock=lambda: now[0])
-            await save_tree(bench, GOOD_ITEM)
-            loading = threading.Event()
-            loaded = threading.Event()
-
-            def load_slowly() -> PgKnowledgeIndex:
-                loading.set()
-                loaded.wait(FINISH_SECONDS)
-                return bench.index
-
-            async def has_started() -> bool:
-                return loading.is_set()
-
-            async def is_reported() -> bool:
-                return bench.indexer.outage_since is not None
-
-            bench.indexer.create_index = load_slowly
-            monkeypatch.setattr(
-                "worker.indexing.indexer.LOAD_BEAT_SECONDS", BEAT_SECONDS
-            )
-            round_task: asyncio.Task[int] = asyncio.create_task(
-                bench.indexer.run_round()
-            )
-            try:
-                await wait_until(has_started)
-                now[0] = 61.0
-                await wait_until(is_reported)
-            finally:
-                loaded.set()
-            assert await round_task == 3
-            assert bench.indexer.outage_since is None
 
     run_async(check)

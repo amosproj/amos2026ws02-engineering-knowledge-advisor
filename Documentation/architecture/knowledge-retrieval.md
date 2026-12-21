@@ -108,7 +108,7 @@
 - one indexer at a time writes the facts, hypernodes and vectors
 - indexer reads committed data, not a serializable snapshot: a round reads many records, so serializable reads would make most concurrent writes retry
 - the embedding model is loaded once, in the `embedding` service. The indexing worker and the API (for search queries) call it over the internal network.
-- texts are sent to the embedding service in requests of at most 32 so a search(made by the harness for example) never waits long behind indexing
+- the indexer sends at most 32 texts per request so searches can run between batches
 - one bad record doesn't hold back the others
 - a record that keeps failing is excluded and reported as missing in the error logs:
   * retried on its next save or after an hour

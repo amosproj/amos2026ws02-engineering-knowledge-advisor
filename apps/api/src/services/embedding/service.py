@@ -7,7 +7,7 @@ from fastembed.common.model_description import ModelSource, PoolingType
 
 from config.settings import get_schema_settings
 from services import EmbeddingService
-from services.embedding.contract import MODEL_NAME
+from services.embedding_service import MODEL_NAME_PATTERN
 
 INFERENCE_BATCH_SIZE: int = 8
 
@@ -32,8 +32,8 @@ class FastEmbedService(EmbeddingService):
                 model_file="onnx/model.onnx",
             )
 
-        self.name = MODEL_NAME.format(model_name=model_name)
-        self._model = TextEmbedding(model_name=model_name)
+        self.name: str = MODEL_NAME_PATTERN.format(model_name=model_name)
+        self._model: TextEmbedding = TextEmbedding(model_name=model_name)
 
     async def embed_texts(self, texts: list[str]) -> np.ndarray:
         prefixed_texts: list[str] = [_prefix_text(t, "passage: ") for t in texts]

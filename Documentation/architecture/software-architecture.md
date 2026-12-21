@@ -21,12 +21,16 @@ flowchart TB
     subgraph apic["api container (FastAPI)"]
         rest["REST API /api<br/>contract: openapi.json"]
         mcp["MCP endpoint /mcp"]
-        rag["RAG layer<br/>OG-RAG: hypergraph over records<br/>+ local embedding model"]
+        rag["RAG layer<br/>OG-RAG: hypergraph over records"]
         llm["LLM adapter<br/>one interface: resolve, complete"]
     end
 
     subgraph workerc["worker container"]
         cad["worker<br/>STEP check, parse, GLB<br/>(parser in a child process)<br/>indexer: facts of saved records"]
+    end
+
+    subgraph embeddingc["embedding container"]
+        embed["embedding service<br/>local embedding model, loaded once"]
     end
 
     subgraph datac["data layer"]
@@ -47,11 +51,13 @@ flowchart TB
     cad -- "pick queued uploads, store assembly tree" --> db
     cad -- "read STEP file, store GLB" --> s3
     cad -- "index queued records: facts, vectors" --> db
+    cad -- "embed facts" --> embed
     
     rest -- "SQL" --> db
     rest -- "store / load files" --> s3
     rest -- "ask" --> rag
     rag -- "retrieve facts" --> db
+    rag -- "embed query" --> embed
     rag -- "generate" --> llm
     llm --> hosted
     llm --> oss

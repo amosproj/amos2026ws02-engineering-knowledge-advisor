@@ -47,8 +47,8 @@ class RetrieveFactsTool(Tool):
         retrieve: Callable[[str], Awaitable[Retrieval]],
         is_index_complete: Callable[[], Awaitable[bool]],
     ) -> None:
-        self._retrieve = retrieve
-        self._is_index_complete = is_index_complete
+        self._retrieve: Callable[[str], Awaitable[Retrieval]] = retrieve
+        self._is_index_complete: Callable[[], Awaitable[bool]] = is_index_complete
 
     @property
     def definition(self) -> ToolDefinition:
@@ -62,13 +62,14 @@ class RetrieveFactsTool(Tool):
         query: JsonValue = arguments.get("query")
         if not isinstance(query, str) or not query.strip():
             raise ToolError(INVALID_QUERY)
+        index_complete: bool = await self._is_index_complete()
         try:
             retrieval: Retrieval = await self._retrieve(query)
         except EmbeddingError as error:
             raise ToolError(SEARCH_UNAVAILABLE) from error
         return to_json(
             {
-                "index_complete": await self._is_index_complete(),
+                "index_complete": index_complete,
                 "facts": [
                     {
                         "id": fact.id,
