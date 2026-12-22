@@ -11,13 +11,11 @@ FastAPI backend. Requires Python 3.13 and [uv](https://docs.astral.sh/uv/).
 | `API_DATABASE_URL`                    | `postgresql+psycopg://user:pw@host/db`                                            | none (required) |
 | `API_ONTOLOGY_PATH`                   | JSON-LD ontology file                                                             | none (required) |
 | `API_CAD_QUEUE__MAX_CONCURRENT_JOBS`  | positive integer; maximum concurrent CAD imports across worker processes          | `1`             |
-| `API_INDEXER__POLL_SECONDS`           | pause between index rounds while the queue is empty                               | `1.0`           |
+| `API_INDEXER__POLL_SECONDS`           | pause after an index round that indexed no record                                 | `1.0`           |
 | `API_INDEXER__BATCH_SIZE`             | count of records indexed per round                                                | `50`            |
-| `API_INDEXER__MAX_ATTEMPTS`           | failed attempts after which a record is parked                                    | `3`             |
-| `API_INDEXER__RETRY_PARKED_SECONDS`   | a parked record is retried after this time even if not saved again                | `3600`          |
+| `API_INDEXER__RETRY_SECONDS`          | pause before a failed record is tried again, saving it again ends the pause       | `300`           |
 | `API_INDEXER__PRUNE_INTERVAL_SECONDS` | least time between two prunes of unused hypernodes and vectors                    | `3600`          |
-| `API_INDEXER__REPORT_PARKED_SECONDS`  | time between two logs listing the parked records                                  | `3600`          |
-| `API_EMBEDDING_DIMENSIONS`            | embedding model vector dimensionality                                             | `768`           |
+| `API_EMBEDDING_SERVICE_URL`           | where the API and the worker reach the embedding service                          | `http://embedding:8001` |
 | `API_SEARCH__TOP_K`                   | relevant hypernodes: values (from the candidates) + keys closest in meaning, each | `10`            |
 | `API_SEARCH__MAX_EDGES`               | facts given to the LLM as context                                                 | `8`             |
 | `API_SEARCH__CANDIDATE_POOL`          | nearest value embeddings fetched per request, >= `TOP_K`                          | `50`            |
@@ -78,7 +76,7 @@ uv run --project apps/api alembic -c apps/api/alembic.ini check                 
 Table, column, index and constraint names live in `src/db/names.py`. Tables live in `src/db/models.py` with one declarative model per table.
 Enums define names for columns, tables, indices, row-dict keys. Model attributes are for queries.
 
-The `ograg_*` tables hold the OG-RAG hypergraph derived from `records`. Their vector size is `API_EMBEDDING_DIMENSIONS` (default 768 for `intfloat/multilingual-e5-base`). Changing it after the table has been created requires a migration of the vector column and its indexes. The hypergraph tables are not a backup priority.
+The `ograg_*` tables hold the OG-RAG hypergraph derived from `records`. Their vector size is `EMBEDDING_DIMENSIONS` (768) in `src/config/embedding.py`. The hypergraph tables are not a backup priority.
 
 Text columns: `String` (`varchar` without a length) for ids and short values, `Text` for free form text. Postgres stores both the same way. To set a limit, use `varchar(n)`.
 
@@ -145,9 +143,12 @@ Uploaded files are stored in S3 (MinIO in Docker). The `migrate` service applies
 
 The `worker` service (`python -m worker`, code in `src/worker/`) checks the uploaded STEP files, parses them in a child process and imports their assembly tree under the machine, and, every hour, deletes abandoned uploads and orphan objects, but their records stay. It also runs the indexer, which rebuilds the search facts of saved records from the index queue. It writes its heartbeat asynchronously to a file in a private temporary directory every 10 s, and the container is reported unhealthy when that file is older than one minute.
 
+The embedding service (`python -m embedding_server`, code in `src/embedding_server/`) holds the embedding model for the indexer and for searches. The model is downloaded into the image at build time and loaded in a few seconds at start.
+To change the model, edit `EMBEDDING_MODEL` and `EMBEDDING_DIMENSIONS` in `src/config/embedding.py`, add a migration for the vector column when the size changes, and rebuild the image.
+
 `API_CAD_QUEUE__MAX_CONCURRENT_JOBS` limits the number of CAD imports running at once. The default `1` processes jobs sequentially; any positive integer greater than `1` permits that many concurrent jobs. PostgreSQL coordinates claims across worker processes and containers, preserves FIFO order, and recovers jobs left `processing` after a worker stops. Set the same value on every worker that uses the database. Workers recognize each other's live connections in `pg_stat_activity`, so all of them must connect as the same database role, or as roles with `pg_read_all_stats`: otherwise a running worker looks gone and its file or indexer lead is taken over. Connect the workers directly, not through a transaction-pooling proxy such as PgBouncer in transaction mode, as a worker's claim lives as long as its connection. For resource-constrained hardware, keep the value at `1` (for example, `API_CAD_QUEUE__MAX_CONCURRENT_JOBS=1` in `.env`).
 
-The indexer logs an ERROR when parking a record and an outage or a stalled leader. Failed attempts are WARNING, the lag, repeated rounds and the recovery INFO.
+The indexer logs an ERROR with the record id when a record fails with a new error, and DEBUG when it fails again with the error kept on its queue rows. A failed round or a stalled leader is an ERROR. A record changed while indexed and the lag are INFO.
 
 ## LLM integration
 

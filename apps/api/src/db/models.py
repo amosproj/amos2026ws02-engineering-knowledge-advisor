@@ -25,7 +25,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, MappedColumn, column_property, mapped_column
 from sqlalchemy.types import TypeEngine
 
-from config.settings import get_schema_settings
+from config.embedding import EMBEDDING_DIMENSIONS
 from db.model_base import ModelBase
 from db.names import (
     QUEUE_TIME_CHECK,
@@ -256,7 +256,7 @@ class VectorModel(ModelBase):
     model: Mapped[str] = mapped_column(VectorColumn.MODEL, String, nullable=False)
     embedding: Mapped[list[float]] = mapped_column(
         VectorColumn.EMBEDDING,
-        Vector(get_schema_settings().embedding_dimensions),
+        Vector(EMBEDDING_DIMENSIONS),
         nullable=False,
     )
 
@@ -360,12 +360,9 @@ class IndexQueueModel(ModelBase):
         CommonColumn.RECORD_ID, String, nullable=False
     )
     enqueued_at: Mapped[datetime] = _create_timestamp(IndexQueueColumn.ENQUEUED_AT)
-    attempts: Mapped[int] = mapped_column(
-        IndexQueueColumn.ATTEMPTS, Integer, nullable=False, server_default=text("0")
-    )
     last_error: Mapped[str | None] = mapped_column(IndexQueueColumn.LAST_ERROR, Text)
-    parked_at: Mapped[datetime | None] = mapped_column(
-        IndexQueueColumn.PARKED_AT, DateTime(timezone=True)
+    retry_after: Mapped[datetime | None] = mapped_column(
+        IndexQueueColumn.RETRY_AFTER, DateTime(timezone=True)
     )
 
 

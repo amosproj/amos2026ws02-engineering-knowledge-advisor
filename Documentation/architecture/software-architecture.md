@@ -21,12 +21,16 @@ flowchart TB
     subgraph apic["api container (FastAPI)"]
         rest["REST API /api<br/>contract: openapi.json"]
         mcp["MCP endpoint /mcp"]
-        rag["RAG layer<br/>OG-RAG: hypergraph over records<br/>+ local embedding model"]
+        rag["RAG layer<br/>OG-RAG: hypergraph over records"]
         llm["LLM adapter<br/>one interface: resolve, complete"]
     end
 
     subgraph workerc["worker container"]
         cad["worker<br/>STEP check, parse, GLB<br/>(parser in a child process)<br/>indexer: facts of saved records"]
+    end
+
+    subgraph embeddingc["embedding container"]
+        embed["embedding service<br/>local embedding model, loaded once"]
     end
 
     subgraph datac["data layer"]
@@ -47,11 +51,13 @@ flowchart TB
     cad -- "pick queued uploads, store assembly tree" --> db
     cad -- "read STEP file, store GLB" --> s3
     cad -- "index queued records: facts, vectors" --> db
+    cad -- "embed facts" --> embed
     
     rest -- "SQL" --> db
     rest -- "store / load files" --> s3
     rest -- "ask" --> rag
     rag -- "retrieve facts" --> db
+    rag -- "embed query" --> embed
     rag -- "generate" --> llm
     llm --> hosted
     llm --> oss
@@ -180,7 +186,7 @@ means part of the current setup, *planned* means decided but not implemented,
 | LLM model               | -          | configured per provider and request                                                 | in use    |
 | CAD parser              | Python     | Open CASCADE (`cadquery-ocp`)                                                       | in use    |
 | RAG approach            | Python     | ontology-grounded RAG, [`knowledge-retrieval.md`](knowledge-retrieval.md)           | *planned* |
-| Embedding model         | -          | `intfloat/multilingual-e5-base`, [`knowledge-retrieval.md`](knowledge-retrieval.md) | *planned* |
+| Embedding model         | -          | `multilingual-e5-base` (ONNX), embedding service, [`knowledge-retrieval.md`](knowledge-retrieval.md) | in use    |
 | Agent access            | Python     | MCP endpoint `/mcp`                                                                 | *open*    |
 | Containers / CI         | -          | Docker Compose, GitHub Actions                                                      | in use    |
 
@@ -220,7 +226,8 @@ folders.
   End-user can change the model for cost, data-protection or quality reasons
   without changing the rest of the code, and tests can use a fake provider.
   Embeddings do not go through it: the embedding model runs locally in the
-  backend.
+  `embedding` container, loaded once at its start and called by the API and the
+  worker over the internal network.
 - **OG-RAG on a knowledge hypergraph over generic domain records.**
   [`knowledge-retrieval.md`](knowledge-retrieval.md). The layer sits behind its
   own module, so it does not affect the frontend or the API.
@@ -241,8 +248,8 @@ folders.
   adds the record to the `ograg_index_queue` table in its own transaction. The
   worker holding the indexer lead rebuilds facts and vectors from that queue,
   and each of its writes checks the lead first.
-  When records fail, it checks the database and the embedding model before it
-  counts the failures against the records. Reasons in
+  Each record is written in its own transaction. A failing record stays
+  queued and is tried again after a pause. Reasons in
   [`knowledge-retrieval.md`](knowledge-retrieval.md), logs and settings in
   [`apps/api/README.md`](../../apps/api/README.md).
 - **Serializable transactions instead of row locks.** Each write request is

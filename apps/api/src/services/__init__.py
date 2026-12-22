@@ -6,11 +6,11 @@ Import interfaces from here (``from services import RecordStore``). They are def
 |--------------------------------|----------------------------------------------------------------------------|
 | ``services.json_types``        | ``JsonValue``, ``JsonObject`` (parsed JSON)                                     |
 | ``services.database``          | ``Tx``, ``ConflictError``, ``UnstorableValueError`` (shared by all stores) |
-| ``services.records``           | ``RecordStore``                                                            |
+| ``services.records``           | ``RecordStore``, ``IndexQueue``                                            |
 | ``services.search``            | ``KnowledgeIndex``, ``SearchMode``                                         |
 | ``services.hypergraph``        | ``GraphStore``, ``Lane``                                                   |
 | ``services.vectors``           | ``VectorStore``, ``VectorCountMismatchError``                              |
-| ``services.embedding_service`` | ``EmbeddingService``                                                       |
+| ``services.embedding_service`` | ``EmbeddingService``, ``EmbeddingError``                                   |
 | ``services.llm_service``       | ``LLMService``, chat messages and tools, ``LLMError`` and its subclasses    |
 | ``services.harness_service``   | ``HarnessService``, requests, events, ``Tool``, ``ToolRegistry``, ``ToolError``, ``RecordNavigator`` |
 
@@ -22,6 +22,7 @@ implements interfaces in memory for the tests.
 from services.database import ConflictError as ConflictError
 from services.database import Tx as Tx
 from services.database import UnstorableValueError as UnstorableValueError
+from services.embedding_service import EmbeddingError as EmbeddingError
 from services.embedding_service import EmbeddingService as EmbeddingService
 from services.harness_service import INTERNAL_ERROR_DETAIL as INTERNAL_ERROR_DETAIL
 from services.harness_service import DoneEvent as DoneEvent
@@ -80,7 +81,9 @@ from services.llm_service import ToolDefinition as ToolDefinition
 from services.llm_service import ToolMessage as ToolMessage
 from services.llm_service import UnsupportedModelError as UnsupportedModelError
 from services.llm_service import UserMessage as UserMessage
+from services.records import IndexQueue as IndexQueue
 from services.records import Link as Link
+from services.records import QueueEntry as QueueEntry
 from services.records import Record as Record
 from services.records import RecordError as RecordError
 from services.records import RecordLinkedError as RecordLinkedError

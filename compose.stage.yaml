@@ -17,7 +17,7 @@ x-api-environment: &api-environment
   API_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
   API_CAD_QUEUE__MAX_CONCURRENT_JOBS: ${API_CAD_QUEUE__MAX_CONCURRENT_JOBS:-1}
   API_ONTOLOGY_PATH: ${API_ONTOLOGY_PATH}
-  API_EMBEDDING_DIMENSIONS: ${API_EMBEDDING_DIMENSIONS:-}
+  API_EMBEDDING_SERVICE_URL: ${API_EMBEDDING_SERVICE_URL:-}
   API_SEARCH__TOP_K: ${API_SEARCH__TOP_K:-}
   API_SEARCH__MAX_EDGES: ${API_SEARCH__MAX_EDGES:-}
   API_SEARCH__CANDIDATE_POOL: ${API_SEARCH__CANDIDATE_POOL:-}
@@ -109,6 +109,8 @@ services:
         condition: service_completed_successfully
       minio:
         condition: service_started
+      embedding:
+        condition: service_healthy
     mem_limit: 256m
     healthcheck:
       test:
@@ -177,6 +179,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      embedding:
+        condition: service_healthy
     healthcheck:
       # The worker updates a heartbeat file at least every 10 s while its loop is alive
       test: ["CMD-SHELL", "find \"$(python -c 'import tempfile; print(tempfile.gettempdir())')\" -mindepth 2 -maxdepth 2 -type f -path '*/worker-heartbeat-*/heartbeat' -mmin -1 -uid \"$(id -u)\" | grep -q ."]
@@ -185,6 +189,28 @@ services:
       retries: 3
       start_period: 30s
     mem_limit: 2200m
+    restart: unless-stopped
+
+  embedding:
+    <<: *security-defaults
+    image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${API_IMAGE_NAME:-engineering-knowledge-advisor-api}:${IMAGE_TAG:-latest}
+    # Loads the embedding model once for the API and the worker. No port is published.
+    command: ["uv", "run", "--no-sync", "python", "-m", "embedding_server"]
+    healthcheck:
+      test:
+        - CMD
+        - uv
+        - run
+        - --no-sync
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 2s
+    mem_limit: 2304m
     restart: unless-stopped
 
   minio:

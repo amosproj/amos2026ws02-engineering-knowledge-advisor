@@ -1,6 +1,7 @@
 import asyncio
 import random
 from collections.abc import AsyncGenerator, Awaitable, Callable
+from functools import partial
 
 from fastapi import Request
 from sqlalchemy.exc import DBAPIError
@@ -13,9 +14,14 @@ from sqlalchemy.ext.asyncio import (
 
 from config.settings import Settings
 from logger import logger
-from services import HarnessService, LLMService, RecordNavigator
+from services import (
+    EmbeddingService,
+    HarnessService,
+    LLMService,
+    RecordNavigator,
+)
 from services.catalog import CatalogService
-from services.embedding.service import FastEmbedService
+from services.embedding.http_service import HttpEmbeddingService
 from services.graph.graph_store import PgGraphStore
 from services.graph.knowledge_index import PgKnowledgeIndex
 from services.harness.navigation import DefaultRecordNavigator
@@ -24,6 +30,7 @@ from services.harness.service import AgentHarness
 from services.harness.tools.get_knowledge_tool import GetKnowledgeTool
 from services.harness.tools.get_machines_tool import GetMachinesTool
 from services.harness.tools.get_record_tool import GetRecordTool
+from services.harness.tools.retrieve_facts_tool import RetrieveFactsTool
 from services.llm.service import ConfiguredLLMService
 from services.ograg.ontology import Ontology
 from services.ograg.service import OgRagService
@@ -171,22 +178,27 @@ def create_ograg_service(
 
 
 def create_knowledge_index(
-    settings: Settings,
     sessions: async_sessionmaker[AsyncSession],
     ontology: Ontology,
     store: PgRecordStore,
     queue: PgIndexQueue,
+    embeddings: EmbeddingService,
 ) -> PgKnowledgeIndex:
-    """The knowledge index on Postgres with the configured embedding model, for the indexer."""
+    """The knowledge index on Postgres, embedding with ``embeddings``."""
     return PgKnowledgeIndex(
         sessions,
         ontology,
         store,
         PgGraphStore(sessions),
         PgVectorStore(sessions),
-        FastEmbedService(settings),
+        embeddings,
         queue,
     )
+
+
+def create_embedding_service(settings: Settings) -> HttpEmbeddingService:
+    """The client of the embedding service, which holds the loaded model. One per process."""
+    return HttpEmbeddingService(settings.embedding_service_url)
 
 
 def create_catalog_service(settings: Settings, ograg: OgRagService) -> CatalogService:
@@ -203,13 +215,33 @@ def create_llm_service(settings: Settings) -> LLMService:
     return ConfiguredLLMService(settings)
 
 
-def create_harness_service(llm: LLMService, ograg: OgRagService) -> HarnessService:
+def create_harness_service(
+    settings: Settings,
+    sessions: async_sessionmaker[AsyncSession],
+    llm: LLMService,
+    ograg: OgRagService,
+    embeddings: EmbeddingService,
+) -> HarnessService:
     """The agent harness for chat answers, with its tools. One per process."""
     navigator: RecordNavigator = DefaultRecordNavigator(ograg.store, ograg.ontology)
+    index: PgKnowledgeIndex = create_knowledge_index(
+        sessions,
+        ograg.ontology,
+        PgRecordStore(
+            sessions,
+            identity_property_names=ograg.ontology.get_identity_property_names(),
+        ),
+        PgIndexQueue(sessions),
+        embeddings,
+    )
     return AgentHarness(
         llm,
         DefaultToolRegistry(
             [
+                RetrieveFactsTool(
+                    partial(index.retrieve_facts, settings=settings.search),
+                    index.is_index_complete,
+                ),
                 GetRecordTool(ograg.get_record),
                 GetKnowledgeTool(navigator.get_knowledge),
                 GetMachinesTool(navigator.get_machines),

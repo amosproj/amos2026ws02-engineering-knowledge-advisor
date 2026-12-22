@@ -11,10 +11,16 @@ from uuid import UUID
 import numpy as np
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from config.settings import get_schema_settings
-from services import Record, RecordLinkedError, RecordStore, Tx, UnstorableValueError
+from config.embedding import EMBEDDING_DIMENSIONS
+from services import (
+    IndexQueue,
+    Record,
+    RecordLinkedError,
+    RecordStore,
+    Tx,
+    UnstorableValueError,
+)
 from services.catalog import CatalogService
-from services.index_queue import IndexQueue
 from services.object_storage import ObjectStorage, StoredObject
 from services.ograg.ontology import Ontology, to_list
 from services.ograg.service import OgRagService
@@ -504,7 +510,7 @@ class FixedEmbeddingService:
     name: str = EMBEDDING_MODEL_NAME
 
     async def embed_texts(self, texts: list[str]) -> np.ndarray:
-        dimensions: int = get_schema_settings().embedding_dimensions
+        dimensions: int = EMBEDDING_DIMENSIONS
         vectors: np.ndarray = np.zeros((len(texts), dimensions), dtype=np.float32)
         for index in range(len(texts)):
             vectors[index, index % dimensions] = 1.0
