@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from services import (
+    IndexQueue,
     JsonObject,
     JsonValue,
     Link,
@@ -14,7 +15,6 @@ from services import (
     StaleVersionError,
     Tx,
 )
-from services.index_queue import IndexQueue
 from services.ograg.ontology import (
     JSONLD_ID,
     JSONLD_TYPE,

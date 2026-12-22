@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import override
 
 from sqlalchemy import (
@@ -21,8 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from db.models import IndexQueueModel, RecordModel
 from db.names import CommonColumn, IndexQueueColumn
-from services import Tx
-from services.index_queue import IndexQueue, QueueEntry
+from services import IndexQueue, QueueEntry, Tx
 from services.postgres.shared import Conditions
 from services.postgres.transaction import get_batches, get_transaction
 
@@ -60,22 +59,27 @@ class PgIndexQueue(IndexQueue):
             await tx.execute(select(func.count()).select_from(inserted))
         ).scalar_one()
 
-    async def claim_entries(
-        self, limit: int, retry_parked_before: datetime
-    ) -> list[QueueEntry]:
-        """Returns all rows of the oldest ``limit`` records that are due.
+    async def claim_entries(self, limit: int) -> list[QueueEntry]:
+        """Returns all rows of ``limit`` records, the oldest first.
 
-        A record is due when it has an unparked row or a row parked before ``retry_parked_before``.
-        Its parked rows come along, so a retry runs together with a new save.
+        Records whose rows all failed come after the others, so failing records cannot hold back new saves.
+        They wait until ``retry_after`` has passed and take turns by it.
         """
-        due: ColumnElement[bool] = self.table.c[IndexQueueColumn.PARKED_AT].is_(
-            None
-        ) | (self.table.c[IndexQueueColumn.PARKED_AT] < retry_parked_before)
+        retry_after: ColumnElement[datetime] = self.table.c[
+            IndexQueueColumn.RETRY_AFTER
+        ]
+        is_due: ColumnElement[bool] = ~_has_failed(self.table) | (
+            retry_after <= func.now()
+        )
         oldest_ids: Select[str] = (
             select(self.table.c[CommonColumn.RECORD_ID])
-            .where(due)
             .group_by(self.table.c[CommonColumn.RECORD_ID])
-            .order_by(func.min(self.table.c[CommonColumn.ID]))
+            .having(func.bool_or(is_due))
+            .order_by(
+                func.bool_and(_has_failed(self.table)),
+                func.min(retry_after).nulls_first(),
+                func.min(self.table.c[CommonColumn.ID]),
+            )
             .limit(limit)
         )
         async with get_transaction(self.sessions, None) as tx:
@@ -84,8 +88,7 @@ class PgIndexQueue(IndexQueue):
                     select(
                         self.table.c[CommonColumn.ID],
                         self.table.c[CommonColumn.RECORD_ID],
-                        self.table.c[IndexQueueColumn.ATTEMPTS],
-                        self.table.c[IndexQueueColumn.PARKED_AT].is_not(None),
+                        self.table.c[IndexQueueColumn.LAST_ERROR],
                     )
                     .where(self.table.c[CommonColumn.RECORD_ID].in_(oldest_ids))
                     .order_by(self.table.c[CommonColumn.ID])
@@ -102,82 +105,41 @@ class PgIndexQueue(IndexQueue):
                 )
             )
 
-    async def record_failure(self, entry_ids: Sequence[int], error: str) -> int:
-        """Counts a failed attempt on the rows, keeps ``error`` and returns the highest attempts count."""
-        async with get_transaction(self.sessions, None) as tx:
-            attempts: Sequence[int] = (
-                await tx.scalars(
-                    update(self.table)
-                    .where(
-                        Conditions.match_any(self.table.c[CommonColumn.ID], entry_ids)
-                    )
-                    .values(
-                        {
-                            IndexQueueColumn.ATTEMPTS: self.table.c[
-                                IndexQueueColumn.ATTEMPTS
-                            ]
-                            + 1,
-                            IndexQueueColumn.LAST_ERROR: error,
-                        }
-                    )
-                    .returning(self.table.c[IndexQueueColumn.ATTEMPTS])
-                )
-            ).all()
-        return max(attempts, default=0)
-
-    async def park_entries(self, entry_ids: Sequence[int], error: str) -> None:
-        """Marks the rows as parked now and keeps ``error``."""
+    async def record_error(
+        self, entry_ids: Sequence[int], error: str, retry_seconds: float
+    ) -> None:
+        """Keeps ``error`` on the rows, which are claimed again after ``retry_seconds``."""
         async with get_transaction(self.sessions, None) as tx:
             await tx.execute(
                 update(self.table)
                 .where(Conditions.match_any(self.table.c[CommonColumn.ID], entry_ids))
                 .values(
                     {
-                        IndexQueueColumn.PARKED_AT: func.now(),
                         IndexQueueColumn.LAST_ERROR: error,
+                        IndexQueueColumn.RETRY_AFTER: func.now()
+                        + timedelta(seconds=retry_seconds),
                     }
                 )
             )
 
-    async def get_parked_record_ids(self) -> list[str]:
-        """Returns the distinct ids of records with a parked row, sorted."""
-        async with get_transaction(self.sessions, None) as tx:
-            return list(
-                await tx.scalars(
-                    select(self.table.c[CommonColumn.RECORD_ID])
-                    .where(self.table.c[IndexQueueColumn.PARKED_AT].is_not(None))
-                    .distinct()
-                    .order_by(self.table.c[CommonColumn.RECORD_ID])
-                )
-            )
-
     async def has_pending(self) -> bool:
-        """Whether an unparked row exists."""
+        """Whether a row waits for its first try."""
         async with get_transaction(self.sessions, None) as tx:
             return bool(
-                await tx.scalar(
-                    select(
-                        exists().where(
-                            self.table.c[IndexQueueColumn.PARKED_AT].is_(None)
-                        )
-                    )
-                )
+                await tx.scalar(select(exists().where(~_has_failed(self.table))))
             )
 
     async def get_oldest_pending_id(self) -> int | None:
-        """Returns the id of the oldest unparked row, ``None`` without one."""
+        """Returns the id of the oldest row that waits for its first try, ``None`` without one."""
         async with get_transaction(self.sessions, None) as tx:
             return await tx.scalar(
                 select(func.min(self.table.c[CommonColumn.ID])).where(
-                    self.table.c[IndexQueueColumn.PARKED_AT].is_(None)
+                    ~_has_failed(self.table)
                 )
             )
 
     async def get_lag(self) -> tuple[int, float]:
-        """Returns the count of records with an unparked row and the age in seconds of the oldest such row."""
-        unparked: ColumnElement[bool] = self.table.c[IndexQueueColumn.PARKED_AT].is_(
-            None
-        )
+        """Returns the count of queued records and the age in seconds of the oldest row."""
         async with get_transaction(self.sessions, None) as tx:
             row: Row = (
                 await tx.execute(
@@ -191,7 +153,11 @@ class PgIndexQueue(IndexQueue):
                             ),
                             0,
                         ),
-                    ).where(unparked)
+                    )
                 )
             ).one()
         return int(row[0]), float(row[1])
+
+
+def _has_failed(table: Table) -> ColumnElement[bool]:
+    return table.c[IndexQueueColumn.LAST_ERROR].is_not(None)

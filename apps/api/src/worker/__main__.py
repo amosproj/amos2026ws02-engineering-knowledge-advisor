@@ -184,7 +184,6 @@ def _create_indexer(
     return Indexer(
         queue,
         create_knowledge_index(sessions, ograg.ontology, records, queue, embeddings),
-        records,
         PgGraphStore(sessions),
         PgVectorStore(sessions),
         settings.indexer,

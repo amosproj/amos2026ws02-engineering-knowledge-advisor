@@ -52,11 +52,8 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
-        sa.Column(
-            "attempts", sa.Integer(), server_default=sa.text("0"), nullable=False
-        ),
         sa.Column("last_error", sa.Text(), nullable=True),
-        sa.Column("parked_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("retry_after", sa.DateTime(timezone=True), nullable=True),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(

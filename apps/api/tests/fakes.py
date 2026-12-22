@@ -12,9 +12,15 @@ import numpy as np
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.embedding import EMBEDDING_DIMENSIONS
-from services import Record, RecordLinkedError, RecordStore, Tx, UnstorableValueError
+from services import (
+    IndexQueue,
+    Record,
+    RecordLinkedError,
+    RecordStore,
+    Tx,
+    UnstorableValueError,
+)
 from services.catalog import CatalogService
-from services.index_queue import IndexQueue
 from services.object_storage import ObjectStorage, StoredObject
 from services.ograg.ontology import Ontology, to_list
 from services.ograg.service import OgRagService
