@@ -37,9 +37,7 @@ CHANGED_SQLSTATES: tuple[str, ...] = (FOREIGN_KEY_VIOLATION, DEADLOCK_DETECTED)
 
 ERROR_LEAD_LOST: str = "this worker no longer leads the indexer"
 
-LOG_RECORD_FAILED: str = (
-    "Indexing record {record_id} failed: {error}. It is tried again in the next round."
-)
+LOG_RECORD_FAILED: str = "Indexing record {record_id} failed: {error}. It is tried again in {seconds:g} seconds."
 LOG_RECORD_FAILED_AGAIN: str = "Indexing record {record_id} failed again: {error}"
 LOG_RECORD_CHANGED: str = "Record {record_id} changed while it was indexed ({condition}). It is indexed again in the next round."
 LOG_ROUND_FAILED: str = "Index round failed, trying again in {seconds:.0f} s"
@@ -194,9 +192,15 @@ class Indexer:
                     )
                 else:
                     logger.exception(
-                        LOG_RECORD_FAILED.format(record_id=record_id, error=message)
+                        LOG_RECORD_FAILED.format(
+                            record_id=record_id,
+                            error=message,
+                            seconds=self.settings.retry_seconds,
+                        )
                     )
-                await self.queue.record_error(entry_ids, message)
+                await self.queue.record_error(
+                    entry_ids, message, self.settings.retry_seconds
+                )
                 continue
             await self.queue.remove_entries(entry_ids)
             indexed += 1

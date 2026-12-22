@@ -242,7 +242,7 @@ folders.
   worker holding the indexer lead rebuilds facts and vectors from that queue,
   and each of its writes checks the lead first.
   Each record is written in its own transaction. A failing record stays
-  queued and is tried again in the next round. Reasons in
+  queued and is tried again after a pause. Reasons in
   [`knowledge-retrieval.md`](knowledge-retrieval.md), logs and settings in
   [`apps/api/README.md`](../../apps/api/README.md).
 - **Serializable transactions instead of row locks.** Each write request is

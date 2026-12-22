@@ -42,7 +42,7 @@ from worker.indexing.indexer import Indexer, run_indexer
 pytestmark = needs_database
 
 POLL_SECONDS: float = 0.2
-SETTINGS: IndexerSettings = IndexerSettings(poll_seconds=POLL_SECONDS)
+SETTINGS: IndexerSettings = IndexerSettings(poll_seconds=POLL_SECONDS, retry_seconds=0)
 # bounds a wait for something that takes a few polls
 FINISH_SECONDS: float = 5.0
 # stands in for LOAD_BEAT_SECONDS, so a test sees several beats
@@ -340,6 +340,25 @@ def test_a_bad_record_is_tried_again_each_round_and_indexed_once_fixed():
             embeddings.fixed = True
             assert await bench.indexer.run_round() == 1
             assert ITEM_ID in await get_fact_record_ids(bench.sessions)
+            assert await get_rows(bench) == []
+
+    run_async(check)
+
+
+def test_a_failed_record_waits_for_its_retry_unless_it_is_saved_again():
+    async def check() -> None:
+        async with open_tables_dropping_leads() as engine:
+            embeddings = BrokenTextEmbeddingService()
+            bench: Bench = await create_bench(engine, embeddings)
+            bench.indexer.settings = SETTINGS.model_copy(update={"retry_seconds": 3600})
+            await save_tree(bench, BROKEN_ITEM)
+            await requeue(bench, [ITEM_ID])
+            assert await bench.indexer.run_round() == 0
+
+            embeddings.fixed = True
+            assert await bench.indexer.run_round() == 0
+            await bench.service.upsert_record(ITEM_ID, BROKEN_ITEM)
+            assert await bench.indexer.run_round() == 1
             assert await get_rows(bench) == []
 
     run_async(check)

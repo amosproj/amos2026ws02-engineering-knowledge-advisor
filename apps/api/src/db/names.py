@@ -69,6 +69,7 @@ class FactNodeColumn(StrEnum):
 class IndexQueueColumn(StrEnum):
     ENQUEUED_AT = "enqueued_at"
     LAST_ERROR = "last_error"
+    RETRY_AFTER = "retry_after"
 
 
 class ActivityColumn(StrEnum):

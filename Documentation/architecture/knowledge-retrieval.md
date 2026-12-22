@@ -107,9 +107,10 @@
 - indexer reads committed data, not a serializable snapshot: a round reads many records, so serializable reads would make most concurrent writes retry
 - only the indexing worker loads the embedding model
 - each record is indexed in its own write transaction
-- a failing record is logged with its id, stays queued and is tried again in the next round:
+- a failing record is logged with its id, stays queued and is tried again after `retry_seconds`:
   * logged as an ERROR only when its error changes
-  * tried after newly saved records
+  * tried after newly saved records, failing records take turns
+  * saving the record again ends the pause
   * index still counts as complete
 - a failed round (e.g. db down) is tried again after the poll interval
 - stalled index is reported

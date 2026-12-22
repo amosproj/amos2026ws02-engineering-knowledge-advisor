@@ -77,7 +77,7 @@ def test_record_error_keeps_the_error_and_the_rows():
             queue = PgIndexQueue(sessions)
             await enqueue_records(sessions, queue, [ITEM_ID])
             claimed: list[QueueEntry] = await queue.claim_entries(10)
-            await queue.record_error([entry.id for entry in claimed], ERROR)
+            await queue.record_error([entry.id for entry in claimed], ERROR, 0)
             assert await queue.claim_entries(10) == [
                 QueueEntry(claimed[0].id, ITEM_ID, ERROR)
             ]
@@ -93,10 +93,45 @@ def test_failed_records_are_claimed_after_the_others():
             queue = PgIndexQueue(sessions)
             await enqueue_records(sessions, queue, [ITEM_ID])
             failed: list[QueueEntry] = await queue.claim_entries(10)
-            await queue.record_error([entry.id for entry in failed], ERROR)
+            await queue.record_error([entry.id for entry in failed], ERROR, 0)
             await enqueue_records(sessions, queue, [GROUP_ID])
             claimed: list[QueueEntry] = await queue.claim_entries(1)
             assert [entry.record_id for entry in claimed] == [GROUP_ID]
+
+    run_async(check)
+
+
+def test_a_failed_record_waits_until_saved_again_before_its_retry():
+    async def check() -> None:
+        async with open_fresh_tables() as engine:
+            sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
+            queue = PgIndexQueue(sessions)
+            await enqueue_records(sessions, queue, [ITEM_ID])
+            failed: list[QueueEntry] = await queue.claim_entries(10)
+            await queue.record_error([entry.id for entry in failed], ERROR, 3600)
+            assert await queue.claim_entries(10) == []
+
+            await enqueue_records(sessions, queue, [ITEM_ID])
+            claimed: list[QueueEntry] = await queue.claim_entries(10)
+            assert [entry.last_error for entry in claimed] == [ERROR, None]
+
+    run_async(check)
+
+
+def test_failed_records_take_turns():
+    async def check() -> None:
+        async with open_fresh_tables() as engine:
+            sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
+            queue = PgIndexQueue(sessions)
+            await enqueue_records(sessions, queue, [ITEM_ID, GROUP_ID])
+            for entry in await queue.claim_entries(10):
+                await queue.record_error([entry.id], ERROR, 0)
+
+            first: list[QueueEntry] = await queue.claim_entries(1)
+            await queue.record_error([entry.id for entry in first], ERROR, 0)
+            second: list[QueueEntry] = await queue.claim_entries(1)
+
+            assert [first[0].record_id, second[0].record_id] == [ITEM_ID, GROUP_ID]
 
     run_async(check)
 

@@ -13,6 +13,7 @@ FastAPI backend. Requires Python 3.13 and [uv](https://docs.astral.sh/uv/).
 | `API_CAD_QUEUE__MAX_CONCURRENT_JOBS`  | positive integer; maximum concurrent CAD imports across worker processes          | `1`             |
 | `API_INDEXER__POLL_SECONDS`           | pause after an index round that indexed no record                                 | `1.0`           |
 | `API_INDEXER__BATCH_SIZE`             | count of records indexed per round                                                | `50`            |
+| `API_INDEXER__RETRY_SECONDS`          | pause before a failed record is tried again, saving it again ends the pause       | `300`           |
 | `API_INDEXER__PRUNE_INTERVAL_SECONDS` | least time between two prunes of unused hypernodes and vectors                    | `3600`          |
 | `API_EMBEDDING_DIMENSIONS`            | embedding model vector dimensionality                                             | `768`           |
 | `API_SEARCH__TOP_K`                   | relevant hypernodes: values (from the candidates) + keys closest in meaning, each | `10`            |

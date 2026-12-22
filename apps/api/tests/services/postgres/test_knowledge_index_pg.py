@@ -227,7 +227,7 @@ def test_the_index_is_complete_without_untried_rows() -> None:
             assert not await index.is_index_complete()
 
             entry_ids: list[int] = [entry.id for entry in await queue.claim_entries(1)]
-            await queue.record_error(entry_ids, "failed")
+            await queue.record_error(entry_ids, "failed", 0)
             assert await index.is_index_complete()
 
     run_async(check)

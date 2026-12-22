@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime, timedelta
 from typing import override
 
 from sqlalchemy import (
@@ -62,12 +63,21 @@ class PgIndexQueue(IndexQueue):
         """Returns all rows of ``limit`` records, the oldest first.
 
         Records whose rows all failed come after the others, so failing records cannot hold back new saves.
+        They wait until ``retry_after`` has passed and take turns by it.
         """
+        retry_after: ColumnElement[datetime] = self.table.c[
+            IndexQueueColumn.RETRY_AFTER
+        ]
+        is_due: ColumnElement[bool] = ~_has_failed(self.table) | (
+            retry_after <= func.now()
+        )
         oldest_ids: Select[str] = (
             select(self.table.c[CommonColumn.RECORD_ID])
             .group_by(self.table.c[CommonColumn.RECORD_ID])
+            .having(func.bool_or(is_due))
             .order_by(
                 func.bool_and(_has_failed(self.table)),
+                func.min(retry_after).nulls_first(),
                 func.min(self.table.c[CommonColumn.ID]),
             )
             .limit(limit)
@@ -95,13 +105,21 @@ class PgIndexQueue(IndexQueue):
                 )
             )
 
-    async def record_error(self, entry_ids: Sequence[int], error: str) -> None:
-        """Keeps ``error`` on the rows."""
+    async def record_error(
+        self, entry_ids: Sequence[int], error: str, retry_seconds: float
+    ) -> None:
+        """Keeps ``error`` on the rows, which are claimed again after ``retry_seconds``."""
         async with get_transaction(self.sessions, None) as tx:
             await tx.execute(
                 update(self.table)
                 .where(Conditions.match_any(self.table.c[CommonColumn.ID], entry_ids))
-                .values({IndexQueueColumn.LAST_ERROR: error})
+                .values(
+                    {
+                        IndexQueueColumn.LAST_ERROR: error,
+                        IndexQueueColumn.RETRY_AFTER: func.now()
+                        + timedelta(seconds=retry_seconds),
+                    }
+                )
             )
 
     async def has_pending(self) -> bool:

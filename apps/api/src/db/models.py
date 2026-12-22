@@ -361,6 +361,9 @@ class IndexQueueModel(ModelBase):
     )
     enqueued_at: Mapped[datetime] = _create_timestamp(IndexQueueColumn.ENQUEUED_AT)
     last_error: Mapped[str | None] = mapped_column(IndexQueueColumn.LAST_ERROR, Text)
+    retry_after: Mapped[datetime | None] = mapped_column(
+        IndexQueueColumn.RETRY_AFTER, DateTime(timezone=True)
+    )
 
 
 _define_column_index(IndexQueueModel.get_table(), CommonColumn.RECORD_ID)

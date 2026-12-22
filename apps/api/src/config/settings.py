@@ -119,11 +119,13 @@ class IndexerSettings(BaseModel):
     Attributes:
         poll_seconds: pause after a round that indexed no record.
         batch_size: count of records indexed per round.
+        retry_seconds: pause before a failed record is tried again. Saving the record again ends the pause.
         prune_interval_seconds: time between unused hypernodes + vectors prunes.
     """
 
     poll_seconds: float = Field(default=1.0, gt=0)
     batch_size: int = Field(default=50, gt=0)
+    retry_seconds: float = Field(default=300, ge=0)
     prune_interval_seconds: float = Field(default=3600, gt=0)
 
 

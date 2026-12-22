@@ -15,7 +15,7 @@
     <bpmn:association id="A_prune_as" sourceRef="A_prune" targetRef="I_upkeep" />
     <bpmn:association id="A_index_as" sourceRef="A_index" targetRef="E_index" />
     <bpmn:textAnnotation id="A_claim">
-      <bpmn:text>BATCH_SIZE, oldest first, failed last</bpmn:text>
+      <bpmn:text>BATCH_SIZE, oldest first, failed last and only after RETRY_SECONDS</bpmn:text>
     </bpmn:textAnnotation>
     <bpmn:association id="A_claim_as" sourceRef="A_claim" targetRef="R_claim" />
   </bpmn:collaboration>
@@ -119,7 +119,7 @@
         <bpmn:endEvent id="E_end_indexed" name="Record indexed">
           <bpmn:incoming>E03</bpmn:incoming>
         </bpmn:endEvent>
-        <bpmn:endEvent id="E_end_kept" name="Record kept for the next round">
+        <bpmn:endEvent id="E_end_kept" name="Record kept until its retry">
           <bpmn:incoming>E05</bpmn:incoming>
         </bpmn:endEvent>
         <bpmn:sequenceFlow id="E01" sourceRef="E_start" targetRef="E_index" />
@@ -616,7 +616,7 @@
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="A_claim_di" bpmnElement="A_claim">
-        <dc:Bounds x="1200" y="410" width="160" height="43" />
+        <dc:Bounds x="1165" y="410" width="230" height="43" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="A_claim_as_di" bpmnElement="A_claim_as">
         <di:waypoint x="1280" y="453" />
