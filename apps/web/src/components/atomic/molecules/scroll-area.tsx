@@ -4,6 +4,7 @@ import { cn } from 'cn'
 
 type ScrollAreaProps = ScrollAreaPrimitive.Root.Props & {
     orientation?: 'vertical' | 'horizontal'
+    scrollbarClassName?: string
     viewportRender?: ReactElement
 }
 
@@ -13,6 +14,7 @@ function ScrollArea({
     className,
     children,
     orientation = 'vertical',
+    scrollbarClassName,
     viewportRender,
     ...props
 }: ScrollAreaProps) {
@@ -54,11 +56,11 @@ function ScrollArea({
             </ScrollAreaPrimitive.Viewport>
             <ScrollBar
                 orientation={orientation}
-                className={
-                    horizontal
-                        ? 'opacity-0 transition-opacity data-horizontal:h-1.5 data-hovering:opacity-100 data-scrolling:opacity-100'
-                        : undefined
-                }
+                className={cn(
+                    horizontal &&
+                        'opacity-0 transition-opacity data-horizontal:h-1.5 data-hovering:opacity-100 data-scrolling:opacity-100',
+                    scrollbarClassName,
+                )}
             />
             <ScrollAreaPrimitive.Corner />
         </ScrollAreaPrimitive.Root>

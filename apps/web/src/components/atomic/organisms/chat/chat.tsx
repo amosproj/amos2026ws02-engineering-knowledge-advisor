@@ -118,6 +118,7 @@ export function Chat({
                 <InputGroup className="h-auto rounded-3xl">
                     <ScrollArea
                         className="max-h-48 min-h-14 w-full"
+                        scrollbarClassName="pt-2 mr-2"
                         viewportRender={
                             <InputGroupTextarea
                                 ref={textareaRef}
