@@ -183,7 +183,11 @@ class PgRecordStore(RecordStore):
 
     @override
     async def get_linking_records(
-        self, target_ids: Sequence[str], tx: Tx | None = None
+        self,
+        target_ids: Sequence[str],
+        tx: Tx | None = None,
+        *,
+        property_names: Sequence[str] = (),
     ) -> list[Record]:
         found: dict[str, Record] = {}
         async with get_transaction(self.sessions, tx) as session:
@@ -191,6 +195,12 @@ class PgRecordStore(RecordStore):
                 linking_id_query: Select[str] = select(LinkModel.record_id).where(
                     Conditions.match_any(LinkModel.target_id, batch)
                 )
+                if property_names:
+                    linking_id_query = linking_id_query.where(
+                        Conditions.match_any(
+                            LinkModel.property_name, list(property_names)
+                        )
+                    )
                 records: list[Record] = await self._fetch_records(
                     session, RecordModel.id.in_(linking_id_query)
                 )

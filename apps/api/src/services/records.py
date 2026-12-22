@@ -157,13 +157,18 @@ class RecordStore(Protocol):
 
     @abstractmethod
     async def get_linking_records(
-        self, target_ids: Sequence[str], tx: Tx | None = None
+        self,
+        target_ids: Sequence[str],
+        tx: Tx | None = None,
+        *,
+        property_names: Sequence[str] = (),
     ) -> list[Record]:
         """Returns records with a link to any of ``target_ids``.
 
         Args:
             target_ids: ids of link targets.
             tx: transaction, or ``None``.
+            property_names: only links through these properties count, every link if empty.
 
         Returns:
             Linking records sorted by id, each once.
