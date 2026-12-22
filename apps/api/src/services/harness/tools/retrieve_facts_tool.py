@@ -2,15 +2,19 @@ from collections.abc import Awaitable, Callable
 
 from pydantic_core import to_json
 
-from services import Retrieval, Tool, ToolDefinition, ToolError
+from services import EmbeddingError, Retrieval, Tool, ToolDefinition, ToolError
 from services.json_types import JsonObject, JsonValue
 
 RETRIEVE_FACTS_INSTRUCTIONS: str = (
-    "Cite every fact you use with <fact-cite>id</fact-cite> right after the"
-    " sentence that uses it, one tag per fact. Only cite ids returned by"
-    " retrieve_facts."
+    "Cite every fact from retrieve_facts you use with <fact-cite>id</fact-cite>"
+    " right after the sentence that uses it, one tag per fact. Only cite fact ids"
+    " returned by retrieve_facts, never record ids."
 )
 INVALID_QUERY: str = "query must be a non-empty string"
+SEARCH_UNAVAILABLE: str = (
+    "Search is unavailable right now, try again later. Answer without stored"
+    " knowledge and say so."
+)
 
 RETRIEVE_FACTS: ToolDefinition = ToolDefinition(
     name="retrieve_facts",
@@ -18,9 +22,10 @@ RETRIEVE_FACTS: ToolDefinition = ToolDefinition(
         "Searches the stored knowledge about machines, assembly groups, parts and"
         " knowledge items by meaning and by spelling. Returns facts, each with its"
         " id, the id of the record it comes from and of the record it is about,"
-        " and whether the index is complete. An empty list means nothing stored"
-        " is close to the query. Use it for any question about stored knowledge,"
-        " then get_record for the details of a record."
+        " and whether the index is complete. An empty list means no indexed fact"
+        " is close to the query. With index_complete false, relevant knowledge may"
+        " not be indexed yet. Use it to search stored knowledge by meaning. For a"
+        " known record id use get_record instead."
     ),
     input_schema={
         "type": "object",
@@ -36,11 +41,14 @@ RETRIEVE_FACTS: ToolDefinition = ToolDefinition(
 )
 
 
-# TODO: register in create_harness_service once PgKnowledgeIndex.retrieve_facts is implemented and the API creates a KnowledgeIndex, then set index_complete from KnowledgeIndex.is_index_complete
-# TODO: the harness could emit a citations event with the facts cited by <fact-cite> tags, keeping only ids a tool returned, I'm not sure about this r.n.
 class RetrieveFactsTool(Tool):
-    def __init__(self, retrieve: Callable[[str], Awaitable[Retrieval]]) -> None:
-        self._retrieve = retrieve
+    def __init__(
+        self,
+        retrieve: Callable[[str], Awaitable[Retrieval]],
+        is_index_complete: Callable[[], Awaitable[bool]],
+    ) -> None:
+        self._retrieve: Callable[[str], Awaitable[Retrieval]] = retrieve
+        self._is_index_complete: Callable[[], Awaitable[bool]] = is_index_complete
 
     @property
     def definition(self) -> ToolDefinition:
@@ -54,10 +62,14 @@ class RetrieveFactsTool(Tool):
         query: JsonValue = arguments.get("query")
         if not isinstance(query, str) or not query.strip():
             raise ToolError(INVALID_QUERY)
-        retrieval: Retrieval = await self._retrieve(query)
+        index_complete: bool = await self._is_index_complete()
+        try:
+            retrieval: Retrieval = await self._retrieve(query)
+        except EmbeddingError as error:
+            raise ToolError(SEARCH_UNAVAILABLE) from error
         return to_json(
             {
-                "index_complete": None,
+                "index_complete": index_complete,
                 "facts": [
                     {
                         "id": fact.id,

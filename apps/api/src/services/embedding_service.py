@@ -5,6 +5,15 @@ from typing import Protocol
 
 import numpy as np
 
+from config.embedding import EMBEDDING_MODEL
+
+MODEL_NAME_PATTERN: str = "fastembed:{model_name}"
+MODEL_NAME: str = MODEL_NAME_PATTERN.format(model_name=EMBEDDING_MODEL)
+
+
+class EmbeddingError(Exception):
+    """The embedding model cannot be reached or fails, e.g. while its service starts."""
+
 
 class EmbeddingService(Protocol):
     """Embeds natural language texts into vectors.

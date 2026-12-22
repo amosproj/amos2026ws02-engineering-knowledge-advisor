@@ -45,7 +45,7 @@ POLL_SECONDS: float = 0.2
 SETTINGS: IndexerSettings = IndexerSettings(poll_seconds=POLL_SECONDS, retry_seconds=0)
 # bounds a wait for something that takes a few polls
 FINISH_SECONDS: float = 5.0
-# stands in for LOAD_BEAT_SECONDS, so a test sees several beats
+# stands in for the indexer's BEAT_SECONDS, so a test sees several beats
 BEAT_SECONDS: float = 0.05
 # three polls plus the time of one round
 LEAD_AGAIN_SECONDS: float = 3 * POLL_SECONDS + 2.0
@@ -186,7 +186,7 @@ async def create_bench(
         queue,
     )
     indexer: Indexer = indexer_class(
-        queue, lambda: index, graph, vectors, SETTINGS, clock=clock
+        queue, index, graph, vectors, SETTINGS, clock=clock
     )
     if isinstance(indexer, CountingIndexer):
         indexer.calls = []
@@ -562,27 +562,6 @@ def test_a_round_that_lost_the_lead_while_embedding_writes_nothing():
     run_async(check)
 
 
-def test_an_embedding_model_that_cannot_load_fails_the_round():
-    async def check() -> None:
-        async with open_tables_dropping_leads() as engine:
-            bench: Bench = await create_bench(engine)
-            await save_tree(bench, GOOD_ITEM)
-            loads: list[int] = []
-
-            def load_after_one_failure() -> PgKnowledgeIndex:
-                loads.append(len(loads))
-                if len(loads) == 1:
-                    raise OSError(ERROR_MODEL_DOWN)
-                return bench.index
-
-            bench.indexer.create_index = load_after_one_failure
-            with pytest.raises(OSError):
-                await bench.indexer.run_round()
-            assert await bench.indexer.run_round() == 3
-
-    run_async(check)
-
-
 async def count_index_rows(bench: Bench) -> tuple[int, int]:
     """Returns the counts of hypernodes and vectors."""
     async with bench.sessions() as session:
@@ -660,9 +639,7 @@ def test_a_slow_round_beats_the_heartbeat(monkeypatch: pytest.MonkeyPatch):
             bench: Bench = await create_bench(engine, embeddings)
             beats: list[float] = []
             bench.indexer.beat = lambda: beats.append(time.monotonic())
-            monkeypatch.setattr(
-                "worker.indexing.indexer.LOAD_BEAT_SECONDS", BEAT_SECONDS
-            )
+            monkeypatch.setattr("worker.indexing.indexer.BEAT_SECONDS", BEAT_SECONDS)
             await save_tree(bench, GOOD_ITEM)
             round_task: asyncio.Task[int] = asyncio.create_task(
                 bench.indexer.run_round()

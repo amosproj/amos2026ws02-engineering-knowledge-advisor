@@ -26,7 +26,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from config.settings import get_schema_settings
+from config.embedding import EMBEDDING_DIMENSIONS
 from db import (
     FactNodeModel,
     HypernodeModel,
@@ -42,7 +42,7 @@ from services.postgres.vector_store import PgVectorStore
 pytestmark = needs_database
 
 MODEL: str = "fastembed:intfloat/multilingual-e5-base"
-DIMS: int = get_schema_settings().embedding_dimensions
+DIMS: int = EMBEDDING_DIMENSIONS
 RECORD_ID: str = "AG-1"
 OTHER_RECORD_ID: str = "AG-2"
 VALUE_INDEX: str = f"{TableName.VECTORS}_{VectorKind.VALUE}_hnsw"

@@ -10,7 +10,7 @@ Import interfaces from here (``from services import RecordStore``). They are def
 | ``services.search``            | ``KnowledgeIndex``, ``SearchMode``                                         |
 | ``services.hypergraph``        | ``GraphStore``, ``Lane``                                                   |
 | ``services.vectors``           | ``VectorStore``, ``VectorCountMismatchError``                              |
-| ``services.embedding_service`` | ``EmbeddingService``                                                       |
+| ``services.embedding_service`` | ``EmbeddingService``, ``EmbeddingError``                                   |
 | ``services.llm_service``       | ``LLMService``, chat messages and tools, ``LLMError`` and its subclasses    |
 | ``services.harness_service``   | ``HarnessService``, requests, events, ``Tool``, ``ToolRegistry``, ``ToolError`` |
 
@@ -22,6 +22,7 @@ implements interfaces in memory for the tests.
 from services.database import ConflictError as ConflictError
 from services.database import Tx as Tx
 from services.database import UnstorableValueError as UnstorableValueError
+from services.embedding_service import EmbeddingError as EmbeddingError
 from services.embedding_service import EmbeddingService as EmbeddingService
 from services.harness_service import INTERNAL_ERROR_DETAIL as INTERNAL_ERROR_DETAIL
 from services.harness_service import DoneEvent as DoneEvent

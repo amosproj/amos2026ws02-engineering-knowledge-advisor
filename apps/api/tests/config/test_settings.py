@@ -6,7 +6,6 @@ from pydantic import ValidationError
 
 from config.settings import (
     DEFAULT_MAX_UPLOAD_SIZE_BYTES,
-    SchemaSettings,
     SearchSettings,
     Settings,
     get_settings,
@@ -100,27 +99,6 @@ def test_empty_optional_llm_environment_values_are_ignored(
     assert settings.llm_openai.api_key is None
     assert settings.llm_openai.base_url is None
     assert settings.llm_openai.default_model is None
-
-
-def test_embedding_model_comes_from_env(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("API_EMBEDDING_MODEL", "test/model")
-    assert Settings().embedding_model == "test/model"  # pyright: ignore[reportCallIssue]
-
-
-def test_embedding_dim_come_from_env(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("API_EMBEDDING_DIMENSIONS", "1024")
-    assert SchemaSettings().embedding_dimensions == 1024
-
-
-@pytest.mark.parametrize("dimensions", ["0", "-42", "asdf"])
-def test_embedding_dim_must_be_positive(
-    monkeypatch: pytest.MonkeyPatch, dimensions: str
-):
-    monkeypatch.setenv("API_EMBEDDING_DIMENSIONS", dimensions)
-    with pytest.raises(ValidationError):
-        SchemaSettings()
 
 
 def test_max_upload_size_comes_from_env(monkeypatch: pytest.MonkeyPatch):

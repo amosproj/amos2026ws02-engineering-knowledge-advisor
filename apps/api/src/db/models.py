@@ -25,7 +25,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, MappedColumn, column_property, mapped_column
 from sqlalchemy.types import TypeEngine
 
-from config.settings import get_schema_settings
+from config.embedding import EMBEDDING_DIMENSIONS
 from db.model_base import ModelBase
 from db.names import (
     QUEUE_TIME_CHECK,
@@ -256,7 +256,7 @@ class VectorModel(ModelBase):
     model: Mapped[str] = mapped_column(VectorColumn.MODEL, String, nullable=False)
     embedding: Mapped[list[float]] = mapped_column(
         VectorColumn.EMBEDDING,
-        Vector(get_schema_settings().embedding_dimensions),
+        Vector(EMBEDDING_DIMENSIONS),
         nullable=False,
     )
 

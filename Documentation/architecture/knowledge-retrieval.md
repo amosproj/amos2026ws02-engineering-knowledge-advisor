@@ -107,7 +107,8 @@
 - a change saved while its record is being indexed is indexed again
 - one indexer at a time writes the facts, hypernodes and vectors
 - indexer reads committed data, not a serializable snapshot: a round reads many records, so serializable reads would make most concurrent writes retry
-- only the indexing worker loads the embedding model
+- the embedding model is loaded once, in the `embedding` service. The indexing worker and the API (for search queries) call it over the internal network.
+- the indexer sends at most 32 texts per request so searches can run between batches
 - each record is indexed in its own write transaction
 - a failing record is logged with its id, stays queued and is tried again after `retry_seconds`:
   * logged as an ERROR only when its error changes

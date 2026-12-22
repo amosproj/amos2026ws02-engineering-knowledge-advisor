@@ -8,8 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-DEFAULT_EMBEDDING_MODEL: str = "onnx-community/multilingual-e5-base-ONNX"
-DEFAULT_EMBEDDING_DIMENSIONS: int = 768
+DEFAULT_EMBEDDING_SERVICE_URL: str = "http://embedding:8001"
 DEFAULT_MAX_UPLOAD_SIZE_BYTES: int = 5 * 1024 * 1024 * 1024
 
 DEFAULT_SEARCH_TOP_K: int = 10
@@ -150,8 +149,7 @@ class Settings(BaseSettings):
         gt=0,
         le=DEFAULT_MAX_UPLOAD_SIZE_BYTES,
     )
-    # dim in get_schema_settings().embedding_dimensions
-    embedding_model: str = DEFAULT_EMBEDDING_MODEL
+    embedding_service_url: str = DEFAULT_EMBEDDING_SERVICE_URL
 
     search: SearchSettings = Field(default_factory=SearchSettings)
     cad_queue: CadQueueSettings = Field(default_factory=CadQueueSettings)
@@ -211,18 +209,6 @@ class Settings(BaseSettings):
         }
 
 
-class SchemaSettings(BaseSettings):
-    """Settings the db models are built with. Read when db models are imported.
-
-    Attributes:
-        embedding_dimensions: embedding model vector dimensionality.
-    """
-
-    model_config = Settings.model_config
-
-    embedding_dimensions: int = Field(default=DEFAULT_EMBEDDING_DIMENSIONS, gt=0)
-
-
 @lru_cache
 def get_settings() -> Settings:
     return Settings()  # pyright: ignore[reportCallIssue]
@@ -230,8 +216,3 @@ def get_settings() -> Settings:
 
 def get_max_upload_size_bytes() -> int:
     return get_settings().max_upload_size_bytes
-
-
-@lru_cache
-def get_schema_settings() -> SchemaSettings:
-    return SchemaSettings()

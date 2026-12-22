@@ -15,7 +15,7 @@ from sqlalchemy import CursorResult, delete, func, insert, select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from config.settings import get_schema_settings
+from config.embedding import EMBEDDING_DIMENSIONS
 from db import (
     CommonColumn,
     FactModel,
@@ -102,7 +102,7 @@ def test_cannot_delete_hypernode_in_use():
 
 def test_vectors_embedding_size():
     async def run_check() -> None:
-        dimensions: int = get_schema_settings().embedding_dimensions
+        dimensions: int = EMBEDDING_DIMENSIONS
         async with open_fresh_tables() as engine:
             async with engine.begin() as conn:
                 await add_vector(conn, dimensions)

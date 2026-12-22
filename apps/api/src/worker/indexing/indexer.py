@@ -28,7 +28,7 @@ from worker import pause_worker
 from worker.indexing.errors import LeadLostError
 
 # below the worker's heartbeat stale time
-LOAD_BEAT_SECONDS: float = 10
+BEAT_SECONDS: float = 10
 LEAD_STALL_SECONDS: float = 300
 STALL_REPORT_SECONDS: float = 60
 
@@ -63,7 +63,7 @@ class Indexer:
     def __init__(
         self,
         queue: PgIndexQueue,
-        create_index: Callable[[], PgKnowledgeIndex],
+        index: PgKnowledgeIndex,
         graph: GraphStore,
         vectors: PgVectorStore,
         settings: IndexerSettings,
@@ -73,15 +73,14 @@ class Indexer:
         """
         Args:
             queue: queue of the records to index.
-            create_index: creates the index that builds and stores the facts. Called on the first round, so only
-                the leading worker loads the embedding model.
+            index: builds and stores the facts.
             graph: pruned of unused hypernodes.
             vectors: pruned of unused vectors.
             clock: seconds for the stalled leader report and the prune times.
             beat: tells the worker's heartbeat that the indexer is alive.
         """
         self.queue: PgIndexQueue = queue
-        self.create_index: Callable[[], PgKnowledgeIndex] = create_index
+        self.index: PgKnowledgeIndex = index
         self.graph: GraphStore = graph
         self.vectors: PgVectorStore = vectors
         self.settings: IndexerSettings = settings
@@ -89,7 +88,6 @@ class Indexer:
         self.beat: Callable[[], None] = beat
         self.leader_pid: int | None = None
         self._leader_started: datetime | None = None
-        self._knowledge_index: PgKnowledgeIndex | None = None
         self._leader: AsyncConnection | None = None
         self._stall_reported_at: float | None = None
         # the oldest untried row a follower saw, and when it first saw it as oldest
@@ -158,7 +156,6 @@ class Indexer:
         Raises:
             LeadLostError: the lead was lost before the facts of a record were written. Its rows stay.
         """
-        index: PgKnowledgeIndex = await self._get_index()
         entries: list[QueueEntry] = await self.queue.claim_entries(
             self.settings.batch_size
         )
@@ -170,7 +167,7 @@ class Indexer:
             entry_ids: list[int] = [entry.id for entry in record_entries]
             try:
                 await self._beat_while(
-                    index.index_records([record_id], check_lead=self._check_lead)
+                    self.index.index_records([record_id], check_lead=self._check_lead)
                 )
             except LeadLostError:
                 raise
@@ -257,20 +254,13 @@ class Indexer:
         self._stall_reported_at = now
         logger.error(LOG_LEADER_STALLED.format(pid=pid, seconds=seconds))
 
-    async def _get_index(self) -> PgKnowledgeIndex:
-        if self._knowledge_index is None:
-            self._knowledge_index = await self._beat_while(
-                asyncio.to_thread(self.create_index)
-            )
-        return self._knowledge_index
-
     async def _beat_while[T](self, work: Coroutine[object, object, T]) -> T:
-        """Awaits ``work`` and beats every ``LOAD_BEAT_SECONDS`` meanwhile."""
+        """Awaits ``work`` and beats every ``BEAT_SECONDS`` meanwhile."""
         task: asyncio.Task[T] = asyncio.create_task(work)
         try:
             while not task.done():
                 self.beat()
-                await asyncio.wait({task}, timeout=LOAD_BEAT_SECONDS)
+                await asyncio.wait({task}, timeout=BEAT_SECONDS)
         except BaseException:
             task.cancel()
             # lets the cancelled work roll back before the error goes on
