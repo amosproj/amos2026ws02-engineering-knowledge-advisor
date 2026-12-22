@@ -15,6 +15,9 @@ type SettingsContextValue = {
 }
 
 const SettingsContext = React.createContext<SettingsContextValue | undefined>(undefined)
+const SidebarOpenContext = React.createContext<
+    { open: boolean; setOpen: (open: boolean) => void } | undefined
+>(undefined)
 
 function readStoredSettings() {
     try {
@@ -59,13 +62,47 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         [],
     )
 
-    const value = React.useMemo(() => ({ settings, update, reset }), [settings, update, reset])
+    // Keep sidebar visibility in a separate context so toggling it does not
+    // rerender settings consumers such as the machine page and 3D viewer.
+    const generalSettings = React.useMemo(() => settings, [
+        settings.theme,
+        settings.mouseProfile,
+        settings.navigationSpeed,
+        settings.invertZoom,
+        settings.zoomToCursor,
+        settings.showViewCube,
+        settings.focusOnSelect,
+        settings.selectionStyle,
+        settings.userName,
+        settings.userEmail,
+    ])
+    const value = React.useMemo(
+        () => ({ settings: generalSettings, update, reset }),
+        [generalSettings, update, reset],
+    )
+    const sidebarValue = React.useMemo(
+        () => ({
+            open: settings.sidebarOpen,
+            setOpen: (open: boolean) => setSettings((current) => ({ ...current, sidebarOpen: open })),
+        }),
+        [settings.sidebarOpen],
+    )
 
-    return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>
+    return (
+        <SidebarOpenContext.Provider value={sidebarValue}>
+            <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>
+        </SidebarOpenContext.Provider>
+    )
 }
 
 export function useSettings() {
     const context = React.useContext(SettingsContext)
     if (!context) throw new Error('useSettings must be used within a SettingsProvider')
+    return context
+}
+
+export function useSidebarOpen() {
+    const context = React.useContext(SidebarOpenContext)
+    if (!context) throw new Error('useSidebarOpen must be used within a SettingsProvider')
     return context
 }

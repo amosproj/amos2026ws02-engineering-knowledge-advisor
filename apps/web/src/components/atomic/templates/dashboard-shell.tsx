@@ -31,7 +31,7 @@ import {
     SidebarTrigger,
     useSidebar,
 } from '../organisms'
-import { useSettings } from '../../providers/settings-provider'
+import { useSidebarOpen } from '../../providers/settings-provider'
 
 type SidebarLinkTo = NonNullable<React.ComponentProps<typeof Link>['to']>
 
@@ -242,12 +242,12 @@ export function DashboardShell({ navConfig, headerActions, children }: Dashboard
     const sidebarHeader = useMatches({
         select: (matches) => matches.some((match) => match.staticData.sidebarHeader),
     })
-    const { settings, update } = useSettings()
+    const { open: sidebarOpen, setOpen: setSidebarOpen } = useSidebarOpen()
 
     return (
         <SidebarProvider
-            open={settings.sidebarOpen}
-            onOpenChange={(open) => update({ sidebarOpen: open })}
+            open={sidebarOpen}
+            onOpenChange={setSidebarOpen}
         >
             <CloseMobileSidebarOnNavigate pathname={pathname} />
             <Sidebar collapsible="icon">
