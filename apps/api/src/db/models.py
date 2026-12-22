@@ -360,12 +360,9 @@ class IndexQueueModel(ModelBase):
         CommonColumn.RECORD_ID, String, nullable=False
     )
     enqueued_at: Mapped[datetime] = _create_timestamp(IndexQueueColumn.ENQUEUED_AT)
-    attempts: Mapped[int] = mapped_column(
-        IndexQueueColumn.ATTEMPTS, Integer, nullable=False, server_default=text("0")
-    )
     last_error: Mapped[str | None] = mapped_column(IndexQueueColumn.LAST_ERROR, Text)
-    parked_at: Mapped[datetime | None] = mapped_column(
-        IndexQueueColumn.PARKED_AT, DateTime(timezone=True)
+    retry_after: Mapped[datetime | None] = mapped_column(
+        IndexQueueColumn.RETRY_AFTER, DateTime(timezone=True)
     )
 
 

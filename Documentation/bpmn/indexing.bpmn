@@ -1,31 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="Defs_indexing" targetNamespace="https://github.com/amosproj/amos2026ws02-engineering-knowledge-advisor" exporter="bpmn-js (https://demo.bpmn.io)" exporterVersion="18.33.1">
-  <bpmn:documentation>Search indexer (2026-12-13): every worker runs it, one of them leads. The leader indexes the records that the Records API and the CAD import queued in the same transaction as their change. Settings and logs: apps/api/README.md.</bpmn:documentation>
   <bpmn:error id="Err_lead_lost" name="Lead lost" />
-  <bpmn:error id="Err_outage" name="Database or model unavailable" />
   <bpmn:error id="Err_failed" name="Indexing failed" />
-  <bpmn:error id="Err_changed" name="Records changed" />
+  <bpmn:error id="Err_round" name="Round failed" />
   <bpmn:collaboration id="Collab_indexing">
+    <bpmn:documentation>Search indexer (2026-12-13): every worker runs it, one of them leads. The leader indexes the records that the Records API and the CAD import queued in the same transaction as their change. Settings and logs: apps/api/README.md.</bpmn:documentation>
     <bpmn:participant id="P_indexer" name="Worker: indexer" processRef="Proc_indexer" />
-    <bpmn:textAnnotation id="A_count">
-      <bpmn:text>Parks a record after MAX_ATTEMPTS failed attempts and logs an ERROR, else a WARNING.</bpmn:text>
-    </bpmn:textAnnotation>
     <bpmn:textAnnotation id="A_index">
-      <bpmn:text>Embeds without a transaction, then writes the facts in one transaction behind the fence.</bpmn:text>
+      <bpmn:text>Reads, embeds, checks lead, writes facts and vectors</bpmn:text>
     </bpmn:textAnnotation>
-    <bpmn:association id="A_count_as" sourceRef="A_count" targetRef="R_count" />
-    <bpmn:association id="A_index_as" sourceRef="A_index" targetRef="R_index" />
     <bpmn:textAnnotation id="A_prune">
       <bpmn:text>PRUNE_INTERVAL_SECONDS</bpmn:text>
     </bpmn:textAnnotation>
     <bpmn:association id="A_prune_as" sourceRef="A_prune" targetRef="I_upkeep" />
-    <bpmn:textAnnotation id="A_report">
-      <bpmn:text>REPORT_PARKED_SECONDS</bpmn:text>
-    </bpmn:textAnnotation>
-    <bpmn:association id="A_report_as" sourceRef="A_report" targetRef="I_report" />
+    <bpmn:association id="A_index_as" sourceRef="A_index" targetRef="E_index" />
     <bpmn:textAnnotation id="A_claim">
-      <bpmn:text>Claims up to BATCH_SIZE records.
-Parked records come back after RETRY_PARKED_SECONDS.</bpmn:text>
+      <bpmn:text>BATCH_SIZE, oldest first, failed last and only after RETRY_SECONDS</bpmn:text>
     </bpmn:textAnnotation>
     <bpmn:association id="A_claim_as" sourceRef="A_claim" targetRef="R_claim" />
   </bpmn:collaboration>
@@ -36,7 +26,7 @@ Parked records come back after RETRY_PARKED_SECONDS.</bpmn:text>
     <bpmn:exclusiveGateway id="I_m_loop">
       <bpmn:incoming>F01</bpmn:incoming>
       <bpmn:incoming>F14</bpmn:incoming>
-      <bpmn:incoming>F23</bpmn:incoming>
+      <bpmn:incoming>F22</bpmn:incoming>
       <bpmn:outgoing>F02</bpmn:outgoing>
     </bpmn:exclusiveGateway>
     <bpmn:exclusiveGateway id="I_stop_q" name="Worker stopping?">
@@ -49,7 +39,7 @@ Parked records come back after RETRY_PARKED_SECONDS.</bpmn:text>
       <bpmn:outgoing>F06</bpmn:outgoing>
       <bpmn:outgoing>F07</bpmn:outgoing>
     </bpmn:exclusiveGateway>
-    <bpmn:serviceTask id="I_take" name="Take the lead if no live leader holds it">
+    <bpmn:serviceTask id="I_take" name="Take the lead">
       <bpmn:incoming>F07</bpmn:incoming>
       <bpmn:outgoing>F08</bpmn:outgoing>
     </bpmn:serviceTask>
@@ -66,16 +56,8 @@ Parked records come back after RETRY_PARKED_SECONDS.</bpmn:text>
     <bpmn:exclusiveGateway id="I_result_q" name="Round result?">
       <bpmn:incoming>F13</bpmn:incoming>
       <bpmn:outgoing>F14</bpmn:outgoing>
-      <bpmn:outgoing>F15</bpmn:outgoing>
       <bpmn:outgoing>F16</bpmn:outgoing>
     </bpmn:exclusiveGateway>
-    <bpmn:intermediateCatchEvent id="I_outage_pause" name="Pause (10 s)">
-      <bpmn:incoming>F15</bpmn:incoming>
-      <bpmn:outgoing>F18</bpmn:outgoing>
-      <bpmn:timerEventDefinition id="I_outage_pause_def">
-        <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">PT10S</bpmn:timeDuration>
-      </bpmn:timerEventDefinition>
-    </bpmn:intermediateCatchEvent>
     <bpmn:intermediateCatchEvent id="I_poll" name="Poll pause (POLL_SECONDS)">
       <bpmn:incoming>F21</bpmn:incoming>
       <bpmn:outgoing>F22</bpmn:outgoing>
@@ -96,7 +78,7 @@ Parked records come back after RETRY_PARKED_SECONDS.</bpmn:text>
       <bpmn:startEvent id="R_start" name="Round started">
         <bpmn:outgoing>R01</bpmn:outgoing>
       </bpmn:startEvent>
-      <bpmn:serviceTask id="R_claim" name="Claim the oldest queue rows">
+      <bpmn:serviceTask id="R_claim" name="Claim queued records">
         <bpmn:incoming>R01</bpmn:incoming>
         <bpmn:outgoing>R02</bpmn:outgoing>
       </bpmn:serviceTask>
@@ -105,130 +87,61 @@ Parked records come back after RETRY_PARKED_SECONDS.</bpmn:text>
         <bpmn:outgoing>R03</bpmn:outgoing>
         <bpmn:outgoing>R04</bpmn:outgoing>
       </bpmn:exclusiveGateway>
-      <bpmn:serviceTask id="R_index" name="Index the records">
-        <bpmn:incoming>R04</bpmn:incoming>
-        <bpmn:outgoing>R05</bpmn:outgoing>
-      </bpmn:serviceTask>
-      <bpmn:boundaryEvent id="R_b_failed" name="Indexing failed" attachedToRef="R_index">
-        <bpmn:outgoing>R10</bpmn:outgoing>
-        <bpmn:errorEventDefinition id="R_b_failed_def" errorRef="Err_failed" />
-      </bpmn:boundaryEvent>
-      <bpmn:boundaryEvent id="R_b_changed" name="Records changed" attachedToRef="R_index">
-        <bpmn:outgoing>R07</bpmn:outgoing>
-        <bpmn:errorEventDefinition id="R_b_changed_def" errorRef="Err_changed" />
-      </bpmn:boundaryEvent>
-      <bpmn:serviceTask id="R_remove" name="Remove their queue rows">
-        <bpmn:incoming>R05</bpmn:incoming>
-        <bpmn:outgoing>R06</bpmn:outgoing>
-      </bpmn:serviceTask>
-      <bpmn:endEvent id="R_end_indexed" name="Records indexed">
+      <bpmn:endEvent id="R_end_indexed" name="Records tried">
         <bpmn:incoming>R06</bpmn:incoming>
       </bpmn:endEvent>
       <bpmn:endEvent id="R_end_empty" name="Queue empty">
         <bpmn:incoming>R03</bpmn:incoming>
       </bpmn:endEvent>
-      <bpmn:exclusiveGateway id="R_repeats_q" name="Repeats left?">
-        <bpmn:incoming>R07</bpmn:incoming>
-        <bpmn:outgoing>R08</bpmn:outgoing>
-        <bpmn:outgoing>R09</bpmn:outgoing>
-      </bpmn:exclusiveGateway>
-      <bpmn:endEvent id="R_end_repeated" name="Round repeated">
-        <bpmn:incoming>R08</bpmn:incoming>
-      </bpmn:endEvent>
-      <bpmn:exclusiveGateway id="R_m_alone">
-        <bpmn:incoming>R09</bpmn:incoming>
-        <bpmn:incoming>R10</bpmn:incoming>
-        <bpmn:outgoing>R11</bpmn:outgoing>
-      </bpmn:exclusiveGateway>
-      <bpmn:serviceTask id="R_alone" name="Index each record alone">
-        <bpmn:incoming>R11</bpmn:incoming>
-        <bpmn:outgoing>R12</bpmn:outgoing>
-        <bpmn:multiInstanceLoopCharacteristics id="R_alone_mi" isSequential="true" />
-      </bpmn:serviceTask>
-      <bpmn:exclusiveGateway id="R_failed_q" name="Records failed?">
-        <bpmn:incoming>R12</bpmn:incoming>
-        <bpmn:outgoing>R13</bpmn:outgoing>
-        <bpmn:outgoing>R14</bpmn:outgoing>
-      </bpmn:exclusiveGateway>
-      <bpmn:endEvent id="R_end_alone" name="Records indexed alone">
-        <bpmn:incoming>R13</bpmn:incoming>
-      </bpmn:endEvent>
-      <bpmn:serviceTask id="R_check" name="Check database and embedding model">
-        <bpmn:incoming>R14</bpmn:incoming>
-        <bpmn:outgoing>R15</bpmn:outgoing>
-      </bpmn:serviceTask>
-      <bpmn:exclusiveGateway id="R_ok_q" name="Both available?">
-        <bpmn:incoming>R15</bpmn:incoming>
-        <bpmn:outgoing>R16</bpmn:outgoing>
-        <bpmn:outgoing>R17</bpmn:outgoing>
-      </bpmn:exclusiveGateway>
-      <bpmn:serviceTask id="R_count" name="Count a failed attempt per record, park at the limit">
-        <bpmn:incoming>R16</bpmn:incoming>
-        <bpmn:outgoing>R18</bpmn:outgoing>
-      </bpmn:serviceTask>
-      <bpmn:endEvent id="R_end_counted" name="Failures counted">
-        <bpmn:incoming>R18</bpmn:incoming>
-      </bpmn:endEvent>
-      <bpmn:endEvent id="R_end_unavailable" name="Unavailable">
-        <bpmn:incoming>R17</bpmn:incoming>
-        <bpmn:errorEventDefinition id="R_end_unavailable_def" errorRef="Err_outage" />
-      </bpmn:endEvent>
-      <bpmn:subProcess id="R_outage" name="Outage" triggeredByEvent="true">
-        <bpmn:startEvent id="O_start" name="Database or model unavailable">
-          <bpmn:outgoing>O01</bpmn:outgoing>
-          <bpmn:errorEventDefinition id="O_start_def" errorRef="Err_outage" />
-        </bpmn:startEvent>
-        <bpmn:serviceTask id="O_log" name="Log the outage as ERROR, at most every 60 s">
-          <bpmn:incoming>O01</bpmn:incoming>
-          <bpmn:outgoing>O02</bpmn:outgoing>
-        </bpmn:serviceTask>
-        <bpmn:endEvent id="O_end" name="Outage reported">
-          <bpmn:incoming>O02</bpmn:incoming>
-        </bpmn:endEvent>
-        <bpmn:sequenceFlow id="O01" sourceRef="O_start" targetRef="O_log" />
-        <bpmn:sequenceFlow id="O02" sourceRef="O_log" targetRef="O_end" />
-      </bpmn:subProcess>
       <bpmn:sequenceFlow id="R01" sourceRef="R_start" targetRef="R_claim" />
       <bpmn:sequenceFlow id="R02" sourceRef="R_claim" targetRef="R_queued_q" />
       <bpmn:sequenceFlow id="R03" name="no" sourceRef="R_queued_q" targetRef="R_end_empty" />
-      <bpmn:sequenceFlow id="R04" name="yes" sourceRef="R_queued_q" targetRef="R_index" />
-      <bpmn:sequenceFlow id="R05" sourceRef="R_index" targetRef="R_remove" />
-      <bpmn:sequenceFlow id="R06" sourceRef="R_remove" targetRef="R_end_indexed" />
-      <bpmn:sequenceFlow id="R07" sourceRef="R_b_changed" targetRef="R_repeats_q" />
-      <bpmn:sequenceFlow id="R08" name="yes" sourceRef="R_repeats_q" targetRef="R_end_repeated" />
-      <bpmn:sequenceFlow id="R09" name="no" sourceRef="R_repeats_q" targetRef="R_m_alone" />
-      <bpmn:sequenceFlow id="R10" sourceRef="R_b_failed" targetRef="R_m_alone" />
-      <bpmn:sequenceFlow id="R11" sourceRef="R_m_alone" targetRef="R_alone" />
-      <bpmn:sequenceFlow id="R12" sourceRef="R_alone" targetRef="R_failed_q" />
-      <bpmn:sequenceFlow id="R13" name="no" sourceRef="R_failed_q" targetRef="R_end_alone" />
-      <bpmn:sequenceFlow id="R14" name="yes" sourceRef="R_failed_q" targetRef="R_check" />
-      <bpmn:sequenceFlow id="R15" sourceRef="R_check" targetRef="R_ok_q" />
-      <bpmn:sequenceFlow id="R16" name="yes" sourceRef="R_ok_q" targetRef="R_count" />
-      <bpmn:sequenceFlow id="R17" name="no" sourceRef="R_ok_q" targetRef="R_end_unavailable" />
-      <bpmn:sequenceFlow id="R18" sourceRef="R_count" targetRef="R_end_counted" />
+      <bpmn:sequenceFlow id="R04" name="yes" sourceRef="R_queued_q" targetRef="R_each" />
+      <bpmn:subProcess id="R_each" name="Index each record">
+        <bpmn:incoming>R04</bpmn:incoming>
+        <bpmn:outgoing>R06</bpmn:outgoing>
+        <bpmn:multiInstanceLoopCharacteristics id="R_each_mi" isSequential="true" />
+        <bpmn:startEvent id="E_start" name="Record taken">
+          <bpmn:outgoing>E01</bpmn:outgoing>
+        </bpmn:startEvent>
+        <bpmn:serviceTask id="E_index" name="Index the record">
+          <bpmn:incoming>E01</bpmn:incoming>
+          <bpmn:outgoing>E02</bpmn:outgoing>
+        </bpmn:serviceTask>
+        <bpmn:boundaryEvent id="E_b_failed" name="Indexing failed" attachedToRef="E_index">
+          <bpmn:outgoing>E04</bpmn:outgoing>
+          <bpmn:errorEventDefinition id="E_b_failed_def" errorRef="Err_failed" />
+        </bpmn:boundaryEvent>
+        <bpmn:serviceTask id="E_remove" name="Delete its queue rows">
+          <bpmn:incoming>E02</bpmn:incoming>
+          <bpmn:outgoing>E03</bpmn:outgoing>
+        </bpmn:serviceTask>
+        <bpmn:endEvent id="E_end_indexed" name="Record indexed">
+          <bpmn:incoming>E03</bpmn:incoming>
+        </bpmn:endEvent>
+        <bpmn:endEvent id="E_end_kept" name="Record kept until its retry">
+          <bpmn:incoming>E05</bpmn:incoming>
+        </bpmn:endEvent>
+        <bpmn:sequenceFlow id="E01" sourceRef="E_start" targetRef="E_index" />
+        <bpmn:sequenceFlow id="E02" sourceRef="E_index" targetRef="E_remove" />
+        <bpmn:sequenceFlow id="E03" sourceRef="E_remove" targetRef="E_end_indexed" />
+        <bpmn:sequenceFlow id="E04" sourceRef="E_b_failed" targetRef="E_keep" />
+        <bpmn:serviceTask id="E_keep" name="Mark queue row failed and log">
+          <bpmn:incoming>E04</bpmn:incoming>
+          <bpmn:outgoing>E05</bpmn:outgoing>
+        </bpmn:serviceTask>
+        <bpmn:sequenceFlow id="E05" sourceRef="E_keep" targetRef="E_end_kept" />
+      </bpmn:subProcess>
+      <bpmn:sequenceFlow id="R06" sourceRef="R_each" targetRef="R_end_indexed" />
     </bpmn:subProcess>
-    <bpmn:serviceTask id="I_drop" name="Drop the lead">
-      <bpmn:incoming>F19</bpmn:incoming>
-      <bpmn:outgoing>F20</bpmn:outgoing>
-    </bpmn:serviceTask>
     <bpmn:exclusiveGateway id="I_m_pause">
       <bpmn:incoming>I_f_stall_done</bpmn:incoming>
-      <bpmn:incoming>F17</bpmn:incoming>
+      <bpmn:incoming>F25</bpmn:incoming>
       <bpmn:incoming>F20</bpmn:incoming>
       <bpmn:outgoing>F21</bpmn:outgoing>
     </bpmn:exclusiveGateway>
-    <bpmn:exclusiveGateway id="I_m_back">
-      <bpmn:incoming>F18</bpmn:incoming>
-      <bpmn:incoming>F22</bpmn:incoming>
-      <bpmn:outgoing>F23</bpmn:outgoing>
-    </bpmn:exclusiveGateway>
-    <bpmn:boundaryEvent id="I_b_lead" name="Lead lost" attachedToRef="I_round">
-      <bpmn:outgoing>F19</bpmn:outgoing>
-      <bpmn:errorEventDefinition id="I_b_lead_def" errorRef="Err_lead_lost" />
-    </bpmn:boundaryEvent>
     <bpmn:sequenceFlow id="F01" sourceRef="I_start" targetRef="I_m_loop" />
-    <bpmn:sequenceFlow id="F14" name="records indexed" sourceRef="I_result_q" targetRef="I_m_loop" />
-    <bpmn:sequenceFlow id="F23" sourceRef="I_m_back" targetRef="I_m_loop" />
+    <bpmn:sequenceFlow id="F14" name="records tried" sourceRef="I_result_q" targetRef="I_m_loop" />
     <bpmn:sequenceFlow id="F02" sourceRef="I_m_loop" targetRef="I_stop_q" />
     <bpmn:sequenceFlow id="F03" name="yes" sourceRef="I_stop_q" targetRef="I_release" />
     <bpmn:sequenceFlow id="F05" name="no" sourceRef="I_stop_q" targetRef="I_leads_q" />
@@ -239,39 +152,31 @@ Parked records come back after RETRY_PARKED_SECONDS.</bpmn:text>
     <bpmn:sequenceFlow id="F10" name="no" sourceRef="I_taken_q" targetRef="I_stalled_q" />
     <bpmn:sequenceFlow id="F12" sourceRef="I_m_round" targetRef="I_round" />
     <bpmn:sequenceFlow id="F13" sourceRef="I_round" targetRef="I_result_q" />
-    <bpmn:sequenceFlow id="F15" name="outage" sourceRef="I_result_q" targetRef="I_outage_pause" />
-    <bpmn:sequenceFlow id="F16" name="none indexed" sourceRef="I_result_q" targetRef="I_empty_q" />
-    <bpmn:sequenceFlow id="F17" sourceRef="I_m_upkeep" targetRef="I_m_pause" />
-    <bpmn:sequenceFlow id="F18" sourceRef="I_outage_pause" targetRef="I_m_back" />
+    <bpmn:sequenceFlow id="F16" name="queue empty" sourceRef="I_result_q" targetRef="I_empty_q" />
+    <bpmn:sequenceFlow id="F17" sourceRef="I_m_upkeep" targetRef="I_m_failed" />
     <bpmn:sequenceFlow id="F21" sourceRef="I_m_pause" targetRef="I_poll" />
-    <bpmn:sequenceFlow id="F22" sourceRef="I_poll" targetRef="I_m_back" />
+    <bpmn:sequenceFlow id="F22" sourceRef="I_poll" targetRef="I_m_loop" />
     <bpmn:sequenceFlow id="F04" sourceRef="I_release" targetRef="I_end_stopped" />
     <bpmn:sequenceFlow id="F19" sourceRef="I_b_lead" targetRef="I_drop" />
     <bpmn:sequenceFlow id="F20" sourceRef="I_drop" targetRef="I_m_pause" />
     <bpmn:sequenceFlow id="I_f_stall_done" sourceRef="I_m_stall" targetRef="I_m_pause" />
     <bpmn:exclusiveGateway id="I_m_upkeep">
-      <bpmn:incoming>I_f_reported</bpmn:incoming>
+      <bpmn:incoming>I_f_pruned</bpmn:incoming>
       <bpmn:incoming>I_f_busy</bpmn:incoming>
       <bpmn:outgoing>F17</bpmn:outgoing>
     </bpmn:exclusiveGateway>
-    <bpmn:serviceTask id="I_upkeep" name="Prune unused hypernodes and vectors when due">
+    <bpmn:serviceTask id="I_upkeep" name="Prune unused hypernodes and vectors">
       <bpmn:incoming>I_f_empty</bpmn:incoming>
-      <bpmn:outgoing>I_f_report</bpmn:outgoing>
+      <bpmn:outgoing>I_f_pruned</bpmn:outgoing>
     </bpmn:serviceTask>
-    <bpmn:exclusiveGateway id="I_empty_q" name="Queue empty?">
+    <bpmn:exclusiveGateway id="I_empty_q" name="Records waiting for a first try?">
       <bpmn:incoming>F16</bpmn:incoming>
       <bpmn:outgoing>I_f_empty</bpmn:outgoing>
       <bpmn:outgoing>I_f_busy</bpmn:outgoing>
     </bpmn:exclusiveGateway>
-    <bpmn:sequenceFlow id="I_f_busy" name="no" sourceRef="I_empty_q" targetRef="I_m_upkeep" />
-    <bpmn:sequenceFlow id="I_f_reported" sourceRef="I_report" targetRef="I_m_upkeep" />
-    <bpmn:sequenceFlow id="I_f_report" sourceRef="I_upkeep" targetRef="I_report" />
-    <bpmn:sequenceFlow id="I_f_empty" name="yes" sourceRef="I_empty_q" targetRef="I_upkeep" />
-    <bpmn:serviceTask id="I_report" name="Log parked records when due">
-      <bpmn:incoming>I_f_report</bpmn:incoming>
-      <bpmn:outgoing>I_f_reported</bpmn:outgoing>
-    </bpmn:serviceTask>
-    <bpmn:exclusiveGateway id="I_stalled_q" name="Oldest record waiting over 5min?">
+    <bpmn:sequenceFlow id="I_f_busy" name="yes" sourceRef="I_empty_q" targetRef="I_m_upkeep" />
+    <bpmn:sequenceFlow id="I_f_empty" name="no" sourceRef="I_empty_q" targetRef="I_upkeep" />
+    <bpmn:exclusiveGateway id="I_stalled_q" name="Oldest record waiting over 5 min?">
       <bpmn:incoming>F10</bpmn:incoming>
       <bpmn:outgoing>I_f_stalled</bpmn:outgoing>
       <bpmn:outgoing>I_f_not_stalled</bpmn:outgoing>
@@ -288,11 +193,31 @@ Parked records come back after RETRY_PARKED_SECONDS.</bpmn:text>
     <bpmn:sequenceFlow id="I_f_stalled" name="yes" sourceRef="I_stalled_q" targetRef="I_stall" />
     <bpmn:sequenceFlow id="I_f_not_stalled" name="no" sourceRef="I_stalled_q" targetRef="I_m_stall" />
     <bpmn:sequenceFlow id="F11" sourceRef="I_stall" targetRef="I_m_stall" />
+    <bpmn:boundaryEvent id="I_b_failed" name="Round failed" attachedToRef="I_round">
+      <bpmn:outgoing>F24</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="I_b_failed_def" errorRef="Err_round" />
+    </bpmn:boundaryEvent>
+    <bpmn:exclusiveGateway id="I_m_failed">
+      <bpmn:incoming>F17</bpmn:incoming>
+      <bpmn:incoming>F24</bpmn:incoming>
+      <bpmn:outgoing>F25</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:sequenceFlow id="F24" sourceRef="I_b_failed" targetRef="I_m_failed" />
+    <bpmn:sequenceFlow id="F25" sourceRef="I_m_failed" targetRef="I_m_pause" />
+    <bpmn:sequenceFlow id="I_f_pruned" sourceRef="I_upkeep" targetRef="I_m_upkeep" />
+    <bpmn:boundaryEvent id="I_b_lead" name="Lead lost" attachedToRef="I_round">
+      <bpmn:outgoing>F19</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="I_b_lead_def" errorRef="Err_lead_lost" />
+    </bpmn:boundaryEvent>
+    <bpmn:serviceTask id="I_drop" name="Drop the lead">
+      <bpmn:incoming>F19</bpmn:incoming>
+      <bpmn:outgoing>F20</bpmn:outgoing>
+    </bpmn:serviceTask>
   </bpmn:process>
   <bpmndi:BPMNDiagram id="Diagram_indexing">
     <bpmndi:BPMNPlane id="Plane_indexing" bpmnElement="Collab_indexing">
       <bpmndi:BPMNShape id="P_indexer_di" bpmnElement="P_indexer" isHorizontal="true">
-        <dc:Bounds x="160" y="80" width="2940" height="1670" />
+        <dc:Bounds x="160" y="80" width="2820" height="1360" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="I_start_di" bpmnElement="I_start">
         <dc:Bounds x="212" y="492" width="36" height="36" />
@@ -333,16 +258,10 @@ Parked records come back after RETRY_PARKED_SECONDS.</bpmn:text>
           <dc:Bounds x="2510" y="483" width="80" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="I_outage_pause_di" bpmnElement="I_outage_pause">
-        <dc:Bounds x="2762" y="492" width="36" height="36" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="2745" y="473" width="70" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="I_poll_di" bpmnElement="I_poll">
-        <dc:Bounds x="662" y="1502" width="36" height="36" />
+        <dc:Bounds x="662" y="1262" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="629" y="1545" width="102" height="27" />
+          <dc:Bounds x="629" y="1305" width="102" height="27" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="I_end_stopped_di" bpmnElement="I_end_stopped">
@@ -354,38 +273,11 @@ Parked records come back after RETRY_PARKED_SECONDS.</bpmn:text>
       <bpmndi:BPMNShape id="I_release_di" bpmnElement="I_release">
         <dc:Bounds x="620" y="320" width="120" height="80" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="I_m_upkeep_di" bpmnElement="I_m_upkeep" isMarkerVisible="true">
-        <dc:Bounds x="2575" y="1005" width="50" height="50" />
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="I_upkeep_di" bpmnElement="I_upkeep">
-        <dc:Bounds x="2540" y="750" width="120" height="80" />
-        <bpmndi:BPMNLabel />
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="I_empty_q_di" bpmnElement="I_empty_q" isMarkerVisible="true">
-        <dc:Bounds x="2575" y="645" width="50" height="50" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="2630" y="663" width="80" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="I_report_di" bpmnElement="I_report">
-        <dc:Bounds x="2540" y="873" width="120" height="80" />
-        <bpmndi:BPMNLabel />
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="I_stalled_q_di" bpmnElement="I_stalled_q" isMarkerVisible="true">
-        <dc:Bounds x="795" y="795" width="50" height="50" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="717" y="800" width="86" height="40" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="I_stall_di" bpmnElement="I_stall">
-        <dc:Bounds x="760" y="920" width="120" height="80" />
-        <bpmndi:BPMNLabel />
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="I_m_stall_di" bpmnElement="I_m_stall" isMarkerVisible="true">
-        <dc:Bounds x="795" y="1075" width="50" height="50" />
+      <bpmndi:BPMNShape id="I_drop_di" bpmnElement="I_drop">
+        <dc:Bounds x="940" y="1240" width="120" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="I_round_di" bpmnElement="I_round" isExpanded="true">
-        <dc:Bounds x="1060" y="220" width="1400" height="1210" />
+        <dc:Bounds x="1060" y="220" width="1400" height="620" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="R_start_di" bpmnElement="R_start">
         <dc:Bounds x="1092" y="492" width="36" height="36" />
@@ -395,6 +287,7 @@ Parked records come back after RETRY_PARKED_SECONDS.</bpmn:text>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="R_claim_di" bpmnElement="R_claim">
         <dc:Bounds x="1220" y="470" width="120" height="80" />
+        <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="R_queued_q_di" bpmnElement="R_queued_q" isMarkerVisible="true">
         <dc:Bounds x="1435" y="485" width="50" height="50" />
@@ -402,16 +295,10 @@ Parked records come back after RETRY_PARKED_SECONDS.</bpmn:text>
           <dc:Bounds x="1410" y="540" width="100" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="R_index_di" bpmnElement="R_index">
-        <dc:Bounds x="1610" y="470" width="120" height="80" />
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="R_remove_di" bpmnElement="R_remove">
-        <dc:Bounds x="1810" y="470" width="120" height="80" />
-      </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="R_end_indexed_di" bpmnElement="R_end_indexed">
         <dc:Bounds x="2382" y="492" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="2355" y="533" width="90" height="14" />
+          <dc:Bounds x="2360" y="533" width="80" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="R_end_empty_di" bpmnElement="R_end_empty">
@@ -420,99 +307,65 @@ Parked records come back after RETRY_PARKED_SECONDS.</bpmn:text>
           <dc:Bounds x="2355" y="333" width="90" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="R_repeats_q_di" bpmnElement="R_repeats_q" isMarkerVisible="true">
-        <dc:Bounds x="1675" y="745" width="50" height="50" />
+      <bpmndi:BPMNShape id="R_each_di" bpmnElement="R_each" isExpanded="true">
+        <dc:Bounds x="1630" y="360" width="580" height="400" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="E_start_di" bpmnElement="E_start">
+        <dc:Bounds x="1662" y="492" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1620" y="756" width="60" height="27" />
+          <dc:Bounds x="1645" y="533" width="70" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="R_end_repeated_di" bpmnElement="R_end_repeated">
-        <dc:Bounds x="2382" y="752" width="36" height="36" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="2355" y="793" width="90" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="R_m_alone_di" bpmnElement="R_m_alone" isMarkerVisible="true">
-        <dc:Bounds x="1435" y="885" width="50" height="50" />
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="R_alone_di" bpmnElement="R_alone">
-        <dc:Bounds x="1400" y="1010" width="120" height="80" />
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="R_failed_q_di" bpmnElement="R_failed_q" isMarkerVisible="true">
-        <dc:Bounds x="1675" y="1025" width="50" height="50" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="1655" y="1003" width="90" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="R_end_alone_di" bpmnElement="R_end_alone">
-        <dc:Bounds x="2382" y="1032" width="36" height="36" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="2346" y="1073" width="108" height="27" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="R_check_di" bpmnElement="R_check">
-        <dc:Bounds x="1810" y="1130" width="120" height="80" />
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="R_ok_q_di" bpmnElement="R_ok_q" isMarkerVisible="true">
-        <dc:Bounds x="2015" y="1145" width="50" height="50" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="1995" y="1125" width="90" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="R_count_di" bpmnElement="R_count">
-        <dc:Bounds x="2140" y="1130" width="120" height="80" />
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="R_end_counted_di" bpmnElement="R_end_counted">
-        <dc:Bounds x="2382" y="1152" width="36" height="36" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="2355" y="1193" width="90" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="R_end_unavailable_di" bpmnElement="R_end_unavailable">
-        <dc:Bounds x="2022" y="1302" width="36" height="36" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="2005" y="1343" width="70" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="R_outage_di" bpmnElement="R_outage" isExpanded="true">
-        <dc:Bounds x="1100" y="1250" width="420" height="140" />
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="O_start_di" bpmnElement="O_start">
-        <dc:Bounds x="1142" y="1302" width="36" height="36" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="1110" y="1343" width="100" height="27" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="O_log_di" bpmnElement="O_log">
-        <dc:Bounds x="1250" y="1280" width="120" height="80" />
+      <bpmndi:BPMNShape id="E_index_di" bpmnElement="E_index">
+        <dc:Bounds x="1750" y="470" width="120" height="80" />
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="O_end_di" bpmnElement="O_end">
-        <dc:Bounds x="1442" y="1302" width="36" height="36" />
+      <bpmndi:BPMNShape id="E_remove_di" bpmnElement="E_remove">
+        <dc:Bounds x="1930" y="470" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="E_end_indexed_di" bpmnElement="E_end_indexed">
+        <dc:Bounds x="2122" y="492" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1415" y="1343" width="90" height="14" />
+          <dc:Bounds x="2100" y="533" width="80" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="O01_di" bpmnElement="O01">
-        <di:waypoint x="1178" y="1320" />
-        <di:waypoint x="1250" y="1320" />
+      <bpmndi:BPMNShape id="E_end_kept_di" bpmnElement="E_end_kept">
+        <dc:Bounds x="2122" y="652" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2095" y="693" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="E_keep_di" bpmnElement="E_keep">
+        <dc:Bounds x="1930" y="630" width="120" height="80" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="E_b_failed_di" bpmnElement="E_b_failed">
+        <dc:Bounds x="1792" y="532" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1820" y="570" width="80" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="E01_di" bpmnElement="E01">
+        <di:waypoint x="1698" y="510" />
+        <di:waypoint x="1750" y="510" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="O02_di" bpmnElement="O02">
-        <di:waypoint x="1370" y="1320" />
-        <di:waypoint x="1442" y="1320" />
+      <bpmndi:BPMNEdge id="E02_di" bpmnElement="E02">
+        <di:waypoint x="1870" y="510" />
+        <di:waypoint x="1930" y="510" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNShape id="R_b_changed_di" bpmnElement="R_b_changed">
-        <dc:Bounds x="1682" y="532" width="36" height="36" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="1708" y="572" width="90" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="R_b_failed_di" bpmnElement="R_b_failed">
-        <dc:Bounds x="1622" y="532" width="36" height="36" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="1556" y="572" width="80" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="E03_di" bpmnElement="E03">
+        <di:waypoint x="2050" y="510" />
+        <di:waypoint x="2122" y="510" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="E05_di" bpmnElement="E05">
+        <di:waypoint x="2050" y="670" />
+        <di:waypoint x="2122" y="670" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="E04_di" bpmnElement="E04">
+        <di:waypoint x="1810" y="568" />
+        <di:waypoint x="1810" y="670" />
+        <di:waypoint x="1930" y="670" />
+      </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="R01_di" bpmnElement="R01">
         <di:waypoint x="1128" y="510" />
         <di:waypoint x="1220" y="510" />
@@ -526,107 +379,62 @@ Parked records come back after RETRY_PARKED_SECONDS.</bpmn:text>
         <di:waypoint x="1460" y="310" />
         <di:waypoint x="2382" y="310" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1583" y="313" width="14" height="14" />
+          <dc:Bounds x="1543" y="313" width="14" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="R04_di" bpmnElement="R04">
         <di:waypoint x="1485" y="510" />
-        <di:waypoint x="1610" y="510" />
+        <di:waypoint x="1630" y="510" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1580" y="514" width="20" height="14" />
+          <dc:Bounds x="1540" y="514" width="20" height="14" />
         </bpmndi:BPMNLabel>
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="R05_di" bpmnElement="R05">
-        <di:waypoint x="1730" y="510" />
-        <di:waypoint x="1810" y="510" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="R06_di" bpmnElement="R06">
-        <di:waypoint x="1930" y="510" />
+        <di:waypoint x="2210" y="510" />
         <di:waypoint x="2382" y="510" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="R07_di" bpmnElement="R07">
-        <di:waypoint x="1700" y="568" />
-        <di:waypoint x="1700" y="745" />
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="R08_di" bpmnElement="R08">
-        <di:waypoint x="1725" y="770" />
-        <di:waypoint x="2382" y="770" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="1760" y="774" width="20" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="R09_di" bpmnElement="R09">
-        <di:waypoint x="1700" y="795" />
-        <di:waypoint x="1700" y="910" />
-        <di:waypoint x="1485" y="910" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="1706" y="833" width="14" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="R10_di" bpmnElement="R10">
-        <di:waypoint x="1640" y="568" />
-        <di:waypoint x="1640" y="720" />
-        <di:waypoint x="1460" y="720" />
-        <di:waypoint x="1460" y="885" />
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="R11_di" bpmnElement="R11">
-        <di:waypoint x="1460" y="935" />
-        <di:waypoint x="1460" y="1010" />
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="R12_di" bpmnElement="R12">
-        <di:waypoint x="1520" y="1050" />
-        <di:waypoint x="1675" y="1050" />
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="R13_di" bpmnElement="R13">
-        <di:waypoint x="1725" y="1050" />
-        <di:waypoint x="2382" y="1050" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="1787" y="1054" width="14" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="R14_di" bpmnElement="R14">
-        <di:waypoint x="1700" y="1075" />
-        <di:waypoint x="1700" y="1170" />
-        <di:waypoint x="1810" y="1170" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="1784" y="1177" width="20" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="R15_di" bpmnElement="R15">
-        <di:waypoint x="1930" y="1170" />
-        <di:waypoint x="2015" y="1170" />
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="R16_di" bpmnElement="R16">
-        <di:waypoint x="2065" y="1170" />
-        <di:waypoint x="2140" y="1170" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="2110" y="1174" width="25" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="R17_di" bpmnElement="R17">
-        <di:waypoint x="2040" y="1195" />
-        <di:waypoint x="2040" y="1302" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="2046" y="1273" width="14" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="R18_di" bpmnElement="R18">
-        <di:waypoint x="2260" y="1170" />
-        <di:waypoint x="2382" y="1170" />
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNShape id="I_drop_di" bpmnElement="I_drop">
-        <dc:Bounds x="960" y="1480" width="120" height="80" />
-      </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="I_m_pause_di" bpmnElement="I_m_pause" isMarkerVisible="true">
-        <dc:Bounds x="795" y="1495" width="50" height="50" />
+        <dc:Bounds x="795" y="1255" width="50" height="50" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="I_m_back_di" bpmnElement="I_m_back" isMarkerVisible="true">
-        <dc:Bounds x="305" y="1495" width="50" height="50" />
+      <bpmndi:BPMNShape id="I_m_upkeep_di" bpmnElement="I_m_upkeep" isMarkerVisible="true">
+        <dc:Bounds x="2575" y="885" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="I_upkeep_di" bpmnElement="I_upkeep">
+        <dc:Bounds x="2540" y="750" width="120" height="80" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="I_empty_q_di" bpmnElement="I_empty_q" isMarkerVisible="true">
+        <dc:Bounds x="2575" y="645" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2625" y="656" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="I_stalled_q_di" bpmnElement="I_stalled_q" isMarkerVisible="true">
+        <dc:Bounds x="795" y="795" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="705" y="800" width="86" height="40" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="I_stall_di" bpmnElement="I_stall">
+        <dc:Bounds x="760" y="920" width="120" height="80" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="I_m_stall_di" bpmnElement="I_m_stall" isMarkerVisible="true">
+        <dc:Bounds x="795" y="1075" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="I_m_failed_di" bpmnElement="I_m_failed" isMarkerVisible="true">
+        <dc:Bounds x="2575" y="1005" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="I_b_failed_di" bpmnElement="I_b_failed">
+        <dc:Bounds x="2382" y="822" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2410" y="863" width="70" height="14" />
+        </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="I_b_lead_di" bpmnElement="I_b_lead">
-        <dc:Bounds x="1142" y="1412" width="36" height="36" />
+        <dc:Bounds x="1092" y="822" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1160" y="1453" width="60" height="14" />
+          <dc:Bounds x="1116" y="863" width="60" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="F01_di" bpmnElement="F01">
@@ -639,12 +447,8 @@ Parked records come back after RETRY_PARKED_SECONDS.</bpmn:text>
         <di:waypoint x="330" y="140" />
         <di:waypoint x="330" y="485" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="2600" y="383" width="92" height="14" />
+          <dc:Bounds x="2600" y="403" width="92" height="14" />
         </bpmndi:BPMNLabel>
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="F23_di" bpmnElement="F23">
-        <di:waypoint x="330" y="1495" />
-        <di:waypoint x="330" y="535" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="F02_di" bpmnElement="F02">
         <di:waypoint x="355" y="510" />
@@ -707,80 +511,57 @@ Parked records come back after RETRY_PARKED_SECONDS.</bpmn:text>
         <di:waypoint x="2460" y="510" />
         <di:waypoint x="2575" y="510" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="F15_di" bpmnElement="F15">
-        <di:waypoint x="2625" y="510" />
-        <di:waypoint x="2762" y="510" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="2710" y="514" width="40" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="F16_di" bpmnElement="F16">
         <di:waypoint x="2600" y="535" />
         <di:waypoint x="2600" y="645" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="2606" y="613" width="70" height="14" />
+          <dc:Bounds x="2606" y="570" width="70" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="F17_di" bpmnElement="F17">
-        <di:waypoint x="2600" y="1055" />
-        <di:waypoint x="2600" y="1610" />
-        <di:waypoint x="820" y="1610" />
-        <di:waypoint x="820" y="1545" />
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="F18_di" bpmnElement="F18">
-        <di:waypoint x="2798" y="510" />
-        <di:waypoint x="3000" y="510" />
-        <di:waypoint x="3000" y="1690" />
-        <di:waypoint x="330" y="1690" />
-        <di:waypoint x="330" y="1545" />
+        <di:waypoint x="2600" y="935" />
+        <di:waypoint x="2600" y="1005" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="F21_di" bpmnElement="F21">
-        <di:waypoint x="795" y="1520" />
-        <di:waypoint x="698" y="1520" />
+        <di:waypoint x="795" y="1280" />
+        <di:waypoint x="698" y="1280" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="F22_di" bpmnElement="F22">
-        <di:waypoint x="662" y="1520" />
-        <di:waypoint x="355" y="1520" />
+        <di:waypoint x="662" y="1280" />
+        <di:waypoint x="330" y="1280" />
+        <di:waypoint x="330" y="535" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="F04_di" bpmnElement="F04">
         <di:waypoint x="740" y="360" />
         <di:waypoint x="802" y="360" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="F19_di" bpmnElement="F19">
-        <di:waypoint x="1160" y="1448" />
-        <di:waypoint x="1160" y="1520" />
-        <di:waypoint x="1080" y="1520" />
+        <di:waypoint x="1110" y="858" />
+        <di:waypoint x="1110" y="1280" />
+        <di:waypoint x="1060" y="1280" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="F20_di" bpmnElement="F20">
-        <di:waypoint x="960" y="1520" />
-        <di:waypoint x="845" y="1520" />
+        <di:waypoint x="940" y="1280" />
+        <di:waypoint x="845" y="1280" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="I_f_stall_done_di" bpmnElement="I_f_stall_done">
         <di:waypoint x="820" y="1125" />
-        <di:waypoint x="820" y="1495" />
+        <di:waypoint x="820" y="1255" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="I_f_busy_di" bpmnElement="I_f_busy">
         <di:waypoint x="2575" y="670" />
         <di:waypoint x="2500" y="670" />
-        <di:waypoint x="2500" y="1030" />
-        <di:waypoint x="2575" y="1030" />
+        <di:waypoint x="2500" y="910" />
+        <di:waypoint x="2575" y="910" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="2506" y="723" width="14" height="14" />
+          <dc:Bounds x="2506" y="723" width="20" height="14" />
         </bpmndi:BPMNLabel>
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="I_f_reported_di" bpmnElement="I_f_reported">
-        <di:waypoint x="2600" y="953" />
-        <di:waypoint x="2600" y="1005" />
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="I_f_report_di" bpmnElement="I_f_report">
-        <di:waypoint x="2600" y="830" />
-        <di:waypoint x="2600" y="873" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="I_f_empty_di" bpmnElement="I_f_empty">
         <di:waypoint x="2600" y="695" />
         <di:waypoint x="2600" y="750" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="2606" y="723" width="20" height="14" />
+          <dc:Bounds x="2606" y="723" width="14" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="I_f_stalled_di" bpmnElement="I_f_stalled">
@@ -803,46 +584,44 @@ Parked records come back after RETRY_PARKED_SECONDS.</bpmn:text>
         <di:waypoint x="820" y="1000" />
         <di:waypoint x="820" y="1075" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="A_prune_as_di" bpmnElement="A_prune_as">
-        <di:waypoint x="2685" y="790" />
-        <di:waypoint x="2660" y="790" />
+      <bpmndi:BPMNEdge id="F24_di" bpmnElement="F24">
+        <di:waypoint x="2400" y="858" />
+        <di:waypoint x="2400" y="1030" />
+        <di:waypoint x="2575" y="1030" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="A_report_as_di" bpmnElement="A_report_as">
-        <di:waypoint x="2685" y="913" />
-        <di:waypoint x="2660" y="913" />
+      <bpmndi:BPMNEdge id="F25_di" bpmnElement="F25">
+        <di:waypoint x="2600" y="1055" />
+        <di:waypoint x="2600" y="1370" />
+        <di:waypoint x="820" y="1370" />
+        <di:waypoint x="820" y="1305" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="A_claim_as_di" bpmnElement="A_claim_as">
-        <di:waypoint x="1275" y="458" />
-        <di:waypoint x="1275" y="470" />
+      <bpmndi:BPMNEdge id="I_f_pruned_di" bpmnElement="I_f_pruned">
+        <di:waypoint x="2600" y="830" />
+        <di:waypoint x="2600" y="885" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="A_count_as_di" bpmnElement="A_count_as">
-        <di:waypoint x="2200" y="1230" />
-        <di:waypoint x="2200" y="1210" />
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNShape id="A_index_di" bpmnElement="A_index">
-        <dc:Bounds x="1540" y="408" width="260" height="43" />
-        <bpmndi:BPMNLabel />
-      </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="A_index_as_di" bpmnElement="A_index_as">
-        <di:waypoint x="1670" y="451" />
-        <di:waypoint x="1670" y="470" />
+        <di:waypoint x="1810" y="453" />
+        <di:waypoint x="1810" y="470" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNShape id="A_prune_di" bpmnElement="A_prune">
         <dc:Bounds x="2685" y="773" width="205" height="40" />
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="A_report_di" bpmnElement="A_report">
-        <dc:Bounds x="2685" y="895" width="205" height="40" />
+      <bpmndi:BPMNEdge id="A_prune_as_di" bpmnElement="A_prune_as">
+        <di:waypoint x="2685" y="790" />
+        <di:waypoint x="2660" y="790" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="A_index_di" bpmnElement="A_index">
+        <dc:Bounds x="1720" y="410" width="179" height="43" />
         <bpmndi:BPMNLabel />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="A_claim_di" bpmnElement="A_claim">
-        <dc:Bounds x="1170" y="401" width="210" height="57" />
-        <bpmndi:BPMNLabel />
+        <dc:Bounds x="1165" y="410" width="230" height="43" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="A_count_di" bpmnElement="A_count">
-        <dc:Bounds x="2110" y="1230" width="220" height="57" />
-        <bpmndi:BPMNLabel />
-      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="A_claim_as_di" bpmnElement="A_claim_as">
+        <di:waypoint x="1280" y="453" />
+        <di:waypoint x="1280" y="470" />
+      </bpmndi:BPMNEdge>
     </bpmndi:BPMNPlane>
   </bpmndi:BPMNDiagram>
 </bpmn:definitions>

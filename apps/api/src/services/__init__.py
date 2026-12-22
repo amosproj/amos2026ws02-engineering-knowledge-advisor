@@ -6,7 +6,7 @@ Import interfaces from here (``from services import RecordStore``). They are def
 |--------------------------------|----------------------------------------------------------------------------|
 | ``services.json_types``        | ``JsonValue``, ``JsonObject`` (parsed JSON)                                     |
 | ``services.database``          | ``Tx``, ``ConflictError``, ``UnstorableValueError`` (shared by all stores) |
-| ``services.records``           | ``RecordStore``                                                            |
+| ``services.records``           | ``RecordStore``, ``IndexQueue``                                            |
 | ``services.search``            | ``KnowledgeIndex``, ``SearchMode``                                         |
 | ``services.hypergraph``        | ``GraphStore``, ``Lane``                                                   |
 | ``services.vectors``           | ``VectorStore``, ``VectorCountMismatchError``                              |
@@ -77,7 +77,9 @@ from services.llm_service import ToolDefinition as ToolDefinition
 from services.llm_service import ToolMessage as ToolMessage
 from services.llm_service import UnsupportedModelError as UnsupportedModelError
 from services.llm_service import UserMessage as UserMessage
+from services.records import IndexQueue as IndexQueue
 from services.records import Link as Link
+from services.records import QueueEntry as QueueEntry
 from services.records import Record as Record
 from services.records import RecordError as RecordError
 from services.records import RecordLinkedError as RecordLinkedError

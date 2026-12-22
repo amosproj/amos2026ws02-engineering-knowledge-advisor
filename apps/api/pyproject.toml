@@ -59,3 +59,5 @@ src = [ "src" ]
 [tool.ruff.lint]
 # disallow Any in method signatures
 extend-select = [ "ANN401" ]  
+# lets a handler that logs the traceback catch any error
+logger-objects = [ "logger.logger" ]
