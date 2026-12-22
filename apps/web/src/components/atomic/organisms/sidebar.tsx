@@ -199,12 +199,12 @@ function Sidebar({
             <div
                 data-slot="sidebar-gap"
                 className={cn(
-                    'relative w-(--sidebar-width) bg-transparent transition-[width] duration-100 ease-linear',
+                    'relative w-[calc(var(--sidebar-width)-1px)] bg-transparent transition-[width] duration-100 ease-linear',
                     'group-data-[collapsible=offcanvas]:w-0',
                     'group-data-[side=right]:rotate-180',
                     variant === 'floating' || variant === 'inset'
                         ? 'group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]'
-                        : 'group-data-[collapsible=icon]:w-(--sidebar-width-icon)',
+                        : 'group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)-1px)]',
                 )}
             />
             <div

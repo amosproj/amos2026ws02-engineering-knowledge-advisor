@@ -130,7 +130,7 @@ export default function MachineViewer({
             <Canvas
                 flat
                 frameloop="demand"
-                dpr={[1, 2]}
+                dpr={[1, 1.5]}
                 camera={{ fov: FOV }}
                 onPointerMissed={(event) => {
                     if (event.type === 'click' && !dragged.current) onMiss()
