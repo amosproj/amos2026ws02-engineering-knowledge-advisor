@@ -3,7 +3,7 @@ from helpers import add_record, needs_database, open_fresh_tables, run_async
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from db.session import create_sessionmaker
-from services.index_queue import QueueEntry
+from services import QueueEntry
 from services.postgres.index_queue import PgIndexQueue
 
 pytestmark = needs_database

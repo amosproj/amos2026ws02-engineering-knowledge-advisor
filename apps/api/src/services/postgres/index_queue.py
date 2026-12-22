@@ -20,8 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from db.models import IndexQueueModel, RecordModel
 from db.names import CommonColumn, IndexQueueColumn
-from services import Tx
-from services.index_queue import IndexQueue, QueueEntry
+from services import IndexQueue, QueueEntry, Tx
 from services.postgres.shared import Conditions
 from services.postgres.transaction import get_batches, get_transaction
 

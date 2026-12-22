@@ -13,9 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from config.settings import IndexerSettings
 from db.names import WorkerTask
 from logger import logger
-from services import GraphStore, Tx
+from services import GraphStore, QueueEntry, Tx
 from services.graph.knowledge_index import PgKnowledgeIndex
-from services.index_queue import QueueEntry
 from services.postgres.index_queue import PgIndexQueue
 from services.postgres.owners import get_lead_takeover, get_lead_touch, get_leader_pid
 from services.postgres.transaction import (
