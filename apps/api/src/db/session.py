@@ -190,9 +190,7 @@ def create_knowledge_index(
 
 def create_embedding_service(settings: Settings) -> HttpEmbeddingService:
     """The client of the embedding service, which holds the loaded model. One per process."""
-    return HttpEmbeddingService(
-        settings.embedding_model, settings.embedding_service_url
-    )
+    return HttpEmbeddingService(settings.embedding_service_url)
 
 
 def create_catalog_service(settings: Settings, ograg: OgRagService) -> CatalogService:

@@ -17,8 +17,6 @@ x-api-environment: &api-environment
   API_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
   API_CAD_QUEUE__MAX_CONCURRENT_JOBS: ${API_CAD_QUEUE__MAX_CONCURRENT_JOBS:-1}
   API_ONTOLOGY_PATH: ${API_ONTOLOGY_PATH}
-  API_EMBEDDING_DIMENSIONS: ${API_EMBEDDING_DIMENSIONS:-}
-  API_EMBEDDING_MODEL: ${API_EMBEDDING_MODEL:-}
   API_EMBEDDING_SERVICE_URL: ${API_EMBEDDING_SERVICE_URL:-}
   API_SEARCH__TOP_K: ${API_SEARCH__TOP_K:-}
   API_SEARCH__MAX_EDGES: ${API_SEARCH__MAX_EDGES:-}
@@ -31,10 +29,6 @@ x-api-environment: &api-environment
   API_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
   API_S3_REGION: ${API_S3_REGION}
   API_S3_PUBLIC_URL: /storage
-
-x-embedding-environment: &embedding-environment
-  API_EMBEDDING_MODEL: ${API_EMBEDDING_MODEL:-}
-  API_EMBEDDING_DIMENSIONS: ${API_EMBEDDING_DIMENSIONS:-}
 
 x-llm-environment: &llm-environment
   API_LLM_DEFAULT_PROVIDER: ${API_LLM_DEFAULT_PROVIDER:-}
@@ -116,7 +110,7 @@ services:
       minio:
         condition: service_started
       embedding:
-        condition: service_started
+        condition: service_healthy
     mem_limit: 256m
     healthcheck:
       test:
@@ -186,7 +180,7 @@ services:
       migrate:
         condition: service_completed_successfully
       embedding:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
       # The worker updates a heartbeat file at least every 10 s while its loop is alive
       test: ["CMD-SHELL", "find \"$(python -c 'import tempfile; print(tempfile.gettempdir())')\" -mindepth 2 -maxdepth 2 -type f -path '*/worker-heartbeat-*/heartbeat' -mmin -1 -uid \"$(id -u)\" | grep -q ."]
@@ -202,9 +196,6 @@ services:
     image: ${DOCKERHUB_USER:?Set DOCKERHUB_USER}/${API_IMAGE_NAME:-engineering-knowledge-advisor-api}:${IMAGE_TAG:-latest}
     # Loads the embedding model once for the API and the worker. No port is published.
     command: ["uv", "run", "--no-sync", "python", "-m", "embedding_server"]
-    environment: *embedding-environment
-    volumes:
-      - embedding_models:/home/appuser/.cache/fastembed
     healthcheck:
       test:
         - CMD
@@ -217,8 +208,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      # The first start downloads the model
-      start_period: 300s
+      start_period: 60s
     mem_limit: 2304m
     restart: unless-stopped
 
@@ -237,4 +227,3 @@ services:
 volumes:
   postgres_data:
   minio_data:
-  embedding_models:

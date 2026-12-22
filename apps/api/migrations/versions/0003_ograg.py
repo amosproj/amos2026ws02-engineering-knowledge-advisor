@@ -14,9 +14,8 @@ import sqlalchemy as sa
 from alembic import op
 from pgvector.sqlalchemy import Vector
 
-from config.settings import get_schema_settings
-
 VECTOR_KINDS: tuple[str, ...] = ("key", "value")
+EMBEDDING_DIMENSIONS: int = 768
 
 revision: str = "0003"
 down_revision: str | Sequence[str] | None = "0002"
@@ -65,7 +64,7 @@ def upgrade() -> None:
         sa.Column("model", sa.String(), nullable=False),
         sa.Column(
             "embedding",
-            Vector(get_schema_settings().embedding_dimensions),
+            Vector(EMBEDDING_DIMENSIONS),
             nullable=False,
         ),
         sa.PrimaryKeyConstraint("kind", "id"),

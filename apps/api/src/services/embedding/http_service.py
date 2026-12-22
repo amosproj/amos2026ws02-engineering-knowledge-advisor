@@ -2,7 +2,7 @@ import httpx2
 import numpy as np
 from pydantic import ValidationError
 
-from config.settings import get_schema_settings
+from config.embedding import EMBEDDING_DIMENSIONS
 from services import EmbeddingError, EmbeddingService
 from services.embedding.contract import (
     EMBED_PATH,
@@ -11,7 +11,7 @@ from services.embedding.contract import (
     EmbedRequest,
     EmbedResponse,
 )
-from services.embedding_service import MODEL_NAME_PATTERN
+from services.embedding_service import MODEL_NAME
 
 ERROR_UNREACHABLE: str = "Embedding service at {url} is unreachable: {error}"
 ERROR_STATUS: str = "Embedding service answered {status}: {body}"
@@ -27,13 +27,8 @@ TIMEOUT_SECONDS: float = 60
 class HttpEmbeddingService(EmbeddingService):
     """Embeds texts with the embedding service, which holds the only loaded model."""
 
-    def __init__(
-        self,
-        model_name: str,
-        url: str,
-        client: httpx2.AsyncClient | None = None,
-    ) -> None:
-        self.name: str = MODEL_NAME_PATTERN.format(model_name=model_name)
+    def __init__(self, url: str, client: httpx2.AsyncClient | None = None) -> None:
+        self.name: str = MODEL_NAME
         self._url: str = url
         self._client: httpx2.AsyncClient = client or httpx2.AsyncClient(
             base_url=url, timeout=TIMEOUT_SECONDS
@@ -80,15 +75,16 @@ class HttpEmbeddingService(EmbeddingService):
             )
         except ValidationError as error:
             raise EmbeddingError(str(error)) from error
-        dimensions: int = get_schema_settings().embedding_dimensions
         try:
             vectors: np.ndarray = np.array(embedded.vectors, dtype=np.float32)
         except ValueError as error:
             raise EmbeddingError(str(error)) from error
-        if vectors.shape != (len(texts), dimensions):
+        if vectors.shape != (len(texts), EMBEDDING_DIMENSIONS):
             raise EmbeddingError(
                 ERROR_RESPONSE.format(
-                    shape=vectors.shape, count=len(texts), dimensions=dimensions
+                    shape=vectors.shape,
+                    count=len(texts),
+                    dimensions=EMBEDDING_DIMENSIONS,
                 )
             )
         if not np.isfinite(vectors).all():

@@ -79,7 +79,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ github.workspace }}/.fastembed_cache
-          key: fastembed-${{ hashFiles('apps/api/src/config/settings.py') }}
+          key: fastembed-${{ hashFiles('apps/api/src/config/embedding.py', 'apps/api/src/services/embedding/fastembed_model.py') }}
 
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1

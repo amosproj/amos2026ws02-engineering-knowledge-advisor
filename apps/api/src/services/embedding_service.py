@@ -5,7 +5,10 @@ from typing import Protocol
 
 import numpy as np
 
+from config.embedding import EMBEDDING_MODEL
+
 MODEL_NAME_PATTERN: str = "fastembed:{model_name}"
+MODEL_NAME: str = MODEL_NAME_PATTERN.format(model_name=EMBEDDING_MODEL)
 
 
 class EmbeddingError(Exception):

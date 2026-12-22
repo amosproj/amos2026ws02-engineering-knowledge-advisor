@@ -23,10 +23,6 @@ USER appuser
 # Set the application directory
 WORKDIR /app
 
-# Embedding model cache
-ENV FASTEMBED_CACHE_PATH=/home/appuser/.cache/fastembed
-RUN mkdir -p "$FASTEMBED_CACHE_PATH"
-
 # Configure uv for predictable container installs
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -38,6 +34,13 @@ COPY --chown=appuser:appuser pyproject.toml uv.lock README.md ./
 # Install dependencies using the lockfile, uv's cache stays in build cache and out of image
 RUN --mount=type=cache,target=/home/appuser/.cache/uv,uid=1000,gid=1000 \
     uv sync --frozen --no-dev --no-install-project
+
+# Download the embedding model into the image, before the source so a code change does not download it again
+ENV FASTEMBED_CACHE_PATH=/home/appuser/.cache/fastembed
+COPY --chown=appuser:appuser src/config/embedding.py ./src/config/
+COPY --chown=appuser:appuser src/services/embedding/fastembed_model.py ./src/services/embedding/
+RUN PYTHONPATH=src uv run --no-sync python src/services/embedding/fastembed_model.py
+ENV HF_HUB_OFFLINE=1
 
 # Copy application source and install the project
 COPY --chown=appuser:appuser src ./src

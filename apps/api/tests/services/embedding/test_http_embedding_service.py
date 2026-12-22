@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from fastapi import FastAPI
 
-from config.settings import get_schema_settings
+from config.embedding import EMBEDDING_DIMENSIONS
 from embedding_server.app import create_app
 from services import EmbeddingError, EmbeddingService
 from services.embedding.contract import MAX_TEXTS_PER_REQUEST
@@ -14,10 +14,9 @@ from services.embedding.http_service import HttpEmbeddingService
 pytestmark = pytest.mark.anyio
 
 BASE_URL: str = "http://embedding"
-MODEL: str = "test/model"
 PASSAGE_SIGN: float = 1.0
 QUERY_SIGN: float = -1.0
-DIMENSIONS: int = get_schema_settings().embedding_dimensions
+DIMENSIONS: int = EMBEDDING_DIMENSIONS
 MODEL_CRASHED: str = "model crashed"
 CONNECTION_REFUSED: str = "refused"
 QUERY: str = "gripper"
@@ -46,7 +45,6 @@ class FakeEmbeddings(EmbeddingService):
 
 def make_service(transport: httpx2.AsyncBaseTransport) -> HttpEmbeddingService:
     return HttpEmbeddingService(
-        MODEL,
         BASE_URL,
         httpx2.AsyncClient(transport=transport, base_url=BASE_URL),
     )
