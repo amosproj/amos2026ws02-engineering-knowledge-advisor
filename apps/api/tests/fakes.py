@@ -150,13 +150,21 @@ class MemoryRecordStore(RecordStore):
 
     @override
     async def get_linking_records(
-        self, target_ids: Sequence[str], tx: Tx | None = None
+        self,
+        target_ids: Sequence[str],
+        tx: Tx | None = None,
+        *,
+        property_names: Sequence[str] = (),
     ) -> list[Record]:
         wanted_ids: set[str] = set(target_ids)
         return [
             rec
             for rec in await self.get_all_records()
-            if any(link.target_id in wanted_ids for link in rec.links)
+            if any(
+                link.target_id in wanted_ids
+                and (not property_names or link.property_name in property_names)
+                for link in rec.links
+            )
         ]
 
     @override
