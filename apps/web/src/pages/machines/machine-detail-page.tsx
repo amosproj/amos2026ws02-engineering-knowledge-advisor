@@ -290,6 +290,7 @@ function MachineView({ machineId }: { machineId: string }) {
             .find((found) => found !== undefined)
         if (!node) return
         open(node, false)
+        if (settings.focusOnSelect) frame(node)
         treeRef.current?.reveal(node.id)
         if (!isMobile) revealTree()
     }
