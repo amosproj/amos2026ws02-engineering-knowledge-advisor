@@ -33,6 +33,17 @@ export type AssemblyTreeHandle = { reveal: (id: string) => void }
 type HiddenState = 'self' | 'inherited' | undefined
 const ROW_HEIGHT = 28
 const OVERSCAN_ROWS = 8
+const ROW_SCROLL_MARGIN = 8
+
+function scrollRowIntoView(viewport: HTMLElement, index: number) {
+    const top = index * ROW_HEIGHT
+    const bottom = top + ROW_HEIGHT
+    const visibleBottom = viewport.scrollTop + viewport.clientHeight - ROW_SCROLL_MARGIN
+    if (top < viewport.scrollTop) viewport.scrollTop = top
+    else if (bottom > visibleBottom) {
+        viewport.scrollTop = bottom - viewport.clientHeight + ROW_SCROLL_MARGIN
+    }
+}
 
 type AssemblyTreeProps = {
     ref?: React.Ref<AssemblyTreeHandle>
@@ -137,14 +148,11 @@ export function AssemblyTree({
         if (!visible || !selectedId) return
         const index = rowsRef.current.findIndex((row) => row.node.id === selectedId)
         if (index < 0 || !viewportRef.current) return
-        const top = index * ROW_HEIGHT
-        const bottom = top + ROW_HEIGHT
-        if (top < viewportRef.current.scrollTop) viewportRef.current.scrollTop = top
-        else if (bottom > viewportRef.current.scrollTop + viewportRef.current.clientHeight) {
-            viewportRef.current.scrollTop = bottom - viewportRef.current.clientHeight
-        }
+        scrollRowIntoView(viewportRef.current, index)
     }, [selectedId, visible])
-    const tabStopId = rows.some((row) => row.node.id === focusedId) ? focusedId : root.id
+    const tabStopId = renderedRows.some((row) => row.node.id === focusedId)
+        ? focusedId
+        : (renderedRows[0]?.node.id ?? root.id)
 
     const setExpanded = (id: string, expanded: boolean) =>
         setExpandedIds((previous) => {
@@ -162,11 +170,12 @@ export function AssemblyTree({
             `[data-id="${CSS.escape(row.node.id)}"]`,
         )
         if (element) {
-            element.focus()
+            if (viewportRef.current) scrollRowIntoView(viewportRef.current, index)
+            element.focus({ preventScroll: true })
             return
         }
         pendingFocusId.current = row.node.id
-        viewportRef.current?.scrollTo({ top: index * ROW_HEIGHT, behavior: 'instant' })
+        if (viewportRef.current) scrollRowIntoView(viewportRef.current, index)
     }
 
     const openMenu = (node: AssemblyNode) => {
@@ -406,7 +415,10 @@ export function AssemblyTree({
                     </div>
                 )
             })}
-            <div aria-hidden="true" style={{ height: (rows.length - endIndex) * ROW_HEIGHT }} />
+            <div
+                aria-hidden="true"
+                style={{ height: (rows.length - endIndex) * ROW_HEIGHT + ROW_SCROLL_MARGIN }}
+            />
         </div>
     )
 }
