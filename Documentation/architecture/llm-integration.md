@@ -117,7 +117,7 @@ curl -N http://localhost:8080/api/v1/llm/answers \
   -H "Content-Type: application/json" \
   -d '{
     "provider": "ollama",
-    "model": "llama3.1:latest",
+    "model": "llama3.2",
     "message": "And its ratio?",
     "history": [
       {"role": "user", "content": "Explain a gear train."},
