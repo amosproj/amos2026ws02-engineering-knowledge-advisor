@@ -24,7 +24,7 @@ DEFAULT_LLM_TIMEOUT_SECONDS: float = 60
 MAX_LLM_TIMEOUT_SECONDS: float = 600
 
 ERROR_POOL_SMALLER_THAN_TOP_K: str = (
-    "candidate_pool ({candidate_pool}) must be >= ({top_k})"
+    "candidate_pool ({candidate_pool}) must be >= top_k ({top_k})"
 )
 ERROR_DEFAULT_PROVIDER_UNSUPPORTED: str = "llm_default_provider is not supported"
 ERROR_DEFAULT_PROVIDER_DISABLED: str = "llm_default_provider must be enabled"

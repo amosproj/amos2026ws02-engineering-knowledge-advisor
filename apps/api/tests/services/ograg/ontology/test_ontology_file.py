@@ -178,6 +178,26 @@ def test_a_property_listing_several_domains_is_added_to_each():
     assert not onto.properties[("CadFile", "name")].identity
 
 
+def test_names_are_searched_by_meaning_and_spelling():
+    onto: Ontology = load_ontology()
+    for cls in ("Machine", "AssemblyGroup", "AssemblyInstance"):
+        assert onto.properties[(cls, "name")].search == (
+            SearchMode.SEMANTIC,
+            SearchMode.LEXICAL,
+        )
+
+
+def test_every_literal_property_of_the_file_states_its_search_modes():
+    unstated: list[str] = [
+        item["@id"]
+        for item in load_document()["@graph"]
+        if item.get("@type") == "rdf:Property"
+        and "og:search" not in item
+        and not item["range"].startswith("og:")
+    ]
+    assert unstated == []
+
+
 @pytest.mark.parametrize(
     ("domain", "keywords"),
     [

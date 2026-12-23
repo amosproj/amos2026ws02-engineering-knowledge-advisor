@@ -78,6 +78,9 @@ RESPONSE_DESCRIPTION_409: str = (
 )
 RESPONSE_DETAIL_422_INVALID_ONTOLOGY: str = "Invalid record, enum value or cardinality, missing link target, or unstorable value."
 RESPONSE_DETAIL_422_INVALID_REQUEST: str = "Request validation failed."
+RESPONSE_DETAIL_422_DELETE: str = (
+    "Request validation failed, or a remaining record would lose a required link."
+)
 RESPONSE_DETAIL_412: str = "Record changed since the If-Match version. Read it again."
 DESCRIPTION_IF_MATCH: str = (
     'Record version last read, e.g. "1234". Without it, nothing is checked.'
@@ -322,7 +325,7 @@ async def query_records(
 async def get_records_to_review(
     service: Service, session: Session
 ) -> list[RecordToReview]:
-    """Returns knowledge items whose assembly group was deleted."""
+    """Returns records that lost their last parent link and await review."""
     return [
         RecordToReview(
             id=rec.id,
@@ -367,6 +370,7 @@ async def get_record(
             "description": RESPONSE_DESCRIPTION_409,
         },
         **NOT_FOUND,
+        422: {"model": Problem, "description": RESPONSE_DETAIL_422_DELETE},
         **PRECONDITION_FAILED,
     },
 )

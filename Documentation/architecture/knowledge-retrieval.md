@@ -12,7 +12,7 @@
   * hyperedges (facts): edges of the knowledge graph connecting hypernodes
   * hypernode: string `key: value` pairing of property name and property value
   * search picks closest hypernodes to request query and a small set of facts that covers them
-  * facts sharing matched identity hypernodes can add related context, up to the context limit
+  * facts sharing matched hypernodes, often copied identity pairs, can add related context, up to the context limit
   * answer generation based on chosen facts only with citations
   * knowledge about a group is found through the group's identity pairs copied into facts
 - **Search:**

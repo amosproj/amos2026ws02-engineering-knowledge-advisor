@@ -39,7 +39,6 @@ ID_KEY: str = "@id"
 TYPE_KEY: str = "@type"
 IDENTIFIER_KEY: str = "identifier"
 NAME_KEY: str = "name"
-PROPERTIES_KEY: str = "properties"
 STATEMENT_KEY: str = "statement"
 ITEM_ID_KEY: str = "id"
 WARNINGS_KEY: str = "warnings"
@@ -450,10 +449,7 @@ def _ids(value: JsonValue) -> list[str]:
 
 
 def _statement(item: Record) -> str:
-    properties: JsonValue = item.get(PROPERTIES_KEY)
-    statement: JsonValue = (
-        properties.get(STATEMENT_KEY) if isinstance(properties, dict) else None
-    )
+    statement: JsonValue = item.get(STATEMENT_KEY)
     return statement.strip() if isinstance(statement, str) else ""
 
 
