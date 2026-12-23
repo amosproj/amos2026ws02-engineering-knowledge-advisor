@@ -123,6 +123,7 @@ export function Chat({
                             <InputGroupTextarea
                                 ref={textareaRef}
                                 aria-label="Message"
+                                tabIndex={0}
                                 placeholder={placeholder}
                                 value={draft}
                                 maxLength={chat.maxLength}
