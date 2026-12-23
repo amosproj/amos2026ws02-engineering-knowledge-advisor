@@ -104,6 +104,10 @@ export function AssemblyTree({
         }
     }, [])
     const rows = useMemo(() => visibleRows(root, expandedIds), [root, expandedIds])
+    const rowsRef = useRef(rows)
+    useEffect(() => {
+        rowsRef.current = rows
+    }, [rows])
     const startIndex = Math.max(0, Math.floor(viewport.top / ROW_HEIGHT) - OVERSCAN_ROWS)
     const endIndex = Math.min(
         rows.length,
@@ -131,7 +135,7 @@ export function AssemblyTree({
 
     useEffect(() => {
         if (!visible || !selectedId) return
-        const index = rows.findIndex((row) => row.node.id === selectedId)
+        const index = rowsRef.current.findIndex((row) => row.node.id === selectedId)
         if (index < 0 || !viewportRef.current) return
         const top = index * ROW_HEIGHT
         const bottom = top + ROW_HEIGHT
@@ -139,7 +143,7 @@ export function AssemblyTree({
         else if (bottom > viewportRef.current.scrollTop + viewportRef.current.clientHeight) {
             viewportRef.current.scrollTop = bottom - viewportRef.current.clientHeight
         }
-    }, [selectedId, visible, rows])
+    }, [selectedId, visible])
     const tabStopId = rows.some((row) => row.node.id === focusedId) ? focusedId : root.id
 
     const setExpanded = (id: string, expanded: boolean) =>
