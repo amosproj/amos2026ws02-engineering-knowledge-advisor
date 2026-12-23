@@ -76,9 +76,11 @@ export function ViewerScene({
         return () => cameraRig.dispose()
     }, [get])
 
-    useLayoutEffect(() => invalidate(), [inset.right, invalidate])
+    useLayoutEffect(() => invalidate(), [inset.right, inset.bottom, invalidate])
 
     useEffect(() => rig?.fitToModel(sphere), [rig, sphere])
+
+    useEffect(() => rig?.recenter(inset, size), [rig, inset, size])
 
     useEffect(() => rig?.setPanSpeed(speed), [rig, speed])
 

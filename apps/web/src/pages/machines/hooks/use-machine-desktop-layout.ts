@@ -5,8 +5,7 @@ import { readPanelLayout, savePanelLayout, updatePanelLayout } from '../models/p
 import type { ViewInset } from '../utils/camera-rig'
 import { createInsetStore } from '../utils/inset-store'
 
-const NO_INSET: ViewInset = { left: 0, right: 0 }
-export const NO_INSET_STORE = createInsetStore(NO_INSET)
+const NO_INSET: ViewInset = { left: 0, right: 0, top: 0, bottom: 0 }
 export const MIN_VIEWER_WIDTH = 320
 
 export function useMachineDesktopLayout() {
@@ -29,6 +28,8 @@ export function useMachineDesktopLayout() {
                 insetStore.set({
                     left: visible.left,
                     right: document.documentElement.clientWidth - visible.right,
+                    top: 0,
+                    bottom: 0,
                 })
             })
             observer.observe(element)

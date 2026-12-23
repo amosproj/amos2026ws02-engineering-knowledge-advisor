@@ -5,6 +5,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { Button, Drawer, DrawerContent, DrawerTitle } from '@components'
 
 import type { AssemblyNode } from '../models/assembly-tree-model'
+import type { InsetStore } from '../utils/inset-store'
 import { MachineTreeButton } from './machine-tree-button'
 
 export type MachineDrawer = 'tree' | 'details' | null
@@ -13,6 +14,7 @@ type MachineMobileDrawerProps = {
     drawer: MachineDrawer
     selected: AssemblyNode | undefined
     tree: ReactNode
+    insetStore: InsetStore
     details: (onKnowledgeChange: (open: boolean) => void) => ReactNode
     onDrawerChange: (drawer: MachineDrawer) => void
 }
@@ -21,6 +23,7 @@ export function MachineMobileDrawer({
     drawer,
     selected,
     tree,
+    insetStore,
     details,
     onDrawerChange,
 }: MachineMobileDrawerProps) {
@@ -29,6 +32,21 @@ export function MachineMobileDrawer({
     const treeButtonRef = useRef<HTMLButtonElement>(null)
     const drawerTitleRef = useRef<HTMLHeadingElement>(null)
     const focusPending = useRef(false)
+
+    useEffect(() => {
+        const visibleFraction =
+            drawer === null ? 0 : expandedForKnowledge ? 1 : snapPoint
+        const updateInset = () => {
+            const current = insetStore.get()
+            insetStore.set({
+                ...current,
+                bottom: window.innerHeight * (typeof visibleFraction === 'number' ? visibleFraction : 1),
+            })
+        }
+        updateInset()
+        window.addEventListener('resize', updateInset)
+        return () => window.removeEventListener('resize', updateInset)
+    }, [drawer, expandedForKnowledge, insetStore, snapPoint])
 
     useEffect(() => {
         if (drawer !== null) {
