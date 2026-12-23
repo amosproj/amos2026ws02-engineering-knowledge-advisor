@@ -3,7 +3,6 @@ from collections.abc import Awaitable, Callable, Sequence
 from pydantic_core import to_json
 
 from services import (
-    MAX_MESSAGE_CHARACTERS,
     KnowledgeLookup,
     Tool,
     ToolDefinition,
@@ -14,7 +13,8 @@ from services.json_types import JsonObject, JsonValue
 from services.records import Record
 
 PAGE_SIZE: int = 50
-RESPONSE_BUDGET: int = MAX_MESSAGE_CHARACTERS - 4_000
+# Characters of knowledge items per result, low enough that several results fit into MAX_PROMPT_CHARACTERS.
+RESPONSE_BUDGET: int = 16_000
 KNOWLEDGE_FIELDS: tuple[str, ...] = ("statement", "buckets", "source", "reference")
 INVALID_OFFSET: str = (
     "offset must be a non-negative integer and needs exactly one record id"
@@ -26,9 +26,10 @@ GET_KNOWLEDGE_DESCRIPTION: str = (
     " group apply to all its instances and are not repeated on them. Use it"
     " to read all that is known about a known record. Use retrieve_facts to"
     " search by meaning. Returns at most {page_size} items per record with"
-    " their total. With one record id, next_offset gives the next page,"
-    " request it only when the question needs more items. not_found lists"
-    " unknown ids."
+    " their total, fewer when the items are long. A record with next_offset has"
+    " more items: to read them, call again with only that record id and"
+    " next_offset as offset, and only when the question needs them. not_found"
+    " lists unknown ids."
 )
 
 GET_KNOWLEDGE: ToolDefinition = ToolDefinition(
@@ -119,10 +120,8 @@ def _to_page(
         "items": page_items,
     }
     end: int = offset + len(page_items)
-    if end < len(items) and paged:
+    if end < len(items):
         page["next_offset"] = end
-    elif end < len(items):
-        page["truncated"] = True
     return page, used
 
 

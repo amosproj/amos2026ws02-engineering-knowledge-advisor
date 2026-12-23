@@ -21,7 +21,7 @@ GET_MACHINES_INSTRUCTIONS: str = (
     "- summary: optional, at most 25 words in the user's language, what the machine"
     " does or why it fits, based only on tool results.\n"
     "When the user describes what a machine must fulfil:\n"
-    "1. Search each requirement with retrieve_facts, then pass the anchor_id of the"
+    "1. Search each requirement with retrieve_facts, then pass the record_id of the"
     " facts to get_machines to see which machine each fact supports.\n"
     "2. Below each card, list every requirement as met, partly met, not met or"
     " unknown (no fact), with the stored value and its citation.\n"
