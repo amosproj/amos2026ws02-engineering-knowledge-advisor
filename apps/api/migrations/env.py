@@ -10,7 +10,10 @@ https://alembic.sqlalchemy.org/en/latest/autogenerate.html
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import Engine, MetaData, create_engine, pool
+from alembic.runtime.migration import MigrationContext
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import Column, Engine, MetaData, create_engine, pool
+from sqlalchemy.types import TypeEngine
 
 from config.settings import get_settings
 from db.models import ModelBase  # registers models
@@ -32,10 +35,27 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def compare_type(
+    context: MigrationContext,
+    inspected_column: Column[object],
+    metadata_column: Column[object],
+    inspected_type: TypeEngine[object],
+    metadata_type: TypeEngine[object],
+) -> bool | None:
+    """Ignores a different vector size: the worker resizes the column when ``EMBEDDING_DIMENSIONS`` changes."""
+    if isinstance(inspected_type, Vector) and isinstance(metadata_type, Vector):
+        return False
+    return None
+
+
 def run_migrations_online() -> None:
     engine: Engine = create_engine(URL, poolclass=pool.NullPool)
     with engine.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            compare_type=compare_type,
+        )
         with context.begin_transaction():
             context.run_migrations()
     engine.dispose()

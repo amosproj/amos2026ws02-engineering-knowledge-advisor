@@ -46,6 +46,10 @@ LOG_INDEX_LAG: str = (
 )
 LOG_PRUNED: str = "Pruned {nodes} unused hypernodes and {vectors} unused vectors"
 LOG_LEAD_TAKEN: str = "This worker runs the indexer"
+LOG_INDEX_REBUILT: str = (
+    "Search index is rebuilt: embedding model {old_model} -> {model},"
+    " {old_dimensions} -> {dimensions} dimensions, {count} records are queued"
+)
 LOG_LEAD_LOST: str = "This worker lost the indexer lead, it tries to take it again"
 LOG_LEADER_STALLED: str = (
     "Search index is not being updated: worker {pid} holds the indexer lead"
@@ -67,6 +71,8 @@ class Indexer:
         graph: GraphStore,
         vectors: PgVectorStore,
         settings: IndexerSettings,
+        model_name: str,
+        dimensions: int,
         clock: Callable[[], float] = time.monotonic,
         beat: Callable[[], None] = lambda: None,
     ) -> None:
@@ -76,6 +82,8 @@ class Indexer:
             index: builds and stores the facts.
             graph: pruned of unused hypernodes.
             vectors: pruned of unused vectors.
+            model_name: name of the configured embedding model, as stored with each vector.
+            dimensions: vector size of the configured embedding model.
             clock: seconds for the stalled leader report and the prune times.
             beat: tells the worker's heartbeat that the indexer is alive.
         """
@@ -84,6 +92,8 @@ class Indexer:
         self.graph: GraphStore = graph
         self.vectors: PgVectorStore = vectors
         self.settings: IndexerSettings = settings
+        self.model_name: str = model_name
+        self.dimensions: int = dimensions
         self.clock: Callable[[], float] = clock
         self.beat: Callable[[], None] = beat
         self.leader_pid: int | None = None
@@ -144,11 +154,12 @@ class Indexer:
             await _discard_connection(connection)
 
     async def start_leading(self) -> None:
-        """Runs once after this worker takes the lead, before the first round.
+        """Rebuilds the index if the embedding model or vector size changed.
 
-        Empty for now. Re-embedding after an embedding model change goes here: compare the configured model with
-        the model of the stored vectors and enqueue all records on a change.
+        Raises:
+            LeadLostError: this worker no longer leads. Nothing is changed.
         """
+        await self._beat_while(self._migrate_vectors())
 
     async def run_round(self) -> int:
         """Indexes the records of the oldest queue rows one at a time and returns the count of records indexed.
@@ -267,6 +278,31 @@ class Indexer:
             await asyncio.gather(task, return_exceptions=True)
             raise
         return task.result()
+
+    async def _migrate_vectors(self) -> None:
+        async with get_transaction(self.queue.sessions, None) as tx:
+            await self._check_lead(tx)
+            old_model: str | None = await self.vectors.get_stored_model(tx)
+            old_dimensions: int = await self.vectors.get_dimensions(tx)
+            if old_dimensions == self.dimensions and old_model in (
+                None,
+                self.model_name,
+            ):
+                return
+            await self.vectors.delete_all_vectors(tx)
+            if old_dimensions != self.dimensions:
+                await self.vectors.set_dimensions(self.dimensions, tx)
+            await self.queue.clear_errors(tx)
+            count: int = await self.queue.enqueue_all_records(tx)
+        logger.warning(
+            LOG_INDEX_REBUILT.format(
+                old_model=old_model,
+                model=self.model_name,
+                old_dimensions=old_dimensions,
+                dimensions=self.dimensions,
+                count=count,
+            )
+        )
 
     async def _prune_after_lead_check(self) -> tuple[int, int]:
         """Returns the counts of pruned hypernodes and vectors.

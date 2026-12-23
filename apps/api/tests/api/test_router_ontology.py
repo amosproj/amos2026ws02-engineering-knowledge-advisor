@@ -9,7 +9,6 @@ CLASS_KEYS: set[str] = {
     "displayName",
     "comment",
     "record",
-    "anchor",
     "file",
     "guideline",
     "extractable",

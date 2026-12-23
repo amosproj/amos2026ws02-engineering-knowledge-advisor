@@ -55,7 +55,6 @@ class FactRow:
 
     Attributes:
         record_id: record fact was derived from.
-        anchor_id: anchor record's id the fact is about, or ``None``.
         lane: see ``Lane`` class.
         text: what the LLM receives when this fact is used as context.
         sort_key: content hash for deterministic candidate fact selection, set cover's last tie-break when coverage and pair count are equal.
@@ -63,7 +62,6 @@ class FactRow:
     """
 
     record_id: str
-    anchor_id: str | None
     lane: Lane
     text: str
     sort_key: str
@@ -77,7 +75,6 @@ class FactView:
     Attributes:
         id: fact id.
         record_id: record fact was derived from.
-        anchor_id: anchor record's id the fact is about, or ``None``.
         pairs: fact's ``"key": value`` pairings in order.
         text: what the LLM receives when this fact is used as context.
         sort_key: stable tie-break key for fact selection.
@@ -85,7 +82,6 @@ class FactView:
 
     id: int
     record_id: str
-    anchor_id: str | None
     pairs: tuple[tuple[str, str], ...]
     text: str
     sort_key: str = ""

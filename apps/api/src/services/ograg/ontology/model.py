@@ -32,7 +32,6 @@ class Ontology:
     Attributes:
         classes: class names.
         properties: (domain class, property name) -> property
-        anchor_class: the class marked ``"og:anchor": true`` facts belong to.
         version: content hash of ontology, records store version they were validated with.
         record_classes: classes marked ``"og:record": true``.
         extractable_classes: record classes marked ``"og:extractable": true``, document import extracts only these (none marked => nothing extracted).
@@ -43,7 +42,6 @@ class Ontology:
 
     classes: set[str]
     properties: dict[tuple[str, str], Property]
-    anchor_class: str
     version: str = ""
     record_classes: list[str] = field(default_factory=list)
     extractable_classes: list[str] = field(default_factory=list)
@@ -78,13 +76,12 @@ class Ontology:
         Raises:
             OntologyError: ontology is malformed:
                 - ``@graph`` is not a list of objects, or an annotation's value has a wrong type
-                - not exactly one class marked as anchor
-                - anchor or extractable class is not a record
+                - extractable class is not a record
                 - property has unknown domain, range or search mode
                 - ``og:edgeType`` is not on a link, names an unknown edge type, or ``og:parentLink`` is still used
                 - ``parent`` edges lead back to their own class through other classes
                 - a property is defined twice for one class, or its domain is not a class or a list of classes
-                - ``og:guideline`` is not on a record class or is on the anchor.
+                - ``og:guideline`` is not on a record class.
                 - ``og:file`` is not on a record class
                 - ``og:deleteWithParent`` is not on a ``parent`` edge
                 - ``og:maxPerParent`` is not on a ``parent`` edge, or not a positive integer
@@ -93,7 +90,6 @@ class Ontology:
         return cls(
             classes=declared.classes,
             properties=declared.properties,
-            anchor_class=declared.anchor_classes[0],
             version=get_version(document),
             record_classes=declared.record_classes,
             extractable_classes=declared.extractable_classes,
@@ -240,7 +236,6 @@ class Ontology:
             display_name=label.display_name,
             comment=label.comment,
             record=cls in self.record_classes,
-            anchor=cls == self.anchor_class,
             file=cls in self.file_classes,
             guideline=cls in self.guideline_classes,
             extractable=cls in self.extractable_classes,

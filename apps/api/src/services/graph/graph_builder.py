@@ -16,7 +16,7 @@ from services import (
     SearchMode,
     VectorKind,
 )
-from services.ograg.ontology import Ontology, Property
+from services.ograg.ontology import Ontology
 from services.ograg.ontology.property import EnumEntry
 
 VECTOR_SEPARATOR: str = "\x00"
@@ -100,7 +100,6 @@ class GraphBuilder:
         return (
             FactRow(
                 record_id=record.id,
-                anchor_id=self._get_anchor_id(record),
                 lane=self.ontology.get_lane(record.graph),
                 text=text,
                 sort_key=uuid5(NAMESPACE_URL, text).hex,
@@ -178,21 +177,6 @@ class GraphBuilder:
                         )
                     )
         return property_pairs
-
-    def _get_anchor_id(self, record: Record) -> str | None:
-        if record.cls == self.ontology.anchor_class:
-            return record.id
-        for link in record.links:
-            prop: Property | None = self.ontology.properties.get(
-                (record.cls, link.property_name)
-            )
-            if (
-                prop
-                and prop.is_parent_link
-                and prop.range == self.ontology.anchor_class
-            ):
-                return link.target_id
-        return None
 
     def _vector_id(self, text: str) -> UUID:
         return uuid5(

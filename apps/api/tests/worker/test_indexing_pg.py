@@ -10,7 +10,12 @@ from typing import Any
 
 import numpy as np
 import pytest
-from fakes import FixedEmbeddingService, WaitingEmbeddingService, load_ontology
+from fakes import (
+    EMBEDDING_MODEL_NAME,
+    FixedEmbeddingService,
+    WaitingEmbeddingService,
+    load_ontology,
+)
 from helpers import (
     get_fact_record_ids,
     get_fact_text,
@@ -25,6 +30,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
 )
 
+from config.embedding import EMBEDDING_DIMENSIONS
 from config.settings import IndexerSettings
 from db import HypernodeModel, IndexQueueModel, VectorModel, WorkerTask
 from db.session import create_read_committed_sessionmaker, create_sessionmaker
@@ -54,6 +60,8 @@ MACHINE_ID: str = "RC-01"
 GROUP_ID: str = "AG-1"
 ITEM_ID: str = "KI-9"
 SECOND_ITEM_ID: str = "KI-10"
+OTHER_MODEL_NAME: str = "test:other-embeddings"
+DIMENSIONS: int = EMBEDDING_DIMENSIONS
 NEW_GROUP_NAME: str = "Output tray"
 BROKEN: str = "BROKEN"
 ERROR_BROKEN: str = "cannot embed a BROKEN text"
@@ -163,6 +171,8 @@ async def create_bench(
     clock: Callable[[], float] = time.monotonic,
     indexer_class: type[Indexer] = Indexer,
     lead: bool = True,
+    model_name: str = EMBEDDING_MODEL_NAME,
+    dimensions: int = DIMENSIONS,
 ) -> Bench:
     """A bench whose indexer takes the lead if ``lead`` is set. The indexer reads committed data, as in the worker."""
     sessions: async_sessionmaker[AsyncSession] = create_read_committed_sessionmaker(
@@ -186,7 +196,7 @@ async def create_bench(
         queue,
     )
     indexer: Indexer = indexer_class(
-        queue, index, graph, vectors, SETTINGS, clock=clock
+        queue, index, graph, vectors, SETTINGS, model_name, dimensions, clock=clock
     )
     if isinstance(indexer, CountingIndexer):
         indexer.calls = []
@@ -656,5 +666,139 @@ def test_a_slow_round_beats_the_heartbeat(monkeypatch: pytest.MonkeyPatch):
                 embeddings.released.set()
 
             assert await round_task == 3
+
+    run_async(check)
+
+
+class OtherModelEmbeddingService(FixedEmbeddingService):
+    name: str = OTHER_MODEL_NAME
+
+
+async def get_vector_models(bench: Bench) -> set[str]:
+    async with bench.sessions() as session:
+        return set(await session.scalars(select(VectorModel.model)))
+
+
+async def get_queued_record_ids(bench: Bench) -> set[str]:
+    return {row.record_id for row in await get_rows(bench)}
+
+
+async def get_column_dimensions(bench: Bench) -> int:
+    async with bench.sessions() as session:
+        return await PgVectorStore(bench.sessions).get_dimensions(session)
+
+
+async def count_hypernodes_without_vectors(bench: Bench) -> int:
+    async with bench.sessions() as session:
+        vector_ids = select(VectorModel.id)
+        return (
+            await session.execute(
+                select(func.count())
+                .select_from(HypernodeModel)
+                .where(
+                    HypernodeModel.key_vid.not_in(vector_ids)
+                    | HypernodeModel.value_vid.not_in(vector_ids)
+                )
+            )
+        ).scalar_one()
+
+
+async def create_indexed_bench(engine: AsyncEngine) -> Bench:
+    """A bench whose records are indexed with the test model, its lead dropped for the next bench."""
+    bench: Bench = await create_bench(engine)
+    await save_tree(bench, GOOD_ITEM)
+    assert await bench.indexer.run_round() == 3
+    await bench.indexer.drop_lead()
+    return bench
+
+
+def test_a_new_embedding_model_rebuilds_the_index_with_its_vectors():
+    async def check() -> None:
+        async with open_tables_dropping_leads() as engine:
+            await create_indexed_bench(engine)
+            bench: Bench = await create_bench(
+                engine, OtherModelEmbeddingService(), model_name=OTHER_MODEL_NAME
+            )
+
+            assert await get_vector_models(bench) == set()
+            assert await get_queued_record_ids(bench) == {
+                MACHINE_ID,
+                GROUP_ID,
+                ITEM_ID,
+            }
+            assert not await bench.index.is_index_complete()
+            assert await bench.indexer.run_round() == 3
+            assert await get_vector_models(bench) == {OTHER_MODEL_NAME}
+            assert await count_hypernodes_without_vectors(bench) == 0
+            assert await bench.index.is_index_complete()
+
+    run_async(check)
+
+
+def test_the_same_embedding_model_keeps_the_vectors_and_queues_nothing():
+    async def check() -> None:
+        async with open_tables_dropping_leads() as engine:
+            await create_indexed_bench(engine)
+            bench: Bench = await create_bench(engine)
+
+            assert await get_vector_models(bench) == {EMBEDDING_MODEL_NAME}
+            assert await get_rows(bench) == []
+
+    run_async(check)
+
+
+def test_a_new_vector_size_changes_the_vector_column():
+    async def check() -> None:
+        async with open_tables_dropping_leads() as engine:
+            await create_indexed_bench(engine)
+            dimensions: int = DIMENSIONS + 1
+            bench: Bench = await create_bench(engine, dimensions=dimensions)
+
+            assert await get_column_dimensions(bench) == dimensions
+            assert await get_vector_models(bench) == set()
+            assert await get_queued_record_ids(bench) == {
+                MACHINE_ID,
+                GROUP_ID,
+                ITEM_ID,
+            }
+
+    run_async(check)
+
+
+def test_a_new_vector_size_without_vectors_queues_all_records():
+    async def check() -> None:
+        async with open_tables_dropping_leads() as engine:
+            indexed: Bench = await create_indexed_bench(engine)
+            async with indexed.sessions() as session, session.begin():
+                await session.execute(delete(VectorModel))
+            dimensions: int = DIMENSIONS + 1
+            bench: Bench = await create_bench(engine, dimensions=dimensions)
+
+            assert await get_column_dimensions(bench) == dimensions
+            assert await get_queued_record_ids(bench) == {
+                MACHINE_ID,
+                GROUP_ID,
+                ITEM_ID,
+            }
+
+    run_async(check)
+
+
+def test_a_new_embedding_model_clears_the_errors_and_indexes_failed_records():
+    async def check() -> None:
+        async with open_tables_dropping_leads() as engine:
+            failing: Bench = await create_bench(engine, BrokenTextEmbeddingService())
+            await save_tree(failing, BROKEN_ITEM)
+            await failing.indexer.run_round()
+            assert ITEM_ID in {row.record_id for row in await get_rows(failing)}
+            await failing.indexer.drop_lead()
+            bench: Bench = await create_bench(
+                engine, OtherModelEmbeddingService(), model_name=OTHER_MODEL_NAME
+            )
+
+            assert all(row.last_error is None for row in await get_rows(bench))
+            assert await bench.indexer.run_round() == 3
+            assert ITEM_ID in await get_fact_record_ids(bench.sessions)
+            assert await get_rows(bench) == []
 
     run_async(check)

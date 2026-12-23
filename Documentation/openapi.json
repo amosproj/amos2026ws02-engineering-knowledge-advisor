@@ -37,7 +37,7 @@
           "records"
         ],
         "summary": "Post Record",
-        "description": "Creates a record with a generated id. Links hold target ids.\n\n``@type`` defaults to anchor class. A sent ``@id`` is ignored.",
+        "description": "Creates a record with a generated id. Links hold target ids.\n\nA sent ``@id`` is ignored.",
         "operationId": "post_record_api_v1_records_post",
         "requestBody": {
           "required": true,
@@ -187,7 +187,7 @@
           "records"
         ],
         "summary": "Put Record",
-        "description": "PUTs a record. Links hold target ids.\n\n``@type`` defaults to anchor class.\n``@id`` is ``record_id``.\nLink targets must already exist.",
+        "description": "PUTs a record. Links hold target ids.\n\n``@id`` is ``record_id``.\nLink targets must already exist.",
         "operationId": "put_record_api_v1_records__recordId__put",
         "parameters": [
           {
@@ -1403,7 +1403,6 @@
                           "number": 1,
                           "recordId": "AG-IT-003",
                           "cls": "AssemblyGroup",
-                          "anchorId": "AG-IT-003",
                           "text": "AG-IT-003: AssemblyGroup identifier: AG-IT-003; AssemblyGroup name: Input tray; AssemblyProperties sizeX: 0.8 | definedIn: Machine name: Robot cell",
                           "cited": false
                         },
@@ -1411,7 +1410,6 @@
                           "number": 2,
                           "recordId": "KI-1",
                           "cls": "KnowledgeItem",
-                          "anchorId": "AG-IT-003",
                           "text": "AG-IT-003: KnowledgeItem statement: Chamfer the nest edges by 0.5 mm because anodised parts jam on sharp edges. | appliesTo: AssemblyGroup name: Input tray | definedIn: Machine name: Robot cell",
                           "cited": true
                         }
@@ -1429,7 +1427,6 @@
                           "number": 1,
                           "recordId": "AG-IT-003",
                           "cls": "AssemblyGroup",
-                          "anchorId": "AG-IT-003",
                           "text": "AG-IT-003: AssemblyGroup identifier: AG-IT-003; AssemblyGroup name: Input tray; AssemblyProperties sizeX: 0.8 | definedIn: Machine name: Robot cell",
                           "cited": false
                         }
@@ -1447,7 +1444,6 @@
                           "number": 1,
                           "recordId": "AG-IT-003",
                           "cls": "AssemblyGroup",
-                          "anchorId": "AG-IT-003",
                           "text": "AG-IT-003: AssemblyGroup identifier: AG-IT-003; AssemblyGroup name: Input tray; AssemblyProperties sizeX: 0.8 | definedIn: Machine name: Robot cell",
                           "cited": false
                         },
@@ -1455,7 +1451,6 @@
                           "number": 2,
                           "recordId": "KI-1",
                           "cls": "KnowledgeItem",
-                          "anchorId": "AG-IT-003",
                           "text": "AG-IT-003: KnowledgeItem statement: Chamfer the nest edges by 0.5 mm because anodised parts jam on sharp edges. | appliesTo: AssemblyGroup name: Input tray | definedIn: Machine name: Robot cell",
                           "cited": false
                         }
@@ -1565,18 +1560,6 @@
             "title": "Cls",
             "description": "Class of the record."
           },
-          "anchorId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Anchorid",
-            "description": "Anchor the fact is about, null if none."
-          },
           "text": {
             "type": "string",
             "title": "Text",
@@ -1593,7 +1576,6 @@
           "number",
           "recordId",
           "cls",
-          "anchorId",
           "text",
           "cited"
         ],
@@ -1863,11 +1845,6 @@
             "title": "Record",
             "description": "Whether stored as records."
           },
-          "anchor": {
-            "type": "boolean",
-            "title": "Anchor",
-            "description": "Whether class search results are grouped by this class."
-          },
           "file": {
             "type": "boolean",
             "title": "File",
@@ -1897,7 +1874,6 @@
           "displayName",
           "comment",
           "record",
-          "anchor",
           "file",
           "guideline",
           "extractable",
@@ -2243,16 +2219,9 @@
       "RecordNode": {
         "properties": {
           "@type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
             "title": "@Type",
-            "description": "Record class. Defaults to anchor class."
+            "description": "Record class."
           },
           "@id": {
             "anyOf": [
@@ -2269,6 +2238,9 @@
         },
         "additionalProperties": true,
         "type": "object",
+        "required": [
+          "@type"
+        ],
         "title": "RecordNode",
         "description": "JSON-LD node of a record class. Properties as defined by the ontology. Links hold target ids.\nEvery property besides ``@type`` and ``@id`` is kept as sent."
       },
