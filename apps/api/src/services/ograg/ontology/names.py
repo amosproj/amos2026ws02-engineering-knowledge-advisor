@@ -8,7 +8,7 @@ Class annotations:
 Property annotations:
 - ``og:required``: at least one value must remain after validation
 - ``og:multiValue``: values must be supplied as a list
-- ``og:identity``: copied as context into facts of records that link to it
+- ``og:identity``: copied as context into facts of records that link to it, only if it has ``og:search``
 - ``og:edgeType``: ``parent`` (link to record's parent, losing last one marks record for review) or ``simple`` (default)
 - ``og:deleteWithParent``: whether deleting parent deletes the record too (``parent`` edge)
 - ``og:maxPerParent``: most records of the class one parent may have through this link (``parent`` edge)
