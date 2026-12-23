@@ -30,7 +30,7 @@ import { MachineViewerArea } from './components/machine-viewer-area'
 import { PartPanel } from './components/part-panel'
 import { PartTabs } from './components/part-tabs'
 import { useKnowledgeDraftPartIds } from './hooks/use-knowledge-drafts'
-import { NO_INSET_STORE, useMachineDesktopLayout } from './hooks/use-machine-desktop-layout'
+import { useMachineDesktopLayout } from './hooks/use-machine-desktop-layout'
 import {
     indexAssembly,
     isWithin,
@@ -40,6 +40,7 @@ import {
     type AssemblyNode,
 } from './models/assembly-tree-model'
 import { knowledgeDraftPartIds } from './models/knowledge-draft-model'
+import { createInsetStore } from './utils/inset-store'
 import {
     activatePartTab,
     closePartTab,
@@ -94,6 +95,9 @@ function MachineView({ machineId }: { machineId: string }) {
         useMachineDesktopLayout()
     const [drawer, setDrawer] = useState<MachineDrawer>(
         isMobile && part !== undefined ? 'details' : null,
+    )
+    const [mobileInsetStore] = useState(() =>
+        createInsetStore({ left: 0, right: 0, top: 0, bottom: 0 }),
     )
 
     const [syncedPart, setSyncedPart] = useState(part)
@@ -290,6 +294,7 @@ function MachineView({ machineId }: { machineId: string }) {
             .find((found) => found !== undefined)
         if (!node) return
         open(node, false)
+        if (settings.focusOnSelect) frame(node)
         treeRef.current?.reveal(node.id)
         if (!isMobile) revealTree()
     }
@@ -352,7 +357,7 @@ function MachineView({ machineId }: { machineId: string }) {
         <div ref={containerRef} className="relative flex-1 overflow-hidden">
             <MachineViewerArea
                 machine={machine.data}
-                insetStore={isMobile ? NO_INSET_STORE : insetStore}
+                insetStore={isMobile ? mobileInsetStore : insetStore}
                 view={view}
                 frameRequest={frameRequest}
                 onPick={pickInView}
@@ -365,6 +370,7 @@ function MachineView({ machineId }: { machineId: string }) {
                     drawer={shownDrawer}
                     selected={selected}
                     tree={treeArea}
+                    insetStore={mobileInsetStore}
                     details={(onChange) => (selected ? details(selected, false, onChange) : null)}
                     onDrawerChange={setDrawer}
                 />

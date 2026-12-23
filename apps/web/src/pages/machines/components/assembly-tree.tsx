@@ -19,7 +19,6 @@ import {
 
 import {
     ancestorIds,
-    isWithin,
     visibleRows,
     type AssemblyIndex,
     type AssemblyNode,
@@ -31,11 +30,20 @@ export type TreeAction =
 
 export type AssemblyTreeHandle = { reveal: (id: string) => void }
 
-function scrollToRow(tree: HTMLElement | null, id: string) {
-    tree?.querySelector(`[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' })
-}
-
 type HiddenState = 'self' | 'inherited' | undefined
+const ROW_HEIGHT = 28
+const OVERSCAN_ROWS = 8
+const ROW_SCROLL_MARGIN = 8
+
+function scrollRowIntoView(viewport: HTMLElement, index: number) {
+    const top = index * ROW_HEIGHT
+    const bottom = top + ROW_HEIGHT
+    const visibleBottom = viewport.scrollTop + viewport.clientHeight - ROW_SCROLL_MARGIN
+    if (top < viewport.scrollTop) viewport.scrollTop = top
+    else if (bottom > visibleBottom) {
+        viewport.scrollTop = bottom - viewport.clientHeight + ROW_SCROLL_MARGIN
+    }
+}
 
 type AssemblyTreeProps = {
     ref?: React.Ref<AssemblyTreeHandle>
@@ -62,6 +70,10 @@ export function AssemblyTree({
 }: AssemblyTreeProps) {
     const { root, parentIds, inModel } = tree
     const treeRef = useRef<HTMLDivElement>(null)
+    const viewportRef = useRef<HTMLElement | null>(null)
+    const pendingFocusId = useRef<string | undefined>(undefined)
+    const pendingRevealId = useRef<string | undefined>(undefined)
+    const [viewport, setViewport] = useState({ top: 0, height: 0 })
     const [expandedIds, setExpandedIds] = useState(
         () => new Set([root.id, ...(selectedId ? ancestorIds(parentIds, selectedId) : [])]),
     )
@@ -75,15 +87,72 @@ export function AssemblyTree({
         reveal(id) {
             setExpandedIds((previous) => new Set([...previous, ...ancestorIds(parentIds, id)]))
             setFocusedId(id)
-            requestAnimationFrame(() => scrollToRow(treeRef.current, id))
+            pendingRevealId.current = id
         },
     }))
 
     useEffect(() => {
-        if (visible && selectedId) scrollToRow(treeRef.current, selectedId)
-    }, [selectedId, visible])
+        const treeElement = treeRef.current
+        const element =
+            treeElement?.closest<HTMLElement>('[data-slot="scroll-area-viewport"]') ??
+            treeElement?.parentElement
+        if (!element) return
+        viewportRef.current = element
+        const update = () => {
+            const top = Math.floor(element.scrollTop / ROW_HEIGHT) * ROW_HEIGHT
+            const height = element.clientHeight
+            setViewport((current) =>
+                current.top === top && current.height === height ? current : { top, height },
+            )
+        }
+        update()
+        element.addEventListener('scroll', update, { passive: true })
+        const observer = new ResizeObserver(update)
+        observer.observe(element)
+        return () => {
+            element.removeEventListener('scroll', update)
+            observer.disconnect()
+        }
+    }, [])
     const rows = useMemo(() => visibleRows(root, expandedIds), [root, expandedIds])
-    const tabStopId = rows.some((row) => row.node.id === focusedId) ? focusedId : root.id
+    const rowsRef = useRef(rows)
+    useEffect(() => {
+        rowsRef.current = rows
+    }, [rows])
+    const startIndex = Math.max(0, Math.floor(viewport.top / ROW_HEIGHT) - OVERSCAN_ROWS)
+    const endIndex = Math.min(
+        rows.length,
+        Math.ceil((viewport.top + viewport.height) / ROW_HEIGHT) + OVERSCAN_ROWS,
+    )
+    const renderedRows = rows.slice(startIndex, endIndex)
+
+    useEffect(() => {
+        const revealId = pendingRevealId.current
+        if (revealId) {
+            const index = rows.findIndex((row) => row.node.id === revealId)
+            if (index >= 0) {
+                viewportRef.current?.scrollTo({ top: index * ROW_HEIGHT, behavior: 'instant' })
+                pendingRevealId.current = undefined
+            }
+        }
+        const focusId = pendingFocusId.current
+        if (focusId && renderedRows.some((row) => row.node.id === focusId)) {
+            treeRef.current
+                ?.querySelector<HTMLElement>(`[data-id="${CSS.escape(focusId)}"]`)
+                ?.focus()
+            pendingFocusId.current = undefined
+        }
+    }, [rows, renderedRows])
+
+    useEffect(() => {
+        if (!visible || !selectedId) return
+        const index = rowsRef.current.findIndex((row) => row.node.id === selectedId)
+        if (index < 0 || !viewportRef.current) return
+        scrollRowIntoView(viewportRef.current, index)
+    }, [selectedId, visible])
+    const tabStopId = renderedRows.some((row) => row.node.id === focusedId)
+        ? focusedId
+        : (renderedRows[0]?.node.id ?? root.id)
 
     const setExpanded = (id: string, expanded: boolean) =>
         setExpandedIds((previous) => {
@@ -96,9 +165,17 @@ export function AssemblyTree({
     const focusRow = (row: TreeRow | undefined) => {
         if (!row) return
         setFocusedId(row.node.id)
-        treeRef.current
-            ?.querySelector<HTMLElement>(`[data-id="${CSS.escape(row.node.id)}"]`)
-            ?.focus()
+        const index = rows.indexOf(row)
+        const element = treeRef.current?.querySelector<HTMLElement>(
+            `[data-id="${CSS.escape(row.node.id)}"]`,
+        )
+        if (element) {
+            if (viewportRef.current) scrollRowIntoView(viewportRef.current, index)
+            element.focus({ preventScroll: true })
+            return
+        }
+        pendingFocusId.current = row.node.id
+        if (viewportRef.current) scrollRowIntoView(viewportRef.current, index)
     }
 
     const openMenu = (node: AssemblyNode) => {
@@ -124,14 +201,28 @@ export function AssemblyTree({
             : null
 
     // Rows come after their parent, so each one inherits the state computed for it
-    const hiddenStates = new Map<string, HiddenState>()
-    for (const { node, parentId } of rows) {
-        const inherited = parentId !== undefined && hiddenStates.get(parentId) !== undefined
-        hiddenStates.set(
-            node.id,
-            hidden.has(node.id) ? 'self' : inherited ? 'inherited' : undefined,
-        )
-    }
+    const hiddenStates = useMemo(() => {
+        const states = new Map<string, HiddenState>()
+        for (const { node, parentId } of rows) {
+            const inherited = parentId !== undefined && states.get(parentId) !== undefined
+            states.set(node.id, hidden.has(node.id) ? 'self' : inherited ? 'inherited' : undefined)
+        }
+        return states
+    }, [rows, hidden])
+
+    // Build the isolated subtree once per isolation change. Walking each row's
+    // ancestors separately makes this render cost grow with both width and depth.
+    const isolatedIds = useMemo(() => {
+        if (!isolatedId) return undefined
+        const ids = new Set<string>()
+        const visit = (node: AssemblyNode) => {
+            ids.add(node.id)
+            node.children.forEach(visit)
+        }
+        const isolatedNode = tree.byId.get(isolatedId)
+        if (isolatedNode) visit(isolatedNode)
+        return ids
+    }, [isolatedId, tree.byId])
 
     const toggleHidden = (node: AssemblyNode) =>
         onAction(node, hiddenStates.get(node.id) ? 'show' : 'hide')
@@ -189,14 +280,15 @@ export function AssemblyTree({
 
     return (
         <div ref={treeRef} role="tree" aria-label="Assembly tree" className="text-sm">
-            {rows.map(({ node, parentId, level, position, setSize }, index) => {
+            <div aria-hidden="true" style={{ height: startIndex * ROW_HEIGHT }} />
+            {renderedRows.map(({ node, parentId, level, position, setSize }, offset) => {
+                const index = startIndex + offset
                 const hasChildren = node.children.length > 0
                 const expanded = expandedIds.has(node.id)
                 const selected = node.id === selectedId
                 const hiddenState = hiddenStates.get(node.id)
                 const isRoot = parentId === undefined
-                const isolatedOut =
-                    isolatedId !== undefined && !isWithin(parentIds, node.id, isolatedId)
+                const isolatedOut = isolatedIds !== undefined && !isolatedIds.has(node.id)
                 const nodeInModel = inModel.has(node.id)
                 return (
                     <div
@@ -218,7 +310,13 @@ export function AssemblyTree({
                             hiddenState && 'text-muted-foreground',
                             isolatedOut && 'opacity-40',
                         )}
-                        style={{ paddingLeft: `${(level - 1) * 0.75}rem` }}
+                        // Keep offscreen rows out of browser layout and paint work.
+                        // The fixed row height preserves the scroll track size.
+                        style={{
+                            paddingLeft: `${(level - 1) * 0.75}rem`,
+                            contentVisibility: 'auto',
+                            containIntrinsicSize: 'auto 28px',
+                        }}
                         onKeyDown={(event) => onKeyDown(event, index)}
                         onContextMenu={(event) => {
                             if (!event.currentTarget.contains(event.target as Node)) return
@@ -317,6 +415,10 @@ export function AssemblyTree({
                     </div>
                 )
             })}
+            <div
+                aria-hidden="true"
+                style={{ height: (rows.length - endIndex) * ROW_HEIGHT + ROW_SCROLL_MARGIN }}
+            />
         </div>
     )
 }

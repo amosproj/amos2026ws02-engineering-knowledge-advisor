@@ -54,11 +54,17 @@ export function DiscardAlert({
                         {description}
                     </p>
                 </div>
-                <div className="flex justify-end gap-2">
-                    <Button ref={focusRef} variant="outline" size="sm" onClick={onKeep}>
+                <div className="flex flex-wrap justify-end gap-2">
+                    <Button
+                        ref={focusRef}
+                        variant="outline"
+                        size="sm"
+                        className="grow"
+                        onClick={onKeep}
+                    >
                         Keep editing
                     </Button>
-                    <Button variant="destructive" size="sm" onClick={onDiscard}>
+                    <Button variant="destructive" size="sm" className="grow" onClick={onDiscard}>
                         Discard changes
                     </Button>
                 </div>

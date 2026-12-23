@@ -3,9 +3,11 @@ import { Vector3, type PerspectiveCamera, type Sphere } from 'three'
 
 import type { MouseAction } from '../models/mouse-profile-model'
 
-export type ViewInset = { left: number; right: number }
+export type ViewInset = { left: number; right: number; top: number; bottom: number }
 
 export type ViewSize = { width: number; height: number }
+
+type CenterOffset = { x: number; y: number }
 
 const { ACTION } = CameraControlsImpl
 // Pan shifts the view on screen without moving the orbit target: the model keeps rotating
@@ -18,6 +20,7 @@ const ACTIONS: Record<MouseAction, 0 | 1 | 8 | 16> = {
 }
 const ISOMETRIC = new Vector3(1, 0.8, 1).normalize()
 const FIT_MARGIN = 1.15
+const PART_FRAME_DISTANCE_SCALE = 2
 
 export function fitDistance(radius: number, fovDegrees: number, width: number, height: number) {
     const halfVertical = (fovDegrees * Math.PI) / 360
@@ -29,6 +32,7 @@ export class CameraRig {
     private sphere: Sphere | undefined
     private panSpeed = 1
     private readonly target = new Vector3()
+    private centerOffset: CenterOffset = { x: 0, y: 0 }
 
     private readonly controls: CameraControlsImpl
     private readonly camera: PerspectiveCamera
@@ -77,7 +81,8 @@ export class CameraRig {
     }
 
     frame(bounds: Sphere, inset: ViewInset, size: ViewSize) {
-        const distance = this.fitDistance(Math.max(bounds.radius, 1e-4), inset, size)
+        const distance =
+            this.fitDistance(Math.max(bounds.radius, 1e-4), inset, size) * PART_FRAME_DISTANCE_SCALE
         const position = this.camera
             .getWorldDirection(new Vector3())
             .negate()
@@ -86,13 +91,30 @@ export class CameraRig {
         this.lookAt(position, bounds.center, true, this.centerShift(distance, inset, size))
     }
 
+    recenter(inset: ViewInset, size: ViewSize) {
+        const next = this.centerShift(this.controls.distance, inset, size)
+        const current = this.controls.getFocalOffset(new Vector3(), true)
+        void this.controls.setFocalOffset(
+            current.x + next.x - this.centerOffset.x,
+            current.y + next.y - this.centerOffset.y,
+            current.z,
+            true,
+        )
+        this.centerOffset = next
+    }
+
     lookFrom(direction: Vector3) {
         const target = this.controls.getTarget(new Vector3(), true)
         const position = direction.clone().multiplyScalar(this.controls.distance).add(target)
-        this.lookAt(position, target, true)
+        this.lookAt(position, target, true, this.centerOffset)
     }
 
-    private lookAt(position: Vector3, target: Vector3, transition: boolean, shift = 0) {
+    private lookAt(
+        position: Vector3,
+        target: Vector3,
+        transition: boolean,
+        shift: CenterOffset = { x: 0, y: 0 },
+    ) {
         void this.controls.setLookAt(
             position.x,
             position.y,
@@ -102,14 +124,18 @@ export class CameraRig {
             target.z,
             transition,
         )
-        void this.controls.setFocalOffset(shift, 0, 0, transition)
+        void this.controls.setFocalOffset(shift.x, shift.y, 0, transition)
+        this.centerOffset = shift
         this.controls.normalizeRotations()
     }
 
     private centerShift(distance: number, inset: ViewInset, size: ViewSize) {
         const worldPerPixel =
             (2 * distance * Math.tan((this.camera.fov * Math.PI) / 360)) / size.height
-        return ((inset.right - inset.left) / 2) * worldPerPixel
+        return {
+            x: ((inset.right - inset.left) / 2) * worldPerPixel,
+            y: ((inset.bottom - inset.top) / 2) * worldPerPixel,
+        }
     }
 
     private fitDistance(radius: number, inset: ViewInset, size: ViewSize) {
