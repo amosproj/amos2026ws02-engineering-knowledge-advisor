@@ -3,21 +3,23 @@ from collections.abc import Awaitable, Callable
 from pydantic_core import to_json
 
 from services import EmbeddingError, Retrieval, Tool, ToolDefinition, ToolError
+from services.harness.tools.common.names import FACT_CITE_TAG, ToolArgument, ToolName
 from services.json_types import JsonObject, JsonValue
 
 RETRIEVE_FACTS_INSTRUCTIONS: str = (
-    "Cite every fact from retrieve_facts you use with <fact-cite>id</fact-cite>"
-    " right after the sentence that uses it, one tag per fact. Only cite fact ids"
-    " returned by retrieve_facts, never record ids."
+    f"Cite every fact from {ToolName.RETRIEVE_FACTS} you use with"
+    f" <{FACT_CITE_TAG}>id</{FACT_CITE_TAG}> right after the sentence that uses it,"
+    f" one tag per fact. Only cite fact ids returned by {ToolName.RETRIEVE_FACTS},"
+    " never record ids."
 )
-INVALID_QUERY: str = "query must be a non-empty string"
+INVALID_QUERY: str = f"{ToolArgument.QUERY} must be a non-empty string"
 SEARCH_UNAVAILABLE: str = (
     "Search is unavailable right now, try again later. Answer without stored"
     " knowledge and say so."
 )
 
 RETRIEVE_FACTS: ToolDefinition = ToolDefinition(
-    name="retrieve_facts",
+    name=ToolName.RETRIEVE_FACTS,
     description=(
         "Searches the stored knowledge about machines, assembly groups, parts and"
         " knowledge items by meaning and by spelling. Returns facts, each with its"
@@ -25,17 +27,17 @@ RETRIEVE_FACTS: ToolDefinition = ToolDefinition(
         " complete. An empty list means no indexed fact"
         " is close to the query. With index_complete false, relevant knowledge may"
         " not be indexed yet. Use it to search stored knowledge by meaning. For a"
-        " known record id use get_record instead."
+        f" known record id use {ToolName.GET_RECORD} instead."
     ),
     input_schema={
         "type": "object",
         "properties": {
-            "query": {
+            ToolArgument.QUERY: {
                 "type": "string",
                 "description": "What to search for, in the words of the question.",
             }
         },
-        "required": ["query"],
+        "required": [ToolArgument.QUERY],
         "additionalProperties": False,
     },
 )
@@ -59,7 +61,7 @@ class RetrieveFactsTool(Tool):
         return RETRIEVE_FACTS_INSTRUCTIONS
 
     async def run(self, arguments: JsonObject) -> str:
-        query: JsonValue = arguments.get("query")
+        query: JsonValue = arguments.get(ToolArgument.QUERY)
         if not isinstance(query, str) or not query.strip():
             raise ToolError(INVALID_QUERY)
         index_complete: bool = await self._is_index_complete()

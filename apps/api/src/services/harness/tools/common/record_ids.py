@@ -1,8 +1,11 @@
 from services import ToolError
+from services.harness.tools.common.names import ToolArgument
 from services.json_types import JsonObject, JsonValue
 
 MAX_RECORD_IDS: int = 20
-INVALID_RECORD_IDS: str = "record_ids must be a list of 1 to {max} non-empty record ids"
+INVALID_RECORD_IDS: str = (
+    f"{ToolArgument.RECORD_IDS} must be a list of 1 to {{max}} non-empty record ids"
+)
 
 RECORD_IDS_SCHEMA: JsonObject = {
     "type": "array",
@@ -14,7 +17,7 @@ RECORD_IDS_SCHEMA: JsonObject = {
 
 
 def parse_record_ids(arguments: JsonObject) -> list[str]:
-    value: JsonValue = arguments.get("record_ids")
+    value: JsonValue = arguments.get(ToolArgument.RECORD_IDS)
     if (
         not isinstance(value, list)
         or not 0 < len(value) <= MAX_RECORD_IDS

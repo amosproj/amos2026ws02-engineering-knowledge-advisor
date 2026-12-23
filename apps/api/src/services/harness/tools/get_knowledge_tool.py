@@ -8,6 +8,7 @@ from services import (
     ToolDefinition,
     ToolError,
 )
+from services.harness.tools.common.names import ToolArgument, ToolName
 from services.harness.tools.common.record_ids import RECORD_IDS_SCHEMA, parse_record_ids
 from services.json_types import JsonObject, JsonValue
 from services.records import Record
@@ -16,35 +17,37 @@ PAGE_SIZE: int = 50
 # Characters of knowledge items per result, low enough that several results fit into MAX_PROMPT_CHARACTERS.
 RESPONSE_BUDGET: int = 16_000
 INVALID_OFFSET: str = (
-    "offset must be a non-negative integer and needs exactly one record id"
+    f"{ToolArgument.OFFSET} must be a non-negative integer and needs exactly one"
+    " record id"
 )
 
 GET_KNOWLEDGE_DESCRIPTION: str = (
     "Returns every knowledge item stored directly on each record: a machine,"
     " an assembly group or an assembly instance. Items about an assembly"
     " group apply to all its instances and are not repeated on them. Use it"
-    " to read all that is known about a known record. Use retrieve_facts to"
-    " search by meaning. Returns at most {page_size} items per record with"
+    f" to read all that is known about a known record. Use {ToolName.RETRIEVE_FACTS}"
+    " to search by meaning. Returns at most {page_size} items per record with"
     " their total, fewer when the items are long. A record with next_offset has"
     " more items: to read them, call again with only that record id and"
-    " next_offset as offset, and only when the question needs them. not_found"
+    f" next_offset as {ToolArgument.OFFSET}, and only when the question needs them."
+    " not_found"
     " lists unknown ids."
 )
 
 GET_KNOWLEDGE: ToolDefinition = ToolDefinition(
-    name="get_knowledge",
+    name=ToolName.GET_KNOWLEDGE,
     description=GET_KNOWLEDGE_DESCRIPTION.format(page_size=PAGE_SIZE),
     input_schema={
         "type": "object",
         "properties": {
-            "record_ids": RECORD_IDS_SCHEMA,
-            "offset": {
+            ToolArgument.RECORD_IDS: RECORD_IDS_SCHEMA,
+            ToolArgument.OFFSET: {
                 "type": "integer",
                 "minimum": 0,
                 "description": "Items to skip, only with one record id. Default 0.",
             },
         },
-        "required": ["record_ids"],
+        "required": [ToolArgument.RECORD_IDS],
         "additionalProperties": False,
     },
 )
@@ -98,12 +101,12 @@ class GetKnowledgeTool(Tool):
 
 
 def _parse_offset(arguments: JsonObject, record_count: int) -> int:
-    value: JsonValue = arguments.get("offset", 0)
+    value: JsonValue = arguments.get(ToolArgument.OFFSET, 0)
     if (
         not isinstance(value, int)
         or isinstance(value, bool)
         or value < 0
-        or ("offset" in arguments and record_count != 1)
+        or (ToolArgument.OFFSET in arguments and record_count != 1)
     ):
         raise ToolError(INVALID_OFFSET)
     return value
