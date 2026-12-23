@@ -28,19 +28,19 @@
 
     {"@id": "og:identifier", "@type": "rdf:Property", "domain": "og:Machine", "range": "schema:Text", "displayName": "identifier", "comment": "Project or serial number of a machine.", "og:identity": true, "og:search": ["semantic", "lexical"]},
     {"@id": "og:identifier", "@type": "rdf:Property", "domain": "og:AssemblyGroup", "range": "schema:Text", "displayName": "identifier", "comment": "CAD definition name of an assembly group. The group identifier stays the same when the same CAD file is imported again.", "og:required": true, "og:identity": true, "og:search": ["semantic", "lexical"]},
-    {"@id": "og:name", "@type": "rdf:Property", "domain": ["og:Machine", "og:AssemblyGroup"], "range": "schema:Text", "og:required": true, "displayName": "name", "comment": "Name of the machine or assembly group.", "og:identity": true},
-    {"@id": "og:description", "@type": "rdf:Property", "domain": ["og:Machine", "og:AssemblyGroup"], "range": "schema:Text", "displayName": "description", "comment": "Free-text description of the machine or assembly group."},
+    {"@id": "og:name", "@type": "rdf:Property", "domain": ["og:Machine", "og:AssemblyGroup"], "range": "schema:Text", "og:required": true, "displayName": "name", "comment": "Name of the machine or assembly group.", "og:identity": true, "og:search": ["semantic", "lexical"]},
+    {"@id": "og:description", "@type": "rdf:Property", "domain": ["og:Machine", "og:AssemblyGroup"], "range": "schema:Text", "displayName": "description", "comment": "Free-text description of the machine or assembly group.", "og:search": ["semantic"]},
 
-    {"@id": "og:customer", "@type": "rdf:Property", "domain": "og:Machine", "range": "schema:Text", "displayName": "customer", "comment": "The customer the machine was built for."},
+    {"@id": "og:customer", "@type": "rdf:Property", "domain": "og:Machine", "range": "schema:Text", "displayName": "customer", "comment": "The customer the machine was built for.", "og:search": ["semantic"]},
 
     {"@id": "og:properties", "@type": "rdf:Property", "domain": "og:AssemblyGroup", "range": "og:AssemblyProperties", "displayName": "properties", "comment": "Further properties of the assembly group."},
     {"@id": "og:definedIn", "@type": "rdf:Property", "domain": "og:AssemblyGroup", "range": "og:Machine", "og:required": true, "displayName": "defined in", "comment": "The machine the assembly group is designed for.", "og:edgeType": "parent", "og:deleteWithParent": true},
 
-    {"@id": "og:sizeX", "@type": "rdf:Property", "domain": "og:AssemblyProperties", "range": "schema:Number", "displayName": "size x", "comment": "Size of the assembly group's bounding box along x, in meters."},
-    {"@id": "og:sizeY", "@type": "rdf:Property", "domain": "og:AssemblyProperties", "range": "schema:Number", "displayName": "size y", "comment": "Size of the assembly group's bounding box along y, in meters."},
-    {"@id": "og:sizeZ", "@type": "rdf:Property", "domain": "og:AssemblyProperties", "range": "schema:Number", "displayName": "size z", "comment": "Size of the assembly group's bounding box along z, in meters."},
+    {"@id": "og:sizeX", "@type": "rdf:Property", "domain": "og:AssemblyProperties", "range": "schema:Number", "displayName": "size x", "comment": "Size of the assembly group's bounding box along x, in meters.", "og:search": ["filter"]},
+    {"@id": "og:sizeY", "@type": "rdf:Property", "domain": "og:AssemblyProperties", "range": "schema:Number", "displayName": "size y", "comment": "Size of the assembly group's bounding box along y, in meters.", "og:search": ["filter"]},
+    {"@id": "og:sizeZ", "@type": "rdf:Property", "domain": "og:AssemblyProperties", "range": "schema:Number", "displayName": "size z", "comment": "Size of the assembly group's bounding box along z, in meters.", "og:search": ["filter"]},
 
-    {"@id": "og:name", "@type": "rdf:Property", "domain": "og:AssemblyInstance", "range": "schema:Text", "og:required": true, "displayName": "name", "comment": "Name of the instance, e.g. the CAD instance name G01_001:2.", "og:identity": true},
+    {"@id": "og:name", "@type": "rdf:Property", "domain": "og:AssemblyInstance", "range": "schema:Text", "og:required": true, "displayName": "name", "comment": "Name of the instance, e.g. the CAD instance name G01_001:2.", "og:identity": true, "og:search": ["semantic", "lexical"]},
     {"@id": "og:instanceOf", "@type": "rdf:Property", "domain": "og:AssemblyInstance", "range": "og:AssemblyGroup", "displayName": "instance of", "comment": "The assembly group placed by this instance. Deleting the group keeps its instances.", "og:edgeType": "parent"},
     {"@id": "og:rootOf", "@type": "rdf:Property", "domain": "og:AssemblyInstance", "range": "og:Machine", "displayName": "root of", "comment": "The machine whose top assembly instance this is. A machine has one.", "og:edgeType": "parent", "og:deleteWithParent": true, "og:maxPerParent": 1},
     {"@id": "og:partOf", "@type": "rdf:Property", "domain": "og:AssemblyInstance", "range": "og:AssemblyInstance", "displayName": "part of", "comment": "The assembly instance this one is placed in.", "og:edgeType": "parent", "og:deleteWithParent": true},
@@ -48,9 +48,9 @@
     {"@id": "og:path", "@type": "rdf:Property", "domain": "og:AssemblyInstance", "range": "schema:Text", "displayName": "path", "comment": "Instance names from the root of the assembly tree.", "og:search": ["lexical"], "og:identity": true},
 
     {"@id": "og:name", "@type": "rdf:Property", "domain": "og:CadFile", "range": "schema:Text", "og:required": true, "displayName": "name", "comment": "File name, e.g. RC-01.step.", "og:search": ["semantic", "lexical"]},
-    {"@id": "og:format", "@type": "rdf:Property", "domain": "og:CadFile", "range": "schema:Text", "og:required": true, "displayName": "format", "comment": "CAD system or file format, e.g. STEP or CATIA V5."},
+    {"@id": "og:format", "@type": "rdf:Property", "domain": "og:CadFile", "range": "schema:Text", "og:required": true, "displayName": "format", "comment": "CAD system or file format, e.g. STEP or CATIA V5.", "og:search": ["semantic"]},
     {"@id": "og:uri", "@type": "rdf:Property", "domain": "og:CadFile", "range": "schema:URL", "displayName": "uri", "comment": "Where the original file can be found.", "og:search": ["lexical"]},
-    {"@id": "og:timestamp", "@type": "rdf:Property", "domain": "og:CadFile", "range": "schema:DateTime", "displayName": "timestamp", "comment": "When the CAD file was created or exported."},
+    {"@id": "og:timestamp", "@type": "rdf:Property", "domain": "og:CadFile", "range": "schema:DateTime", "displayName": "timestamp", "comment": "When the CAD file was created or exported.", "og:search": ["semantic"]},
     {"@id": "og:partOf", "@type": "rdf:Property", "domain": "og:CadFile", "range": "og:Machine", "og:required": true, "displayName": "part of", "comment": "The machine the CAD file belongs to. A machine has one CAD file.", "og:edgeType": "parent", "og:deleteWithParent": true, "og:maxPerParent": 1},
 
     {"@id": "og:statement", "@type": "rdf:Property", "domain": ["og:KnowledgeItem", "og:Guideline"], "range": "schema:Text", "og:required": true, "displayName": "statement", "comment": "A self-contained engineering observation, requirement, decision or lesson learned.", "og:search": ["semantic", "lexical"]},
