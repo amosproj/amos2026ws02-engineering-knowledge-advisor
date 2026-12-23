@@ -230,7 +230,7 @@ class OgRagService:
     async def rebuild_index(self, tx: Tx | None = None) -> None:
         """Enqueues all stored records, so the indexer rebuilds the derived knowledge graph from them.
 
-        Use after deploying the index or changing the ontology/embedding model.
+        Use after deploying the index or changing the ontology.
         The record table remains the source of truth.
         """
         async with self.store.open_transaction(tx) as own:

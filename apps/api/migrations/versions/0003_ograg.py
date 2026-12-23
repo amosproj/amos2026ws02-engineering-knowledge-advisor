@@ -1,7 +1,7 @@
 """Creates OG-RAG hypergraph tables.
 
 Tables are derived from records.
-Changing the embedding size after the vector table has been created requires a migration for the vector column and its indexes.
+The worker changes the vector size of the vector column when it takes the indexer lead.
 
 Revision ID: 0003
 Revises: 0002
