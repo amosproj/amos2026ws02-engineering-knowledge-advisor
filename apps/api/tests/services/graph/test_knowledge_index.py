@@ -227,14 +227,12 @@ async def test_index_records_indexes_linked_records_and_parent_identity() -> Non
     assert [fact.record_id for fact in facts] == [GROUP_ID, ITEM_ID]
 
     group_fact, item_fact = facts
-    assert group_fact.anchor_id == GROUP_ID
     assert any(
         node.key == "AssemblyProperties sizeX"
         and node.value == "1.25"
         and node.value_vid is None
         for node in group_fact.nodes
     )
-    assert item_fact.anchor_id == GROUP_ID
     item_pairs: set[tuple[str, str]] = {
         (node.key, node.value) for node in item_fact.nodes
     }
@@ -291,14 +289,12 @@ async def test_retrieve_facts_includes_facts_sharing_identity_matches() -> None:
     first_fact = FactView(
         1,
         "AG-1",
-        "AG-1",
         ((node_one.key, node_one.value), (node_two.key, node_two.value)),
         "two semantic matches",
     )
     related_fact = FactView(
         2,
         "KI-1",
-        "AG-1",
         (
             (node_one.key, node_one.value),
             ("KnowledgeProperties statement", "Chamfer the nest."),
@@ -361,7 +357,7 @@ async def test_retrieve_facts_uses_qualified_lexical_matches() -> None:
     graph.hypernodes = [node]
     graph.lexical_hits = [(node, 0.95)]
     graph.facts_by_node = {node.id: [1]}
-    graph.facts[1] = FactView(1, "AG-1", "AG-1", ((node.key, node.value),), "AG-1")
+    graph.facts[1] = FactView(1, "AG-1", ((node.key, node.value),), "AG-1")
     vectors.search_hits = {
         VectorKind.VALUE: [(UUID("00000000-0000-0000-0000-000000000001"), 0.4)],
         VectorKind.KEY: [(UUID("00000000-0000-0000-0000-000000000002"), 0.3)],
@@ -402,8 +398,8 @@ async def test_retrieve_facts_breaks_equal_set_cover_ties_by_sort_key() -> None:
     graph.hypernodes = [node]
     graph.facts_by_node = {node.id: [1, 2]}
     graph.facts = {
-        1: FactView(1, "AG-1", None, ((node.key, node.value),), "later", "z-key"),
-        2: FactView(2, "KI-1", None, ((node.key, node.value),), "earlier", "a-key"),
+        1: FactView(1, "AG-1", ((node.key, node.value),), "later", "z-key"),
+        2: FactView(2, "KI-1", ((node.key, node.value),), "earlier", "a-key"),
     }
     vectors.search_hits = {VectorKind.VALUE: [(value_id, 0.9)]}
 

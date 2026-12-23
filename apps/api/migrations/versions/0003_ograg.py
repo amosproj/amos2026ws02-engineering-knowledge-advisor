@@ -1,7 +1,7 @@
 """Creates OG-RAG hypergraph tables.
 
 Tables are derived from records.
-Changing the embedding size after the vector table has been created requires a migration for the vector column and its indexes.
+The worker changes the vector size of the vector column when it takes the indexer lead.
 
 Revision ID: 0003
 Revises: 0002
@@ -83,7 +83,6 @@ def upgrade() -> None:
         "ograg_facts",
         sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
         sa.Column("record_id", sa.String(), nullable=False),
-        sa.Column("anchor_id", sa.String(), nullable=True),
         sa.Column("lane", sa.String(), nullable=False),
         sa.Column("sort_key", sa.String(), nullable=False),
         sa.Column("text", sa.Text(), nullable=False),

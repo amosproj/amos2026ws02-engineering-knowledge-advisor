@@ -6,7 +6,9 @@ from pydantic import BaseModel, Field, model_validator
 
 from services.json_types import JsonObject
 
+# Limit for all messages of one request together.
 MAX_PROMPT_CHARACTERS: int = 128_000
+# Limit for a single message, tool results included.
 MAX_MESSAGE_CHARACTERS: int = 32_000
 
 type MessageContent = Annotated[

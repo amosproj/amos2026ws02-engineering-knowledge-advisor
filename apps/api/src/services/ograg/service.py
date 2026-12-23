@@ -30,6 +30,7 @@ log = logging.getLogger(__name__)
 LINK_NOT_FOUND: str = "does not exist"
 LINK_WRONG_CLASS: str = "is a {cls}"
 ERROR_NOT_RECORD_CLASS: str = "a record must be one of {classes}, not {cls!r}"
+ERROR_TYPE_REQUIRED: str = f"a record needs {JSONLD_TYPE!r}, one of {{classes}}"
 ERROR_NO_PROPERTIES: str = "record has no {cls} properties"
 ERROR_IDENTITY_REQUIRED: str = "a {cls} needs a non-blank value in one of {prop_names}"
 ERROR_PARENT_LOOP: str = (
@@ -107,7 +108,7 @@ class OgRagService:
 
         Args:
             record_id: becomes the ``node``'s ``@id``.
-            node: JSON-LD node of a record class (``@type``, defaults to anchor class). Undefined properties are dropped. Links hold the target's id (or ``{"@id": ...}``).
+            node: JSON-LD node of a record class (``@type``). Undefined properties are dropped. Links hold the target's id (or ``{"@id": ...}``).
             tx: transaction, or ``None``.
             expected_versions: versions to match (``check_version``).
 
@@ -229,7 +230,7 @@ class OgRagService:
     async def rebuild_index(self, tx: Tx | None = None) -> None:
         """Enqueues all stored records, so the indexer rebuilds the derived knowledge graph from them.
 
-        Use after deploying the index or changing the ontology/embedding model.
+        Use after deploying the index or changing the ontology.
         The record table remains the source of truth.
         """
         async with self.store.open_transaction(tx) as own:
@@ -243,12 +244,16 @@ class OgRagService:
             return await write(own)
 
     def _get_record_class(self, node: Mapping[str, JsonValue]) -> str:
-        """Returns ``node``'s record class (defaults to anchor class).
+        """Returns ``node``'s record class.
 
         Raises:
-            RecordError: class is not a record class.
+            RecordError: ``@type`` is missing or not a record class.
         """
-        cls: str = get_type(node, self.ontology.anchor_class)
+        if JSONLD_TYPE not in node:
+            raise RecordError(
+                ERROR_TYPE_REQUIRED.format(classes=self.ontology.record_classes)
+            )
+        cls: str = get_type(node)
         if cls not in self.ontology.record_classes:
             raise RecordError(
                 ERROR_NOT_RECORD_CLASS.format(

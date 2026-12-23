@@ -19,6 +19,7 @@ import anyio
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from config.embedding import EMBEDDING_DIMENSIONS
 from config.settings import Settings, get_settings
 from db.session import (
     create_catalog_service,
@@ -34,6 +35,7 @@ from logger import logger
 from services import ConflictError, EmbeddingService
 from services.catalog import CatalogService
 from services.embedding.http_service import HttpEmbeddingService
+from services.embedding_service import MODEL_NAME
 from services.graph.graph_store import PgGraphStore
 from services.object_storage import ObjectStorageError
 from services.ograg.service import OgRagService
@@ -187,6 +189,8 @@ def _create_indexer(
         PgGraphStore(sessions),
         PgVectorStore(sessions),
         settings.indexer,
+        MODEL_NAME,
+        EMBEDDING_DIMENSIONS,
         beat=beat,
     )
 

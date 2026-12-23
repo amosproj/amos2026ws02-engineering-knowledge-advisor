@@ -22,7 +22,6 @@ from services.ograg.ontology.names import (
     LITERAL_RANGES,
     NUMBER_RANGES,
     OG_ALLOWED_VALUES,
-    OG_ANCHOR,
     OG_DELETE_WITH_PARENT,
     OG_EDGE_TYPE,
     OG_EXTRACTABLE,
@@ -65,10 +64,6 @@ ERROR_SEARCH_MODES_NOT_TEXTS: str = f"property {{domain}}.{{name}} needs a list 
 ERROR_ALLOWED_VALUES_NOT_LIST: str = f"property {{domain}}.{{name}} needs a non-empty list in {OG_ALLOWED_VALUES!r} or {ENUM!r}, found {{found!r}}"
 ERROR_DOCUMENT_NOT_OBJECT: str = "ontology file must hold a JSON object"
 ERROR_GRAPH_NOT_OBJECTS: str = f"ontology needs {JSONLD_GRAPH!r} as a list of objects"
-ERROR_ANCHOR_COUNT: str = f'ontology must mark exactly one class with "{OG_ANCHOR}": true, found {{anchor_classes}}'
-ERROR_ANCHOR_NOT_RECORD: str = (
-    f'anchor class {{anchor_cls!r}} must be a record class ("{OG_RECORD}": true)'
-)
 ERROR_EXTRACTABLE_NOT_RECORD: str = (
     f'extractable classes must be record classes ("{OG_RECORD}": true): {{classes}}'
 )
@@ -95,9 +90,6 @@ ERROR_DOMAIN_NOT_NAMES: str = (
 )
 ERROR_GUIDELINE_NOT_RECORD: str = (
     f"classes marked {OG_GUIDELINE!r} must be record classes, found {{classes}}"
-)
-ERROR_GUIDELINE_ON_ANCHOR: str = (
-    f"the anchor class {{cls!r}} cannot be marked {OG_GUIDELINE!r}"
 )
 
 
@@ -288,10 +280,6 @@ class Declarations:
     class_labels: dict[str, ClassLabel] = field(default_factory=dict)
 
     @property
-    def anchor_classes(self) -> list[str]:
-        return self.flags[OG_ANCHOR]
-
-    @property
     def record_classes(self) -> list[str]:
         return self.flags[OG_RECORD]
 
@@ -448,7 +436,6 @@ class Declarations:
 
     def validate(self) -> None:
         """Raises ``OntologyError`` for invalid declarations."""
-        self._validate_anchor()
         self._validate_extractable_classes()
         self._validate_file_classes()
         self._validate_guideline_classes()
@@ -474,19 +461,6 @@ class Declarations:
                         cycle_classes=" -> ".join(cycle_classes)
                     )
                 )
-
-    def _validate_anchor(self) -> None:
-        # only one anchor class allowed
-        if len(self.anchor_classes) != 1:
-            raise OntologyError(
-                ERROR_ANCHOR_COUNT.format(anchor_classes=self.anchor_classes)
-            )
-
-        # anchors must be records
-        if self.anchor_classes[0] not in self.record_classes:
-            raise OntologyError(
-                ERROR_ANCHOR_NOT_RECORD.format(anchor_cls=self.anchor_classes[0])
-            )
 
     def _validate_extractable_classes(self) -> None:
         # extractable classes must be records
@@ -516,10 +490,6 @@ class Declarations:
             raise OntologyError(
                 ERROR_GUIDELINE_NOT_RECORD.format(classes=non_record_classes)
             )
-        for cls in self.guideline_classes:
-            # the anchor groups the facts that answer, guidelines are checked after the answer
-            if cls in self.anchor_classes:
-                raise OntologyError(ERROR_GUIDELINE_ON_ANCHOR.format(cls=cls))
 
     def _validate_properties(self) -> None:
         for prop in self.properties.values():

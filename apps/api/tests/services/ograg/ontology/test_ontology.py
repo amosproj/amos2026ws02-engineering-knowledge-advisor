@@ -74,7 +74,7 @@ def test_describe_lists_every_class_with_its_properties():
     assert set(described) == onto.classes
 
     cad_file: ClassDescription = described["CadFile"]
-    assert cad_file.record and cad_file.file and not cad_file.anchor
+    assert cad_file.record and cad_file.file
     assert cad_file.display_name == "CAD file"
     part_of: PropertyDescription = cad_file.properties["partOf"]
     assert part_of.range == "Machine"
@@ -85,7 +85,7 @@ def test_describe_lists_every_class_with_its_properties():
     assert cad_file.properties["timestamp"].range == "DateTime"
 
     group: ClassDescription = described["AssemblyGroup"]
-    assert group.anchor and not group.file and not group.guideline
+    assert group.record and not group.file and not group.guideline
     assert group.properties["properties"].nested
     assert not group.properties["properties"].link
     assert group.properties["name"].identity

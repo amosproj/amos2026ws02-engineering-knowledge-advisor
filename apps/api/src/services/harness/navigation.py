@@ -60,7 +60,10 @@ class DefaultRecordNavigator(RecordNavigator):
                 machine.id: [
                     record_id
                     for record_id in record_ids
-                    if machine in machines_by_origin.get(record_id, [])
+                    if any(
+                        found.id == machine.id
+                        for found in machines_by_origin.get(record_id, [])
+                    )
                 ]
                 for machine in machines
             },
@@ -85,12 +88,9 @@ class DefaultRecordNavigator(RecordNavigator):
         while frontier:
             parent_ids_by_origin: dict[str, list[str]] = {}
             for origin, records in frontier.items():
-                machines: list[Record] = [
+                found.setdefault(origin, []).extend(
                     record for record in records if record.cls == MACHINE_CLASS
-                ]
-                if machines:
-                    found[origin] = machines
-                    continue
+                )
                 parent_ids: list[str] = [
                     parent_id
                     for record in records
