@@ -534,7 +534,7 @@
             }
           },
           "422": {
-            "description": "Request validation failed.",
+            "description": "Request validation failed, or a remaining record would lose a required link.",
             "content": {
               "application/json": {
                 "schema": {
@@ -676,7 +676,7 @@
           "records"
         ],
         "summary": "Get Records To Review",
-        "description": "Returns knowledge items whose assembly group was deleted.",
+        "description": "Returns records that lost their last parent link and await review.",
         "operationId": "get_records_to_review_api_v1_records_review_get",
         "responses": {
           "200": {

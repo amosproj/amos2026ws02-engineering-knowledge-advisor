@@ -361,4 +361,4 @@ After upload: `POST /records/CF-RC-01/complete`.
 - `GET /records/KI-1/ancestors`: up to the root.
 - `DELETE /records/AI-1`: deletes `AI-1`, `AI-2` and `AI-3`, `KI-3` marked for review.
 - `DELETE /records/AG-IT-003-01`: its instances `AI-2` and `AI-3` stay in the tree without `instanceOf`, `KI-1` marked for review.
-- `GET /records/review`: every record maker for review.
+- `GET /records/review`: every record marked for review.
