@@ -14,13 +14,21 @@ from sqlalchemy.ext.asyncio import (
 
 from config.settings import Settings
 from logger import logger
-from services import EmbeddingService, HarnessService, LLMService
+from services import (
+    EmbeddingService,
+    HarnessService,
+    LLMService,
+    RecordNavigator,
+)
 from services.catalog import CatalogService
 from services.embedding.http_service import HttpEmbeddingService
 from services.graph.graph_store import PgGraphStore
 from services.graph.knowledge_index import PgKnowledgeIndex
+from services.harness.navigation import DefaultRecordNavigator
 from services.harness.registry import DefaultToolRegistry
 from services.harness.service import AgentHarness
+from services.harness.tools.get_knowledge_tool import GetKnowledgeTool
+from services.harness.tools.get_machines_tool import GetMachinesTool
 from services.harness.tools.get_record_tool import GetRecordTool
 from services.harness.tools.retrieve_facts_tool import RetrieveFactsTool
 from services.llm.service import ConfiguredLLMService
@@ -215,6 +223,7 @@ def create_harness_service(
     embeddings: EmbeddingService,
 ) -> HarnessService:
     """The agent harness for chat answers, with its tools. One per process."""
+    navigator: RecordNavigator = DefaultRecordNavigator(ograg.store, ograg.ontology)
     index: PgKnowledgeIndex = create_knowledge_index(
         sessions,
         ograg.ontology,
@@ -234,6 +243,8 @@ def create_harness_service(
                     index.is_index_complete,
                 ),
                 GetRecordTool(ograg.get_record),
+                GetKnowledgeTool(navigator.get_knowledge),
+                GetMachinesTool(navigator.get_machines),
             ]
         ),
     )

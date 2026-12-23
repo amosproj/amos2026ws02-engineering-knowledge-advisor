@@ -18,14 +18,15 @@ GET_RECORD: ToolDefinition = ToolDefinition(
     description=(
         "Returns a stored record as JSON-LD by its exact id: a machine, an assembly"
         " group, a part or a knowledge item, with the ids of the records it links"
-        " to. Use ids the user mentions or ids linked from another record."
+        " to. Use ids the user mentions or ids linked from another record. It does"
+        " not return the knowledge about a record, use get_knowledge for that."
     ),
     input_schema={
         "type": "object",
         "properties": {
             "record_id": {
                 "type": "string",
-                "description": "Exact record id, for example AG-IT-003.",
+                "description": "Record id, copied exactly. A name is not an id.",
             }
         },
         "required": ["record_id"],

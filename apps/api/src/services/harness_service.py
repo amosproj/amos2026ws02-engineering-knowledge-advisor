@@ -1,5 +1,6 @@
 from abc import abstractmethod
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, Literal, Protocol
 
@@ -14,6 +15,7 @@ from services.llm_service import (
     ToolCall,
     ToolDefinition,
 )
+from services.records import Record
 
 INTERNAL_ERROR_DETAIL: str = "The answer could not be completed."
 MAX_HISTORY_MESSAGES: int = 40
@@ -99,6 +101,46 @@ type HarnessEvent = Annotated[
     | ErrorEvent,
     Field(discriminator="type"),
 ]
+
+
+@dataclass(frozen=True)
+class KnowledgeLookup:
+    """Knowledge items of records.
+
+    Attributes:
+        knowledge: record id -> knowledge items linked directly to it, for each found record in request order.
+        not_found: requested ids with no record.
+    """
+
+    knowledge: dict[str, list[Record]]
+    not_found: list[str]
+
+
+@dataclass(frozen=True)
+class MachineLookup:
+    """Machines that records belong to.
+
+    Attributes:
+        machines: each machine once, in request order.
+        record_ids: machine id -> requested ids that belong to it, for every machine.
+        root_assembly_group_ids: machine id -> id of its root assembly group, for machines with a CAD model.
+        not_found: requested ids with no record or no machine.
+    """
+
+    machines: list[Record]
+    record_ids: dict[str, list[str]]
+    root_assembly_group_ids: dict[str, str]
+    not_found: list[str]
+
+
+class RecordNavigator(Protocol):
+    """Follows record links in both directions for the harness tools."""
+
+    @abstractmethod
+    async def get_knowledge(self, record_ids: Sequence[str]) -> KnowledgeLookup: ...
+
+    @abstractmethod
+    async def get_machines(self, record_ids: Sequence[str]) -> MachineLookup: ...
 
 
 class ToolError(Exception):

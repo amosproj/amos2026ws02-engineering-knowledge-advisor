@@ -12,7 +12,7 @@ Import interfaces from here (``from services import RecordStore``). They are def
 | ``services.vectors``           | ``VectorStore``, ``VectorCountMismatchError``                              |
 | ``services.embedding_service`` | ``EmbeddingService``, ``EmbeddingError``                                   |
 | ``services.llm_service``       | ``LLMService``, chat messages and tools, ``LLMError`` and its subclasses    |
-| ``services.harness_service``   | ``HarnessService``, requests, events, ``Tool``, ``ToolRegistry``, ``ToolError`` |
+| ``services.harness_service``   | ``HarnessService``, requests, events, ``Tool``, ``ToolRegistry``, ``ToolError``, ``RecordNavigator`` |
 
 The interface modules import each other by module (``from services.database import Tx``): they are loaded while
 this file runs. Implementations live in subpackages and inherit from their interface. ``tests/fakes.py``
@@ -34,6 +34,9 @@ from services.harness_service import HarnessReasoningEvent as HarnessReasoningEv
 from services.harness_service import HarnessRequest as HarnessRequest
 from services.harness_service import HarnessService as HarnessService
 from services.harness_service import HistoryMessage as HistoryMessage
+from services.harness_service import KnowledgeLookup as KnowledgeLookup
+from services.harness_service import MachineLookup as MachineLookup
+from services.harness_service import RecordNavigator as RecordNavigator
 from services.harness_service import TextEvent as TextEvent
 from services.harness_service import Tool as Tool
 from services.harness_service import ToolCallEvent as ToolCallEvent
