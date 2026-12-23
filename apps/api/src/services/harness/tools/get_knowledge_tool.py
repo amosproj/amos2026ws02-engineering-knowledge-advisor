@@ -30,8 +30,7 @@ GET_KNOWLEDGE_DESCRIPTION: str = (
     " their total, fewer when the items are long. A record with next_offset has"
     " more items: to read them, call again with only that record id and"
     f" next_offset as {ToolArgument.OFFSET}, and only when the question needs them."
-    " not_found"
-    " lists unknown ids."
+    " not_found lists unknown ids."
 )
 
 GET_KNOWLEDGE: ToolDefinition = ToolDefinition(
@@ -59,11 +58,6 @@ class GetKnowledgeTool(Tool):
         get_knowledge: Callable[[Sequence[str]], Awaitable[KnowledgeLookup]],
         property_names: Sequence[str],
     ) -> None:
-        """
-        Args:
-            get_knowledge: looks up the knowledge items of records.
-            property_names: properties of a knowledge item the result shows.
-        """
         self._get_knowledge = get_knowledge
         self._property_names = property_names
 

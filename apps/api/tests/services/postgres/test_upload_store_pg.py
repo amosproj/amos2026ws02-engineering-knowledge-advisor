@@ -20,7 +20,7 @@ from db.names import ActivityColumn, UploadColumn
 from db.session import run_write
 from services.postgres.owners import ACTIVITY
 from services.postgres.upload_store import PgUploadStore
-from services.uploads import UpAxis, Upload, UploadStatus
+from services.uploads import FileErrorCode, UpAxis, Upload, UploadStatus
 
 pytestmark = needs_database
 
@@ -31,7 +31,6 @@ SECOND_ID: str = "file-2"
 MISSING_ID: str = "file-9"
 SIZE: int = 300
 SHA256: str = "a" * 64
-FILE_MISMATCH: str = "file_mismatch"
 
 type Sessions = async_sessionmaker[AsyncSession]
 
@@ -103,14 +102,14 @@ def test_an_upload_is_finished_once():
                     FIRST_ID, None, session
                 )
                 failed: Upload | None = await store.finish_upload(
-                    SECOND_ID, FILE_MISMATCH, session
+                    SECOND_ID, FileErrorCode.FILE_MISMATCH, session
                 )
                 again: Upload | None = await store.finish_upload(
                     FIRST_ID, None, session
                 )
             assert finished is not None and finished.status == UploadStatus.QUEUED
             assert failed is not None and failed.status == UploadStatus.FAILED
-            assert failed.error_code == FILE_MISMATCH
+            assert failed.error_code == FileErrorCode.FILE_MISMATCH
             assert again is None
 
     run_async(run_check)
@@ -308,7 +307,9 @@ def test_restarting_a_failed_upload_clears_the_keys():
     async def run_check() -> None:
         async with open_store(FIRST_ID) as (store, sessions):
             async with sessions() as session, session.begin():
-                await store.finish_upload(FIRST_ID, FILE_MISMATCH, session)
+                await store.finish_upload(
+                    FIRST_ID, FileErrorCode.FILE_MISMATCH, session
+                )
                 # a leftover key, e.g. written by an older worker
                 await session.execute(
                     update(store.table).values(
@@ -358,7 +359,9 @@ def test_failed_and_missing_files_are_not_kept():
     async def run_check() -> None:
         async with open_store(FIRST_ID, SECOND_ID) as (store, sessions):
             async with sessions() as session, session.begin():
-                await store.finish_upload(SECOND_ID, FILE_MISMATCH, session)
+                await store.finish_upload(
+                    SECOND_ID, FileErrorCode.FILE_MISMATCH, session
+                )
                 kept_ids: set[str] = await store.get_kept_ids(
                     [FIRST_ID, SECOND_ID, MISSING_ID], session
                 )
@@ -372,7 +375,9 @@ def test_an_upload_restarts_until_its_file_is_processed():
         async with open_store(FIRST_ID, SECOND_ID) as (store, sessions):
             await finish(store, sessions, SECOND_ID)
             async with sessions() as session, session.begin():
-                await store.finish_upload(FIRST_ID, FILE_MISMATCH, session)
+                await store.finish_upload(
+                    FIRST_ID, FileErrorCode.FILE_MISMATCH, session
+                )
                 restarted: Upload | None = await store.start_upload(
                     FIRST_ID, f"files/{FIRST_ID}/source.step", SIZE + 1, session
                 )

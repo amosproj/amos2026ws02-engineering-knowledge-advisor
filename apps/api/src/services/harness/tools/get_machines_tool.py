@@ -59,11 +59,6 @@ class GetMachinesTool(Tool):
         get_machines: Callable[[Sequence[str]], Awaitable[MachineLookup]],
         property_names: Sequence[str],
     ) -> None:
-        """
-        Args:
-            get_machines: finds the machines of records.
-            property_names: properties of a machine the result shows.
-        """
         self._get_machines = get_machines
         self._property_names = property_names
 

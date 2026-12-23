@@ -29,7 +29,7 @@ from services.catalog.files import (
 )
 from services.object_storage import ObjectStorageError
 from services.ograg.service import ParentLimitError
-from services.uploads import Upload, UploadErrorCode, UploadStore
+from services.uploads import FileErrorCode, Upload, UploadStore
 from worker.cad.conversion import Conversion, convert_step_file
 from worker.cad.errors import ConversionTimeoutError, StopRequested
 from worker.cad.preview import create_preview
@@ -73,7 +73,7 @@ async def process_next_cad_upload(
 
         logger.info(f"Processing CAD file {upload.file_id}")
         try:
-            error_code: UploadErrorCode | None = await _process_upload(
+            error_code: FileErrorCode | None = await _process_upload(
                 catalog, sessions, upload, stopping, on_progress
             )
         except (StopRequested, asyncio.CancelledError):
@@ -91,7 +91,7 @@ async def process_next_cad_upload(
             logger.info(f"CAD file {upload.file_id} is ready")
         else:
             logger.info(f"CAD file {upload.file_id} failed: {error_code}")
-            if error_code != UploadErrorCode.UPLOAD_NOT_FOUND:
+            if error_code != FileErrorCode.UPLOAD_NOT_FOUND:
                 await asyncio.to_thread(
                     catalog.delete_source_folders, [upload.source_key]
                 )
@@ -104,7 +104,7 @@ async def _process_upload(
     upload: Upload,
     stopping: threading.Event,
     on_progress: Callable[[], None],
-) -> UploadErrorCode | None:
+) -> FileErrorCode | None:
     """Check, convert and import the file, then mark it ready. Returns the error code, None when ready."""
     with tempfile.TemporaryDirectory(prefix="cad-file-") as folder:
         step_path: Path = Path(folder) / "source.step"
@@ -113,16 +113,16 @@ async def _process_upload(
         )
         if scan is None:
             return await _mark_upload_failed(
-                catalog, sessions, upload.file_id, UploadErrorCode.UPLOAD_NOT_FOUND
+                catalog, sessions, upload.file_id, FileErrorCode.UPLOAD_NOT_FOUND
             )
         if not scan.is_valid:
             return await _mark_upload_failed(
-                catalog, sessions, upload.file_id, UploadErrorCode.INVALID_STEP_FILE
+                catalog, sessions, upload.file_id, FileErrorCode.INVALID_STEP_FILE
             )
-        converted: Converted | UploadErrorCode = await _convert_upload(
+        converted: Converted | FileErrorCode = await _convert_upload(
             catalog, upload.file_id, step_path, stopping, on_progress
         )
-    if isinstance(converted, UploadErrorCode):
+    if isinstance(converted, FileErrorCode):
         return await _mark_upload_failed(catalog, sessions, upload.file_id, converted)
     imported: Imported = await run_write(
         sessions,
@@ -147,7 +147,7 @@ class Converted:
 class Imported:
     """The outcome of ``_import_assembly_tree``: the error code, ``None`` when ready, and the warnings to log."""
 
-    error_code: UploadErrorCode | None
+    error_code: FileErrorCode | None
     warnings: list[str]
 
 
@@ -155,13 +155,13 @@ async def _mark_upload_failed(
     catalog: CatalogService,
     sessions: async_sessionmaker[AsyncSession],
     file_id: str,
-    error_code: UploadErrorCode,
-) -> UploadErrorCode:
-    """Marks the file failed with ``error_code`` and returns it, ``UploadErrorCode.UPLOAD_NOT_FOUND`` if this worker no longer processes it."""
+    error_code: FileErrorCode,
+) -> FileErrorCode:
+    """Marks the file failed with ``error_code`` and returns it, ``FileErrorCode.UPLOAD_NOT_FOUND`` if this worker no longer processes it."""
 
-    async def mark_claimed_upload_failed(session: AsyncSession) -> UploadErrorCode:
+    async def mark_claimed_upload_failed(session: AsyncSession) -> FileErrorCode:
         if await catalog.uploads.get_claimed(file_id, session) is None:
-            return UploadErrorCode.UPLOAD_NOT_FOUND
+            return FileErrorCode.UPLOAD_NOT_FOUND
         await catalog.uploads.set_failed(file_id, error_code, session)
         return error_code
 
@@ -177,7 +177,7 @@ async def _import_assembly_tree(
 ) -> Imported:
     """Imports the converted file's assembly tree and marks the file ready, or failed if the import is refused."""
     if await catalog.uploads.get_claimed(file_id, session) is None:
-        return Imported(UploadErrorCode.UPLOAD_NOT_FOUND, [])
+        return Imported(FileErrorCode.UPLOAD_NOT_FOUND, [])
     try:
         # the failure is saved in the same transaction, so a refused import must not abort it
         async with session.begin_nested():
@@ -185,8 +185,8 @@ async def _import_assembly_tree(
                 session, file_id, converted.model
             )
     except (RecordError, ParentLimitError, UnstorableValueError) as error:
-        await catalog.uploads.set_failed(file_id, UploadErrorCode.IMPORT_ERROR, session)
-        return Imported(UploadErrorCode.IMPORT_ERROR, [f"cannot be imported: {error}"])
+        await catalog.uploads.set_failed(file_id, FileErrorCode.IMPORT_ERROR, session)
+        return Imported(FileErrorCode.IMPORT_ERROR, [f"cannot be imported: {error}"])
     await catalog.uploads.set_ready(
         file_id, sha256, converted.model_key, converted.preview_key, session
     )
@@ -238,7 +238,7 @@ async def _convert_upload(
     step_path: Path,
     stopping: threading.Event,
     on_progress: Callable[[], None],
-) -> Converted | UploadErrorCode:
+) -> Converted | FileErrorCode:
     """Convert the STEP file and store its GLB and preview. Returns them, or the error code.
 
     A missing GLB or preview is logged and does not fail the file.
@@ -255,10 +255,10 @@ async def _convert_upload(
         )
     except StepImportError as error:
         logger.warning(f"CAD file {cad_file_id} cannot be parsed: {error}")
-        return UploadErrorCode.PARSE_ERROR
+        return FileErrorCode.PARSE_ERROR
     except ConversionTimeoutError as error:
         logger.warning(f"CAD file {cad_file_id}: {error}")
-        return UploadErrorCode.PROCESSING_TIMEOUT
+        return FileErrorCode.PROCESSING_TIMEOUT
     model_key: str | None = await _store_glb(catalog, cad_file_id, conversion, glb_path)
     preview_key: str | None = None
     if conversion.glb_error is None:

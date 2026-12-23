@@ -32,15 +32,19 @@ class UpAxis(StrEnum):
     MINUS_Z = "-Z"
 
 
-class UploadErrorCode(StrEnum):
-    """Why an uploaded file failed."""
+class FileErrorCode(StrEnum):
+    """Why a file or its upload cannot be used."""
 
     FILE_MISMATCH = "file_mismatch"
     UPLOAD_NOT_FOUND = "upload_not_found"
+    UPLOAD_EXISTS = "upload_exists"
     INVALID_STEP_FILE = "invalid_step_file"
     PARSE_ERROR = "parse_error"
     IMPORT_ERROR = "import_error"
     PROCESSING_TIMEOUT = "processing_timeout"
+    FILE_NOT_READY = "file_not_ready"
+    MODEL_UNAVAILABLE = "model_unavailable"
+    PREVIEW_UNAVAILABLE = "preview_unavailable"
 
 
 @dataclass(frozen=True)
@@ -102,7 +106,7 @@ class UploadStore(ABC):
 
     @abstractmethod
     async def finish_upload(
-        self, file_id: str, error_code: str | None, tx: Tx
+        self, file_id: str, error_code: FileErrorCode | None, tx: Tx
     ) -> Upload | None:
         """Moves an uploading file to ``queued``, or to ``failed`` if ``error_code`` is given.
 
@@ -148,7 +152,7 @@ class UploadStore(ABC):
         ...
 
     @abstractmethod
-    async def set_failed(self, file_id: str, error_code: str, tx: Tx) -> None:
+    async def set_failed(self, file_id: str, error_code: FileErrorCode, tx: Tx) -> None:
         """Marks the file ``failed`` with ``error_code``."""
         ...
 

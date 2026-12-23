@@ -34,9 +34,9 @@ from services.catalog.records import Fields
 from services.object_storage import ObjectStorage
 from services.ograg.service import DeleteResult, OgRagService
 from services.uploads import (
+    FileErrorCode,
     UpAxis,
     Upload,
-    UploadErrorCode,
     UploadStatus,
     UploadStore,
 )
@@ -447,7 +447,7 @@ class CatalogService:
 
         mismatch: bool = size != upload.size_bytes
         changed: Upload | None = await self.uploads.finish_upload(
-            file_id, UploadErrorCode.FILE_MISMATCH if mismatch else None, session
+            file_id, FileErrorCode.FILE_MISMATCH if mismatch else None, session
         )
 
         if changed is None:

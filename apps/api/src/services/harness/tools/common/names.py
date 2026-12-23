@@ -1,6 +1,6 @@
 from enum import StrEnum
 
-# tags the frontend renders in an answer
+# markup the frontend turns into citations, machine cards and part links
 FACT_CITE_TAG: str = "fact-cite"
 MACHINE_CARD_BLOCK: str = "machine-card"
 PART_LINK_SCHEME: str = "part"

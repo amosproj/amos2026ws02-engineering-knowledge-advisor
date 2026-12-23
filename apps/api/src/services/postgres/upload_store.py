@@ -20,6 +20,7 @@ from db.names import UploadColumn, WorkerColumn
 from services.postgres.owners import get_own_start, is_alive, is_own
 from services.postgres.shared import Conditions, Statements
 from services.uploads import (
+    FileErrorCode,
     UpAxis,
     Upload,
     UploadStatus,
@@ -99,7 +100,7 @@ class PgUploadStore(UploadStore):
 
     @override
     async def finish_upload(
-        self, file_id: str, error_code: str | None, tx: AsyncSession
+        self, file_id: str, error_code: FileErrorCode | None, tx: AsyncSession
     ) -> Upload | None:
         status: UploadStatus = (
             UploadStatus.QUEUED if error_code is None else UploadStatus.FAILED
@@ -230,7 +231,9 @@ class PgUploadStore(UploadStore):
         )
 
     @override
-    async def set_failed(self, file_id: str, error_code: str, tx: AsyncSession) -> None:
+    async def set_failed(
+        self, file_id: str, error_code: FileErrorCode, tx: AsyncSession
+    ) -> None:
         await self._set_values(
             file_id,
             {

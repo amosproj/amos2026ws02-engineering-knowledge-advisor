@@ -1,6 +1,5 @@
 """File uploads of file records, and walking the parent links: a record's tree below it and its ancestors above it."""
 
-from enum import StrEnum
 from typing import Annotated, NamedTuple
 
 from fastapi import (
@@ -42,7 +41,7 @@ from model.problem import Problem, ProblemResponse
 from services.catalog import PresignedForm, TreeNode, UploadMismatch
 from services.catalog.files import PREVIEW_CONTENT_TYPE
 from services.catalog.service import MAX_CATALOG_DEPTH
-from services.uploads import Upload, UploadErrorCode
+from services.uploads import FileErrorCode, Upload
 
 RESPONSE_DETAIL_200_GET_TREE: str = "Record with records below it, up to 80 levels. File records carry status and upload metadata."
 RESPONSE_DETAIL_200_GET_ANCESTORS: str = "Record with its parents up to 80 levels."
@@ -80,13 +79,6 @@ RESPONSE_DETAIL_404_PREVIEW: str = (
 )
 ERROR_PREVIEW_UNAVAILABLE: str = "The CAD file has no preview image."
 PREVIEW_CACHE_CONTROL: str = "private, max-age=3600"
-
-
-class FileProblemCode(StrEnum):
-    """Why a file of a record cannot be served."""
-
-    MODEL_UNAVAILABLE = "model_unavailable"
-    PREVIEW_UNAVAILABLE = "preview_unavailable"
 
 
 class CompletedUpload(NamedTuple):
@@ -231,7 +223,7 @@ async def complete_upload(
         return ProblemResponse.from_status(
             409,
             ERROR_FILE_MISMATCH,
-            error_code=UploadErrorCode.FILE_MISMATCH,
+            error_code=FileErrorCode.FILE_MISMATCH,
             instance=request.url.path,
         )
     return to_file_upload(result, queue_position)
@@ -282,7 +274,7 @@ async def get_model(
         return ProblemResponse.from_status(
             404,
             ERROR_MODEL_UNAVAILABLE,
-            error_code=FileProblemCode.MODEL_UNAVAILABLE,
+            error_code=FileErrorCode.MODEL_UNAVAILABLE,
             instance=request.url.path,
         )
     return RedirectResponse(url, status_code=status.HTTP_307_TEMPORARY_REDIRECT)
@@ -312,7 +304,7 @@ async def get_preview(
             404,
             ERROR_PREVIEW_UNAVAILABLE,
             headers={"Cache-Control": "no-store"},
-            error_code=FileProblemCode.PREVIEW_UNAVAILABLE,
+            error_code=FileErrorCode.PREVIEW_UNAVAILABLE,
             instance=request.url.path,
         )
     return Response(
