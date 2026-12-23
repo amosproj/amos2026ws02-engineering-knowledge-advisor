@@ -152,7 +152,6 @@ async def add_fact(conn: AsyncConnection, record_id: str) -> int:
         .values(
             {
                 CommonColumn.RECORD_ID: record_id,
-                CommonColumn.ANCHOR_ID: record_id,
                 CommonColumn.LANE: Lane.FACT,
                 FactColumn.SORT_KEY: "123",
                 FactColumn.TEXT: "asdf",

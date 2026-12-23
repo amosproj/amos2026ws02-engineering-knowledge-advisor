@@ -14,6 +14,7 @@
   * search picks closest hypernodes to request query and a small set of facts that covers them
   * facts sharing matched identity hypernodes can add related context, up to the context limit
   * answer generation based on chosen facts only with citations
+  * knowledge about a group is found through the group's identity pairs copied into facts
 - **Search:**
   * semantic:
     - `pgvector`, HNSW with cosine similarity
@@ -69,7 +70,7 @@
 
 |                     | OG-RAG                                                    | CiteGuard-RAG                           |
 |---------------------|-----------------------------------------------------------|-----------------------------------------|
-| **Ontology**        | Used for: facts, identity context, anchor, search modes   | None                                    |
+| **Ontology**        | Used for: facts, identity context, search modes           | None                                    |
 | **Records**         | Deterministic mapping onto facts                          | Must be turned into text first          |
 | **Embeddings**      | Each unique key, each unique value of semantic properties | Each chunk                              |
 | **Refusal**         | None in paper (see **additions** above)                   | Evidence threshold and validation       |
@@ -131,7 +132,6 @@
 | Annotation             | Purpose                                                                       |
 |------------------------|-------------------------------------------------------------------------------|
 | `og:record`            | Marker: class is stored as records                                            |
-| `og:anchor`            | The class search results are grouped by                                       |
 | `og:identity`          | Marker: property is copied as context into facts of linking records           |
 | `og:edgeType` `parent` | Link to the record's parent: which records a fact's context comes from        |
 | `og:search`            | Enum: `semantic` (embedded), `lexical` (spelling), `filter` (numbers)         |

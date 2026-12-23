@@ -309,6 +309,11 @@ def test_post_creates_a_record_with_a_generated_id(client: TestClient):
     assert_problem(client.post(RECORDS_URL, json={"@type": "Machine"}), 422)
 
 
+def test_a_record_without_type_is_refused(client: TestClient):
+    assert_problem(client.post(RECORDS_URL, json={"name": "Cell"}), 422)
+    assert_problem(put_record(client, MACHINE_ID, {"name": "Cell"}), 422)
+
+
 def test_patch_changes_only_the_sent_literal_properties(
     client: TestClient, service: OgRagService
 ):

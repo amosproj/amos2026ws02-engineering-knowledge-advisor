@@ -312,7 +312,6 @@ class FactModel(ModelBase):
     record_id: Mapped[str] = _create_owner_reference(
         CommonColumn.RECORD_ID, String, RECORD_KEY
     )
-    anchor_id: Mapped[str | None] = mapped_column(CommonColumn.ANCHOR_ID, String)
     lane: Mapped[str] = mapped_column(CommonColumn.LANE, String, nullable=False)
     sort_key: Mapped[str] = mapped_column(FactColumn.SORT_KEY, String, nullable=False)
     text: Mapped[str] = mapped_column(FactColumn.TEXT, Text, nullable=False)

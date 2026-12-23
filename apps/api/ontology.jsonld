@@ -19,7 +19,7 @@
   },
   "@graph": [
     {"@id": "og:Machine", "@type": "rdfs:Class", "displayName": "Machine", "comment": "A special-purpose machine or line, e.g. a robot cell. Stored as a record.", "og:record": true},
-    {"@id": "og:AssemblyGroup", "@type": "rdfs:Class", "displayName": "Assembly group", "comment": "Anchor entity. The design of a mechanical assembly group (Baugruppe) of a machine, e.g. a CAD definition, shared by all its instances; search results group by it. Stored as a record.", "og:record": true, "og:anchor": true},
+    {"@id": "og:AssemblyGroup", "@type": "rdfs:Class", "displayName": "Assembly group", "comment": "The design of a mechanical assembly group (Baugruppe) of a machine, e.g. a CAD definition, shared by all its instances. Stored as a record.", "og:record": true},
     {"@id": "og:AssemblyProperties", "@type": "rdfs:Class", "displayName": "Assembly group properties", "comment": "Further properties of an assembly group."},
     {"@id": "og:AssemblyInstance", "@type": "rdfs:Class", "displayName": "Assembly instance", "comment": "One placement of an assembly group in a machine, e.g. a CAD occurrence. Instances form the assembly tree of the machine. Stored as a record.", "og:record": true},
     {"@id": "og:CadFile", "@type": "rdfs:Class", "displayName": "CAD file", "comment": "The CAD model of a machine. Stored as a record, the file itself lives in object storage.", "og:record": true, "og:file": true},

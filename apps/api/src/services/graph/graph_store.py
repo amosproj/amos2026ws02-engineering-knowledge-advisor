@@ -119,7 +119,6 @@ class PgGraphStore(GraphStore):
                 .values(
                     {
                         CommonColumn.RECORD_ID: fact.record_id,
-                        CommonColumn.ANCHOR_ID: fact.anchor_id,
                         CommonColumn.LANE: fact.lane.value,
                         FactColumn.SORT_KEY: fact.sort_key,
                         FactColumn.TEXT: fact.text,
@@ -150,11 +149,10 @@ class PgGraphStore(GraphStore):
         if not fact_ids:
             return []
         async with get_transaction(self.sessions, None) as session:
-            stmt: Select[int, str, str | None, str, str, str, str] = (
+            stmt: Select[int, str, str, str, str, str] = (
                 select(
                     FactModel.id,
                     FactModel.record_id,
-                    FactModel.anchor_id,
                     FactModel.text,
                     FactModel.sort_key,
                     HypernodeModel.key,
@@ -165,39 +163,26 @@ class PgGraphStore(GraphStore):
                 .where(Conditions.match_any(FactModel.id, fact_ids))
                 .order_by(FactModel.id, FactNodeModel.position)
             )
-            rows: Sequence[Row[int, str, str | None, str, str, str, str]] = (
+            rows: Sequence[Row[int, str, str, str, str, str]] = (
                 await session.execute(stmt)
             ).all()
 
-        grouped: dict[int, tuple[str, str | None, str, str, list[tuple[str, str]]]] = {}
+        grouped: dict[int, tuple[str, str, str, list[tuple[str, str]]]] = {}
         for row in rows:
             fact_id: int = row.id
             if fact_id not in grouped:
-                grouped[fact_id] = (
-                    row.record_id,
-                    row.anchor_id,
-                    row.text,
-                    row.sort_key,
-                    [],
-                )
+                grouped[fact_id] = (row.record_id, row.text, row.sort_key, [])
             if row.key is not None and row.value is not None:
-                grouped[fact_id][4].append((row.key, row.value))
+                grouped[fact_id][3].append((row.key, row.value))
         return [
             FactView(
                 id=fact_id,
                 record_id=record_id,
-                anchor_id=anchor_id,
                 pairs=tuple(pairs),
                 text=text,
                 sort_key=sort_key,
             )
-            for fact_id, (
-                record_id,
-                anchor_id,
-                text,
-                sort_key,
-                pairs,
-            ) in grouped.items()
+            for fact_id, (record_id, text, sort_key, pairs) in grouped.items()
         ]
 
     @override

@@ -38,7 +38,6 @@ COLUMN_NAMES: dict[type[ModelBase], set[str]] = {
     FactModel: {
         CommonColumn.ID,
         CommonColumn.RECORD_ID,
-        CommonColumn.ANCHOR_ID,
         CommonColumn.LANE,
         *FactColumn,
     },

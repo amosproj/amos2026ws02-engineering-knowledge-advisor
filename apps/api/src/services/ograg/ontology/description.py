@@ -62,7 +62,6 @@ class ClassDescription:
         display_name: name shown to users.
         comment: description shown to users.
         record: stored as records.
-        anchor: the class search results are grouped by.
         file: records carry an uploaded file.
         guideline: records take the guideline lane: checked after the answer, not answered from.
         extractable: the document import extracts records of this class.
@@ -72,7 +71,6 @@ class ClassDescription:
     display_name: str
     comment: str
     record: bool
-    anchor: bool
     file: bool
     guideline: bool
     extractable: bool

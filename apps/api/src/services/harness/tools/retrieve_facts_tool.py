@@ -21,8 +21,8 @@ RETRIEVE_FACTS: ToolDefinition = ToolDefinition(
     description=(
         "Searches the stored knowledge about machines, assembly groups, parts and"
         " knowledge items by meaning and by spelling. Returns facts, each with its"
-        " id, the id of the record it comes from and of the record it is about,"
-        " and whether the index is complete. An empty list means no indexed fact"
+        " id and the id of the record it comes from, and whether the index is"
+        " complete. An empty list means no indexed fact"
         " is close to the query. With index_complete false, relevant knowledge may"
         " not be indexed yet. Use it to search stored knowledge by meaning. For a"
         " known record id use get_record instead."
@@ -74,7 +74,6 @@ class RetrieveFactsTool(Tool):
                     {
                         "id": fact.id,
                         "record_id": fact.record_id,
-                        "anchor_id": fact.anchor_id,
                         "text": fact.text,
                     }
                     for fact in retrieval.facts

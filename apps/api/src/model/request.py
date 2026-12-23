@@ -26,11 +26,7 @@ class RecordNode(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    type: str | None = Field(
-        default=None,
-        alias=JSONLD_TYPE,
-        description="Record class. Defaults to anchor class.",
-    )
+    type: str = Field(alias=JSONLD_TYPE, description="Record class.")
     id: str | None = Field(
         default=None,
         alias=JSONLD_ID,

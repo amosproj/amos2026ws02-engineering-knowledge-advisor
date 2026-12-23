@@ -23,7 +23,7 @@ NOTE: dict[str, Any] = {
 }
 
 
-def test_record_classes_and_anchor_are_read():
+def test_record_classes_are_read():
     onto: Ontology = load_ontology()
     assert onto.record_classes == [
         "Machine",
@@ -33,7 +33,6 @@ def test_record_classes_and_anchor_are_read():
         "KnowledgeItem",
         "Guideline",
     ]
-    assert onto.anchor_class == "AssemblyGroup"
     assert onto.extractable_classes == ["KnowledgeItem", "Guideline"]
     assert onto.guideline_classes == ["Guideline"]
     assert onto.classes == {*onto.record_classes, "AssemblyProperties"}
@@ -155,24 +154,14 @@ def test_file_on_a_class_that_is_no_record_class_is_refused():
     assert_mentions(str(raised.value), "AssemblyProperties", "record")
 
 
-@pytest.mark.parametrize(
-    ("class_id", "keywords"),
-    [
-        ("og:AssemblyProperties", ("AssemblyProperties", "guideline", "record")),
-        ("og:AssemblyGroup", ("AssemblyGroup", "guideline", "anchor")),
-    ],
-    ids=["no record class", "anchor"],
-)
-def test_a_misplaced_guideline_flag_is_refused(
-    class_id: str, keywords: tuple[str, ...]
-):
+def test_guideline_on_a_class_that_is_no_record_is_refused():
     document: dict[str, Any] = load_document()
     for item in document["@graph"]:
-        if item["@id"] == class_id:
+        if item["@id"] == "og:AssemblyProperties":
             item["og:guideline"] = True
     with pytest.raises(OntologyError) as raised:
         Ontology.from_jsonld(document)
-    assert_mentions(str(raised.value), *keywords)
+    assert_mentions(str(raised.value), "AssemblyProperties", "guideline", "record")
 
 
 def test_a_property_listing_several_domains_is_added_to_each():
@@ -251,15 +240,6 @@ def test_an_unknown_search_mode_is_refused():
 
 
 def test_malformed_ontology_is_refused():
-    second_anchor: dict[str, Any] = {
-        "@id": "og:Cell",
-        "@type": "rdfs:Class",
-        "og:record": True,
-        "og:anchor": True,
-    }
-    with pytest.raises(OntologyError, match="anchor"):
-        build_ontology_with(second_anchor)
-
     document: dict[str, Any] = load_document()
     for item in document["@graph"]:
         if item["@id"] == "og:AssemblyGroup":

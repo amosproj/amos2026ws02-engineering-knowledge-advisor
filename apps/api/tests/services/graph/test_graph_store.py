@@ -7,7 +7,6 @@ from services.graph.graph_store import PgGraphStore
 def make_fact(record_id: str, *nodes: HypernodeSpec) -> FactRow:
     return FactRow(
         record_id=record_id,
-        anchor_id=None,
         lane=Lane.FACT,
         text="test fact",
         sort_key="test-sort-key",

@@ -132,14 +132,12 @@ def test_knowledge_index_persists_and_replaces_graph_facts_end_to_end() -> None:
             stored_facts = await graph.get_facts(fact_ids)
             by_record = {fact.record_id: fact for fact in stored_facts}
             assert set(by_record) == {GROUP_ID, ITEM_ID}
-            assert by_record[GROUP_ID].anchor_id == GROUP_ID
             assert by_record[GROUP_ID].text == (
                 "AssemblyGroup identifier: "
                 + GROUP_ID
                 + "\nAssemblyGroup name: Input tray\nAssemblyProperties sizeX: 1.25"
             )
             item_fact = by_record[ITEM_ID]
-            assert item_fact.anchor_id == GROUP_ID
             assert ("AssemblyGroup name", "Input tray") in item_fact.pairs
             assert (
                 "KnowledgeItem statement",

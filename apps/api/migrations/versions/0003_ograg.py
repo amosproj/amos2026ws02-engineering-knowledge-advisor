@@ -83,7 +83,6 @@ def upgrade() -> None:
         "ograg_facts",
         sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
         sa.Column("record_id", sa.String(), nullable=False),
-        sa.Column("anchor_id", sa.String(), nullable=True),
         sa.Column("lane", sa.String(), nullable=False),
         sa.Column("sort_key", sa.String(), nullable=False),
         sa.Column("text", sa.Text(), nullable=False),
