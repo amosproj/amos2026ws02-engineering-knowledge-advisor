@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { InformationCircleIcon } from '@hugeicons/core-free-icons'
@@ -34,11 +34,14 @@ import { cadFileActionLabels, toCadFileAction, type CadFileAction } from './cad-
 import { CadFileDialog } from './cad-file-dialog'
 import { MachineFormDialog } from './machine-form-dialog'
 import { MachinePreview } from './machine-preview'
-import { StatusBadge } from './status-badge'
+import { STATUS_BADGE_WIDTH, StatusBadge } from './status-badge'
 
 // Below these container widths, the name cell shows the essentials of the hidden columns(for responsive)
 const WIDE_COLUMN = 'hidden @3xl:table-cell'
 const WIDEST_COLUMN = 'hidden @5xl:table-cell'
+// A minimum width keeps the columns in place when a CAD file name appears or changes (the name column
+// takes all free space and shrinks a column with a plain width)
+const CAD_FILE_COLUMN = cn(WIDEST_COLUMN, 'max-w-48 min-w-48')
 
 export function MachinesTable({ machines }: { machines: MachineView[] | undefined }) {
     return (
@@ -49,7 +52,7 @@ export function MachinesTable({ machines }: { machines: MachineView[] | undefine
                         <TableHead>Name</TableHead>
                         <TableHead className={WIDE_COLUMN}>Identifier</TableHead>
                         <TableHead className={WIDE_COLUMN}>Customer</TableHead>
-                        <TableHead className={WIDEST_COLUMN}>CAD file</TableHead>
+                        <TableHead className={CAD_FILE_COLUMN}>CAD file</TableHead>
                         <TableHead className={WIDE_COLUMN}>Status</TableHead>
                         <TableHead className="w-10">
                             <span className="sr-only">Actions</span>
@@ -77,11 +80,14 @@ function SkeletonRow() {
                     <Skeleton className="h-5 w-full max-w-48" />
                 </div>
             </TableCell>
-            {[WIDE_COLUMN, WIDE_COLUMN, WIDEST_COLUMN, WIDE_COLUMN].map((column, index) => (
+            {[WIDE_COLUMN, WIDE_COLUMN, CAD_FILE_COLUMN].map((column, index) => (
                 <TableCell key={index} className={column}>
                     <Skeleton className="h-5 w-20" />
                 </TableCell>
             ))}
+            <TableCell className={WIDE_COLUMN}>
+                <Skeleton className={cn('h-5', STATUS_BADGE_WIDTH)} />
+            </TableCell>
             <TableCell />
         </TableRow>
     )
@@ -140,11 +146,17 @@ function MachineRow({ machine }: { machine: MachineView }) {
                         <Link
                             to="/machines/$machineId"
                             params={{ machineId }}
-                            className="block truncate text-base font-medium outline-none after:absolute after:inset-0"
+                            className="block text-base font-medium outline-none after:absolute after:inset-0"
                         >
-                            {record.name}
+                            <CutOffTooltip
+                                text={record.name}
+                                render={<span className="relative z-10 block truncate" />}
+                            />
                         </Link>
-                        <p className="truncate @3xl:hidden">
+                        <CutOffTooltip
+                            text={[record.identifier, record.customer].filter(Boolean).join(' · ')}
+                            render={createRowLink(machineId, 'block truncate @3xl:hidden')}
+                        >
                             {record.identifier ? (
                                 <span>
                                     <span className="sr-only">Identifier: </span>
@@ -160,24 +172,43 @@ function MachineRow({ machine }: { machine: MachineView }) {
                                     {record.customer}
                                 </span>
                             ) : null}
-                        </p>
+                        </CutOffTooltip>
                         {record.description ? (
-                            <p className="text-muted-foreground mt-0.5 line-clamp-1 whitespace-normal @3xl:line-clamp-2">
-                                {record.description}
-                            </p>
+                            <CutOffTooltip
+                                text={record.description}
+                                render={createRowLink(
+                                    machineId,
+                                    'text-muted-foreground mt-0.5 line-clamp-1 whitespace-normal @3xl:line-clamp-2',
+                                )}
+                            />
                         ) : null}
                         <div className="mt-1 @3xl:hidden">{statusBadge}</div>
                     </div>
                 </div>
             </TableCell>
-            <TableCell className={cn(WIDE_COLUMN, 'max-w-40 truncate')}>
-                {record.identifier}
+            <TableCell className={cn(WIDE_COLUMN, 'max-w-40')}>
+                {record.identifier ? (
+                    <CutOffTooltip
+                        text={record.identifier}
+                        render={createRowLink(machineId, 'block truncate')}
+                    />
+                ) : null}
             </TableCell>
-            <TableCell className={cn(WIDE_COLUMN, 'max-w-48 truncate')}>
-                {record.customer}
+            <TableCell className={cn(WIDE_COLUMN, 'max-w-48')}>
+                {record.customer ? (
+                    <CutOffTooltip
+                        text={record.customer}
+                        render={createRowLink(machineId, 'block truncate')}
+                    />
+                ) : null}
             </TableCell>
-            <TableCell className={cn(WIDEST_COLUMN, 'max-w-48 truncate')}>
-                {cadFile?.name}
+            <TableCell className={CAD_FILE_COLUMN}>
+                {cadFile?.name ? (
+                    <CutOffTooltip
+                        text={cadFile.name}
+                        render={createRowLink(machineId, 'block truncate')}
+                    />
+                ) : null}
             </TableCell>
             <TableCell className={WIDE_COLUMN}>{statusBadge}</TableCell>
             <TableCell className="relative z-10 text-right">
@@ -202,6 +233,48 @@ function MachineRow({ machine }: { machine: MachineView }) {
                 />
             </TableCell>
         </TableRow>
+    )
+}
+
+type CutOffTooltipProps = {
+    text: string
+    render: React.ReactElement
+    children?: React.ReactNode
+}
+
+function CutOffTooltip({ text, render, children }: CutOffTooltipProps) {
+    const [open, setOpen] = useState(false)
+    const trigger = useRef<HTMLElement | null>(null)
+    return (
+        <Tooltip open={open} onOpenChange={(next) => setOpen(next && isCutOff(trigger.current))}>
+            <TooltipTrigger
+                ref={(element) => {
+                    trigger.current = element
+                }}
+                render={render}
+            >
+                {children ?? text}
+            </TooltipTrigger>
+            <TooltipContent onClick={(event) => event.stopPropagation()}>{text}</TooltipContent>
+        </Tooltip>
+    )
+}
+
+function isCutOff(element: HTMLElement | null) {
+    return (
+        element !== null &&
+        (element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight)
+    )
+}
+
+function createRowLink(machineId: string, className: string) {
+    return (
+        <Link
+            to="/machines/$machineId"
+            params={{ machineId }}
+            tabIndex={-1}
+            className={cn('relative z-10 outline-none', className)}
+        />
     )
 }
 
