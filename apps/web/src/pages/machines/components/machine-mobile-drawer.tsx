@@ -34,13 +34,14 @@ export function MachineMobileDrawer({
     const focusPending = useRef(false)
 
     useEffect(() => {
-        const visibleFraction =
-            drawer === null ? 0 : expandedForKnowledge ? 1 : snapPoint
+        const visibleFraction = drawer === null ? 0 : expandedForKnowledge ? 1 : snapPoint
         const updateInset = () => {
             const current = insetStore.get()
             insetStore.set({
                 ...current,
-                bottom: window.innerHeight * (typeof visibleFraction === 'number' ? visibleFraction : 1),
+                bottom:
+                    window.innerHeight *
+                    (typeof visibleFraction === 'number' ? visibleFraction : 1),
             })
         }
         updateInset()
