@@ -5,11 +5,6 @@ from pydantic_core import to_json
 from services import EmbeddingError, Retrieval, Tool, ToolDefinition, ToolError
 from services.json_types import JsonObject, JsonValue
 
-RETRIEVE_FACTS_INSTRUCTIONS: str = (
-    "Cite every fact from retrieve_facts you use with <fact-cite>id</fact-cite>"
-    " right after the sentence that uses it, one tag per fact. Only cite fact ids"
-    " returned by retrieve_facts, never record ids."
-)
 INVALID_QUERY: str = "query must be a non-empty string"
 SEARCH_UNAVAILABLE: str = (
     "Search is unavailable right now, try again later. Answer without stored"
@@ -20,8 +15,8 @@ RETRIEVE_FACTS: ToolDefinition = ToolDefinition(
     name="retrieve_facts",
     description=(
         "Searches the stored knowledge about machines, assembly groups, parts and"
-        " knowledge items by meaning and by spelling. Returns facts, each with its"
-        " id and the id of the record it comes from, and whether the index is"
+        " knowledge items by meaning and by spelling. Returns facts, each with the"
+        " id of the record it comes from, and whether the index is"
         " complete. An empty list means no indexed fact"
         " is close to the query. With index_complete false, relevant knowledge may"
         " not be indexed yet. Use it to search stored knowledge by meaning. For a"
@@ -55,8 +50,8 @@ class RetrieveFactsTool(Tool):
         return RETRIEVE_FACTS
 
     @property
-    def instructions(self) -> str:
-        return RETRIEVE_FACTS_INSTRUCTIONS
+    def instructions(self) -> str | None:
+        return None
 
     async def run(self, arguments: JsonObject) -> str:
         query: JsonValue = arguments.get("query")
@@ -72,7 +67,6 @@ class RetrieveFactsTool(Tool):
                 "index_complete": index_complete,
                 "facts": [
                     {
-                        "id": fact.id,
                         "record_id": fact.record_id,
                         "text": fact.text,
                     }

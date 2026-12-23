@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { CubeIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { cn } from 'cn'
 
 import { machineQuery, partLocationQuery } from '@pages/machines/query/machine-api'
 import { HttpError } from '@queries/query-errors'
@@ -41,42 +42,86 @@ function shorten(label: string) {
     return `${characters.slice(0, LABEL_EDGE).join('')}…${characters.slice(-LABEL_EDGE).join('')}`
 }
 
-export function PartLink({ id, children }: { id: string; children: ReactNode }) {
+export function PartButton({
+    id,
+    children,
+    shortened = false,
+    onShown,
+    onMissing,
+}: {
+    id: string
+    children: ReactNode
+    shortened?: boolean
+    onShown?: () => void
+    onMissing: () => void
+}) {
     const openMachine = use(OpenMachineContext)
-    const [open, setOpen] = useState(false)
     const label = textOf(children)
-    const shortLabel = shorten(label)
+    const shownLabel = shortened ? shorten(label) : label
     const activate = () => {
-        if (!openMachine?.showPart(id)) setOpen(true)
+        if (openMachine?.showPart(id)) onShown?.()
+        else onMissing()
     }
 
     return (
-        <Dialog open={open} onOpenChange={setOpen}>
-            <span
-                role="button"
-                tabIndex={0}
-                className="text-primary focus-visible:ring-ring/50 cursor-pointer rounded-sm whitespace-nowrap underline underline-offset-2 outline-none focus-visible:ring-3"
-                title={label}
-                aria-label={label}
-                onClick={activate}
-                onKeyDown={(event) => {
-                    if (event.key !== 'Enter' && event.key !== ' ') return
-                    event.preventDefault()
-                    activate()
-                }}
-            >
-                <HugeiconsIcon
-                    icon={CubeIcon}
-                    strokeWidth={2}
-                    aria-hidden
-                    className="mr-0.5 inline size-[1em] align-[-0.125em]"
-                />
-                {shortLabel === label ? children : shortLabel}
-            </span>
+        <span
+            role="button"
+            tabIndex={0}
+            className={cn(
+                'text-primary cursor-pointer rounded-sm underline underline-offset-2',
+                'focus-visible:ring-ring/50 outline-none focus-visible:ring-3',
+                shortened && 'whitespace-nowrap',
+            )}
+            title={label}
+            aria-label={label}
+            onClick={activate}
+            onKeyDown={(event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return
+                event.preventDefault()
+                activate()
+            }}
+        >
+            <HugeiconsIcon
+                icon={CubeIcon}
+                strokeWidth={2}
+                aria-hidden
+                className="mr-0.5 inline size-[1em] align-[-0.125em]"
+            />
+            {shownLabel === label ? children : shownLabel}
+        </span>
+    )
+}
+
+export function PartLinkDialog({
+    id,
+    label,
+    open,
+    onOpenChange,
+}: {
+    id: string
+    label: ReactNode
+    open: boolean
+    onOpenChange: (open: boolean) => void
+}) {
+    const openMachine = use(OpenMachineContext)
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent>
-                <PartDialog id={id} label={children} openMachine={openMachine} />
+                <PartDialog id={id} label={label} openMachine={openMachine} />
             </DialogContent>
         </Dialog>
+    )
+}
+
+export function PartLink({ id, children }: { id: string; children: ReactNode }) {
+    const [open, setOpen] = useState(false)
+    return (
+        <>
+            <PartButton id={id} shortened onMissing={() => setOpen(true)}>
+                {children}
+            </PartButton>
+            <PartLinkDialog id={id} label={children} open={open} onOpenChange={setOpen} />
+        </>
     )
 }
 

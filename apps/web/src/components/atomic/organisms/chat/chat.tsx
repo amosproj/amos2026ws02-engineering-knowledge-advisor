@@ -24,6 +24,8 @@ import { ConfirmationPopup } from '../confirmation-popup'
 import { Markdown } from '../markdown'
 import { ChatActivities } from './activities/chat-activities'
 import { visibleActivities } from './activities/registry'
+import { CitationContext } from './custom-content/citation'
+import { useCitationNumbers } from './custom-content/citations'
 import { answerToCopy } from './custom-content/copy-answer'
 import { answerComponents } from './custom-content/registry'
 import type { ChatTurn } from './chat-model'
@@ -81,10 +83,11 @@ export function Chat({
                     </div>
                 ) : (
                     <BubbleGroup>
-                        {turns.map((turn) => (
+                        {turns.map((turn, index) => (
                             <Turn
                                 key={turn.id}
                                 turn={turn}
+                                history={turns.slice(0, index + 1)}
                                 retry={
                                     turn === last &&
                                     turn.status !== 'pending' &&
@@ -221,7 +224,8 @@ function AnswerDetails({ turn }: { turn: ChatTurn }) {
     )
 }
 
-function Turn({ turn, retry }: { turn: ChatTurn; retry: ReactNode }) {
+function Turn({ turn, history, retry }: { turn: ChatTurn; history: ChatTurn[]; retry: ReactNode }) {
+    const citations = useCitationNumbers(turn.answer, history)
     const errorTitle = ERROR_TITLES[turn.status]
     const isCompleted = turn.status === 'completed'
     const [isLive] = useState(() => turn.status === 'pending')
@@ -243,12 +247,14 @@ function Turn({ turn, retry }: { turn: ChatTurn; retry: ReactNode }) {
                 <span className="sr-only">Assistant: </span>
                 <ChatActivities turn={turn} isLive={isLive} />
                 {turn.answer.trim() ? (
-                    <Markdown
-                        className={cn(isLive && 'reveal-children')}
-                        components={answerComponents}
-                    >
-                        {turn.answer}
-                    </Markdown>
+                    <CitationContext value={citations}>
+                        <Markdown
+                            className={cn(isLive && 'reveal-children')}
+                            components={answerComponents}
+                        >
+                            {turn.answer}
+                        </Markdown>
+                    </CitationContext>
                 ) : null}
                 {turn.status === 'pending' && visibleActivities(turn.activities).length === 0 ? (
                     <p className="text-muted-foreground flex items-center gap-2">

@@ -54,13 +54,26 @@ const recordTreeSchema: z.ZodType<RecordTree> = z.object({
     },
 })
 
+const ancestorRecordSchema = z.looseObject({
+    '@id': z.string(),
+    '@type': z.string(),
+    name: z.string().optional(),
+    identifier: z.string().optional(),
+    description: z.string().optional(),
+    statement: z.string().optional(),
+    source: z.string().optional(),
+    reference: z.string().optional(),
+})
+
+export type AncestorRecord = z.output<typeof ancestorRecordSchema>
+
 export type RecordAncestors = {
-    record: { '@id': string; '@type': string }
+    record: AncestorRecord
     parents: RecordAncestors[]
 }
 
 const recordAncestorsSchema: z.ZodType<RecordAncestors> = z.object({
-    record: z.looseObject({ '@id': z.string(), '@type': z.string() }),
+    record: ancestorRecordSchema,
     get parents() {
         return z.array(recordAncestorsSchema)
     },
@@ -291,10 +304,20 @@ export const assemblyGroupQuery = (id: string) =>
         queryFn: ({ signal }) => getAssemblyGroup({ params: { id }, signal }),
     })
 
-export function findMachineId({ record, parents }: RecordAncestors): string | undefined {
-    if (record['@type'] === 'Machine') return record['@id']
-    return parents.map(findMachineId).find((id) => id !== undefined)
+export function findMachines({ record, parents }: RecordAncestors): AncestorRecord[] {
+    if (record['@type'] === 'Machine') return [record]
+    const machines = parents.flatMap(findMachines)
+    return [...new Map(machines.map((machine) => [machine['@id'], machine])).values()]
 }
+
+export const findMachineId = (ancestors: RecordAncestors) => findMachines(ancestors)[0]?.['@id']
+
+export const recordAncestorsQuery = (id: string) =>
+    queryOptions({
+        queryKey: [...machinesQueryKey, 'ancestors', id],
+        staleTime: 0,
+        queryFn: ({ signal }) => getRecordAncestors({ params: { id }, signal }),
+    })
 
 // null when the record belongs to no machine or is a group without instances, partId is an assembly instance
 export const partLocationQuery = (id: string) =>
