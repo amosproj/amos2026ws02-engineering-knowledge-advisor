@@ -198,6 +198,31 @@ class PgGraphStore(GraphStore):
         ]
 
     @override
+    async def get_record_pairs(
+        self, record_ids: Sequence[str], tx: Tx | None = None
+    ) -> dict[str, set[tuple[str, str]]]:
+        pairs: dict[str, set[tuple[str, str]]] = {}
+        async with get_transaction(self.sessions, tx) as session:
+            for batch in get_batches(record_ids):
+                rows: Sequence[Row[str, str, str]] = (
+                    await session.execute(
+                        select(
+                            FactModel.record_id,
+                            HypernodeModel.key,
+                            HypernodeModel.value,
+                        )
+                        .join(FactNodeModel, FactNodeModel.fact_id == FactModel.id)
+                        .join(
+                            HypernodeModel, HypernodeModel.id == FactNodeModel.node_id
+                        )
+                        .where(Conditions.match_any(FactModel.record_id, batch))
+                    )
+                ).all()
+                for record_id, key, value in rows:
+                    pairs.setdefault(record_id, set()).add((key, value))
+        return pairs
+
+    @override
     async def get_hypernodes_by_vectors(
         self, key_ids: Sequence[UUID], value_ids: Sequence[UUID]
     ) -> list[HypernodeView]:
