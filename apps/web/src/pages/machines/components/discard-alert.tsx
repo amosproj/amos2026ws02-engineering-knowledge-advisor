@@ -54,7 +54,7 @@ export function DiscardAlert({
                         {description}
                     </p>
                 </div>
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                     <Button ref={focusRef} variant="outline" size="sm" onClick={onKeep}>
                         Keep editing
                     </Button>
