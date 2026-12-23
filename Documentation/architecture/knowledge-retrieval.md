@@ -24,7 +24,7 @@
     - `pg_trgm`
     - returns top-k results by similarity score
     - matches values that appear in the query (`word_similarity(value, query)`), so "knowledge about G02_007" finds the identifier `G02_007`
-    - a value named in full drops similar values of the same property, e.g. `G02_002`
+    - a value named in full drops similar values of the same property, by spelling and by meaning, e.g. `G02_002`
     - scans all lexical values, as a trigram index cannot serve this direction (about 0.1 s for 5000 values)
 - **Embedding model:**
   * [Huggingface: `intfloat/multilingual-e5-base`](https://huggingface.co/intfloat/multilingual-e5-base)

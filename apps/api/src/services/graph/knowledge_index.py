@@ -311,7 +311,12 @@ class PgKnowledgeIndex(KnowledgeIndex):
         node_scores: dict[UUID, float] = {}
         value_scores: dict[UUID, float] = dict(value_hits)
         value_vector_id_set: set[UUID] = set(value_vector_ids)
+        fully_named_keys: set[str] = {
+            node.key for node, score in lexical_hits if score >= FULL_MATCH_SCORE
+        }
         for node in hypernodes:
+            if node.key in fully_named_keys:
+                continue
             if node.value_vid is not None and node.value_vid in value_vector_id_set:
                 node_by_id[node.id] = node
                 node_scores[node.id] = value_scores[node.value_vid]

@@ -606,6 +606,33 @@ async def test_retrieve_facts_drops_similar_spellings_of_a_fully_matched_key() -
     assert graph.fact_id_calls == [[named.id, other_key.id]]
 
 
+async def test_retrieve_facts_drops_meaning_matches_of_a_fully_matched_key() -> None:
+    graph = GraphStoreSpy()
+    vectors = VectorStoreSpy()
+    index: PgKnowledgeIndex = make_index(
+        load_ontology(), RecordStoreSpy(), graph, vectors, FixedEmbeddingService()
+    )
+    named, sibling, statement = (
+        HypernodeView(UUID(int=number), key, value, UUID(int=number + 10), vector_id)
+        for number, (key, value, vector_id) in enumerate(
+            [
+                ("AssemblyGroup identifier", "G02_007", None),
+                ("AssemblyGroup identifier", "G02_003", UUID(int=21)),
+                ("KnowledgeItem statement", "Chamfer the edges", UUID(int=22)),
+            ]
+        )
+    )
+    graph.hypernodes = [named, sibling, statement]
+    graph.lexical_hits = [(named, 1.0)]
+    vectors.search_hits = {
+        VectorKind.VALUE: [(UUID(int=21), 0.9), (UUID(int=22), 0.88)]
+    }
+
+    await index.retrieve_facts("What do we know about G02_007?", SearchSettings())
+
+    assert graph.fact_id_calls == [[statement.id, named.id]]
+
+
 async def test_retrieve_facts_breaks_equal_set_cover_ties_by_sort_key() -> None:
     ontology: Ontology = load_ontology()
     records = RecordStoreSpy()
