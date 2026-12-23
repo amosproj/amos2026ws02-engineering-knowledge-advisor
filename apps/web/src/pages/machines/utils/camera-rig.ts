@@ -18,6 +18,7 @@ const ACTIONS: Record<MouseAction, 0 | 1 | 8 | 16> = {
 }
 const ISOMETRIC = new Vector3(1, 0.8, 1).normalize()
 const FIT_MARGIN = 1.15
+const PART_FRAME_DISTANCE_SCALE = 1.5
 
 export function fitDistance(radius: number, fovDegrees: number, width: number, height: number) {
     const halfVertical = (fovDegrees * Math.PI) / 360
@@ -77,7 +78,8 @@ export class CameraRig {
     }
 
     frame(bounds: Sphere, inset: ViewInset, size: ViewSize) {
-        const distance = this.fitDistance(Math.max(bounds.radius, 1e-4), inset, size)
+        const distance =
+            this.fitDistance(Math.max(bounds.radius, 1e-4), inset, size) * PART_FRAME_DISTANCE_SCALE
         const position = this.camera
             .getWorldDirection(new Vector3())
             .negate()
