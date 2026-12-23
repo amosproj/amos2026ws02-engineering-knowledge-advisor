@@ -1,10 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
-import { Markdown } from './markdown'
+import { Markdown, type MarkdownComponents } from './markdown'
 
-function render(content: string) {
-    return renderToStaticMarkup(<Markdown>{content}</Markdown>)
+function render(content: string, components?: MarkdownComponents) {
+    return renderToStaticMarkup(<Markdown components={components}>{content}</Markdown>)
 }
 
 describe('Markdown', () => {
@@ -51,5 +51,45 @@ describe('Markdown', () => {
         const html = render(`[Manual](${url})`)
         expect(html).toContain('Manual')
         expect(html).not.toContain('<a ')
+    })
+
+    describe('custom components', () => {
+        const components: MarkdownComponents = {
+            blocks: { card: (code) => <mark>{code.trim()}</mark> },
+            tags: { cite: (content) => <sup>{content}</sup> },
+        }
+
+        it('renders tags in formatting, lists and tables', () => {
+            const html = render(
+                '**a <cite>1</cite>** b<cite>2</cite>\n\n- x <cite>3</cite>\n\n| h |\n| - |\n| <cite>4</cite> |',
+                components,
+            )
+            expect(html.match(/<sup>\d<\/sup>/g)).toEqual([
+                '<sup>1</sup>',
+                '<sup>2</sup>',
+                '<sup>3</sup>',
+                '<sup>4</sup>',
+            ])
+            expect(html).not.toContain('&lt;cite')
+        })
+
+        it('renders blocks by language, also nested or unclosed', () => {
+            const html = render('- item\n\n  ~~~card\n  A\n  ~~~\n\n```card\nB', components)
+            expect(html).toContain('<mark>A</mark>')
+            expect(html).toContain('<mark>B</mark>')
+            expect(html).not.toContain('<pre')
+        })
+
+        it('leaves code, other tags and unknown languages untouched', () => {
+            const html = render(
+                '`<cite>1</cite>` <other>2</other> <cite>3</cite>\n\n```js\n<cite>4</cite>\n```\n\n```constructor\nx\n```',
+                components,
+            )
+            expect(html).toContain('<code>&lt;cite&gt;1&lt;/cite&gt;</code>')
+            expect(html).toContain('&lt;other&gt;2&lt;/other&gt;')
+            expect(html).toContain('<sup>3</sup>')
+            expect(html).toContain('&lt;cite&gt;4&lt;/cite&gt;')
+            expect(html).toContain('x</code></pre>')
+        })
     })
 })

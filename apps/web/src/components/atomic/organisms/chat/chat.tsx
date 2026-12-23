@@ -24,6 +24,8 @@ import { ConfirmationPopup } from '../confirmation-popup'
 import { Markdown } from '../markdown'
 import { ChatActivities } from './activities/chat-activities'
 import { visibleActivities } from './activities/registry'
+import { answerToCopy } from './custom-content/copy-answer'
+import { answerComponents } from './custom-content/registry'
 import type { ChatTurn } from './chat-model'
 import { ChatModelSelect } from './chat-model-select'
 import type { UseChatResult } from './use-chat'
@@ -210,7 +212,7 @@ function AnswerDetails({ turn }: { turn: ChatTurn }) {
                 </span>
             ) : null}
             <CopyButton
-                value={turn.answer}
+                value={answerToCopy(turn.answer, turn.activities)}
                 label="Copy answer"
                 copiedLabel="Answer copied"
                 className="shrink-0"
@@ -241,7 +243,12 @@ function Turn({ turn, retry }: { turn: ChatTurn; retry: ReactNode }) {
                 <span className="sr-only">Assistant: </span>
                 <ChatActivities turn={turn} isLive={isLive} />
                 {turn.answer.trim() ? (
-                    <Markdown className={cn(isLive && 'reveal-children')}>{turn.answer}</Markdown>
+                    <Markdown
+                        className={cn(isLive && 'reveal-children')}
+                        components={answerComponents}
+                    >
+                        {turn.answer}
+                    </Markdown>
                 ) : null}
                 {turn.status === 'pending' && visibleActivities(turn.activities).length === 0 ? (
                     <p className="text-muted-foreground flex items-center gap-2">
