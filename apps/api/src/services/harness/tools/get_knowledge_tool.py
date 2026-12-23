@@ -15,7 +15,6 @@ from services.records import Record
 PAGE_SIZE: int = 50
 # Characters of knowledge items per result, low enough that several results fit into MAX_PROMPT_CHARACTERS.
 RESPONSE_BUDGET: int = 16_000
-KNOWLEDGE_FIELDS: tuple[str, ...] = ("statement", "buckets", "source", "reference")
 INVALID_OFFSET: str = (
     "offset must be a non-negative integer and needs exactly one record id"
 )
@@ -53,9 +52,17 @@ GET_KNOWLEDGE: ToolDefinition = ToolDefinition(
 
 class GetKnowledgeTool(Tool):
     def __init__(
-        self, get_knowledge: Callable[[Sequence[str]], Awaitable[KnowledgeLookup]]
+        self,
+        get_knowledge: Callable[[Sequence[str]], Awaitable[KnowledgeLookup]],
+        property_names: Sequence[str],
     ) -> None:
+        """
+        Args:
+            get_knowledge: looks up the knowledge items of records.
+            property_names: properties of a knowledge item the result shows.
+        """
         self._get_knowledge = get_knowledge
+        self._property_names = property_names
 
     @property
     def definition(self) -> ToolDefinition:
@@ -75,7 +82,12 @@ class GetKnowledgeTool(Tool):
         used: int
         for record_id, items in lookup.knowledge.items():
             page, used = _to_page(
-                record_id, items, offset, remaining, paged=len(record_ids) == 1
+                record_id,
+                items,
+                offset,
+                remaining,
+                self._property_names,
+                paged=len(record_ids) == 1,
             )
             remaining -= used
             pages.append(page)
@@ -102,13 +114,14 @@ def _to_page(
     items: list[Record],
     offset: int,
     budget: int,
+    property_names: Sequence[str],
     *,
     paged: bool,
 ) -> tuple[JsonObject, int]:
     page_items: list[JsonValue] = []
     used: int = 0
     for record in items[offset : offset + PAGE_SIZE]:
-        item: JsonObject = _to_item(record)
+        item: JsonObject = _to_item(record, property_names)
         size: int = len(to_json(item, fallback=str)) + 1
         if used + size > budget and (page_items or not paged):
             break
@@ -125,9 +138,9 @@ def _to_page(
     return page, used
 
 
-def _to_item(record: Record) -> JsonObject:
+def _to_item(record: Record, property_names: Sequence[str]) -> JsonObject:
     item: JsonObject = {"id": record.id}
-    for field in KNOWLEDGE_FIELDS:
+    for field in property_names:
         value: JsonValue = record.graph.get(field)
         if value not in (None, "", []):
             item[field] = value

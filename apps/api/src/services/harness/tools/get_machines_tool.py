@@ -7,8 +7,6 @@ from services.harness.tools.common.record_ids import RECORD_IDS_SCHEMA, parse_re
 from services.json_types import JsonObject, JsonValue
 from services.records import Record
 
-MACHINE_FIELDS: tuple[str, ...] = ("name", "identifier", "customer", "description")
-
 GET_MACHINES_INSTRUCTIONS: str = (
     "Present a machine with this fenced code block, one per machine:\n"
     "```machine-card\n"
@@ -51,9 +49,17 @@ GET_MACHINES: ToolDefinition = ToolDefinition(
 
 class GetMachinesTool(Tool):
     def __init__(
-        self, get_machines: Callable[[Sequence[str]], Awaitable[MachineLookup]]
+        self,
+        get_machines: Callable[[Sequence[str]], Awaitable[MachineLookup]],
+        property_names: Sequence[str],
     ) -> None:
+        """
+        Args:
+            get_machines: finds the machines of records.
+            property_names: properties of a machine the result shows.
+        """
         self._get_machines = get_machines
+        self._property_names = property_names
 
     @property
     def definition(self) -> ToolDefinition:
@@ -71,6 +77,7 @@ class GetMachinesTool(Tool):
                     machine,
                     lookup.record_ids[machine.id],
                     lookup.root_assembly_group_ids.get(machine.id),
+                    self._property_names,
                 )
                 for machine in lookup.machines
             ]
@@ -81,10 +88,13 @@ class GetMachinesTool(Tool):
 
 
 def _to_machine(
-    record: Record, record_ids: Sequence[str], root_assembly_group_id: str | None
+    record: Record,
+    record_ids: Sequence[str],
+    root_assembly_group_id: str | None,
+    property_names: Sequence[str],
 ) -> JsonObject:
     machine: JsonObject = {"id": record.id}
-    for field in MACHINE_FIELDS:
+    for field in property_names:
         value: JsonValue = record.graph.get(field)
         if value not in (None, ""):
             machine[field] = value

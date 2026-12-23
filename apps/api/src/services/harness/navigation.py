@@ -1,39 +1,32 @@
 from collections.abc import Sequence
 
 from services import KnowledgeLookup, MachineLookup, RecordNavigator
-from services.ograg.ontology import Ontology
+from services.ograg.ontology import ClassName, Ontology, PropertyName
 from services.records import Record, RecordStore
-
-MACHINE_CLASS: str = "Machine"
-KNOWLEDGE_CLASS: str = "KnowledgeItem"
-KNOWLEDGE_LINK_NAMES: tuple[str, ...] = (
-    "appliesTo",
-    "appliesToMachine",
-    "appliesToInstance",
-)
-ROOT_OF: str = "rootOf"
-INSTANCE_OF: str = "instanceOf"
 
 
 class DefaultRecordNavigator(RecordNavigator):
     def __init__(self, store: RecordStore, ontology: Ontology) -> None:
         self._store = store
         self._ontology = ontology
+        self._knowledge_link_names: tuple[str, ...] = tuple(
+            sorted(ontology.get_parent_link_names(ClassName.KNOWLEDGE_ITEM))
+        )
 
     async def get_knowledge(self, record_ids: Sequence[str]) -> KnowledgeLookup:
         found_ids: set[str] = {
             record.id for record in await self._store.get_records(record_ids)
         }
         linking: list[Record] = await self._store.get_linking_records(
-            sorted(found_ids), property_names=KNOWLEDGE_LINK_NAMES
+            sorted(found_ids), property_names=self._knowledge_link_names
         )
         return KnowledgeLookup(
             knowledge={
                 record_id: [
                     record
                     for record in linking
-                    if record.cls == KNOWLEDGE_CLASS
-                    and _links_to(record, record_id, KNOWLEDGE_LINK_NAMES)
+                    if record.cls == ClassName.KNOWLEDGE_ITEM
+                    and _links_to(record, record_id, self._knowledge_link_names)
                 ]
                 for record_id in record_ids
                 if record_id in found_ids
@@ -89,7 +82,7 @@ class DefaultRecordNavigator(RecordNavigator):
             parent_ids_by_origin: dict[str, list[str]] = {}
             for origin, records in frontier.items():
                 found.setdefault(origin, []).extend(
-                    record for record in records if record.cls == MACHINE_CLASS
+                    record for record in records if record.cls == ClassName.MACHINE
                 )
                 parent_ids: list[str] = [
                     parent_id
@@ -128,17 +121,17 @@ class DefaultRecordNavigator(RecordNavigator):
         if not machine_ids:
             return {}
         roots: list[Record] = await self._store.get_linking_records(
-            machine_ids, property_names=(ROOT_OF,)
+            machine_ids, property_names=(PropertyName.ROOT_OF,)
         )
         found: dict[str, str] = {}
         for root in roots:
             group_ids: list[str] = [
                 link.target_id
                 for link in root.links
-                if link.property_name == INSTANCE_OF
+                if link.property_name == PropertyName.INSTANCE_OF
             ]
             for link in root.links:
-                if link.property_name == ROOT_OF and group_ids:
+                if link.property_name == PropertyName.ROOT_OF and group_ids:
                     found.setdefault(link.target_id, group_ids[0])
         return found
 

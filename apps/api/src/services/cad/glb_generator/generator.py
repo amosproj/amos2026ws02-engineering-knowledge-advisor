@@ -29,6 +29,7 @@ from services.cad.glb_generator.glb_file import (
 )
 from services.cad.model import CadModel, CadOccurrence
 from services.cad.xde import document_length_unit
+from services.ograg.ontology import PropertyName
 
 # Tessellation quality: CAD surfaces are exact curves, a GLB only holds flat triangles,
 # so BRepMesh_IncrementalMesh approximates every face with triangles using these two limits.
@@ -148,7 +149,7 @@ def _set_ids(gltf: JsonObject, occurrences: list[CadOccurrence]) -> None:
         occurrence: CadOccurrence | None = by_id.get(path) if path else None
         if occurrence is not None:
             node["name"] = occurrence.name
-            node["extras"] = {"occurrenceId": occurrence.id}
+            node["extras"] = {PropertyName.OCCURRENCE_ID: occurrence.id}
             del by_id[occurrence.id]
         else:
             node["name"] = product or UNNAMED

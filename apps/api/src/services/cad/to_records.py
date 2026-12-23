@@ -2,6 +2,7 @@ from uuid import uuid4
 
 from services import JsonObject
 from services.cad.model import BoundingBox, CadDefinition, CadModel, CadOccurrence
+from services.ograg.ontology import JSONLD_TYPE, ClassName, PropertyName
 
 type CadRecords = dict[str, JsonObject]
 
@@ -30,16 +31,16 @@ def to_records(model: CadModel, machine_id: str) -> CadRecords:
         instance_id: str = uuid4().hex
         instance_ids[occurrence.id], paths[occurrence.id] = instance_id, path
         instances[instance_id] = {
-            "@type": "AssemblyInstance",
-            "name": name,
-            "instanceOf": group_ids[occurrence.definition_id],
+            JSONLD_TYPE: ClassName.ASSEMBLY_INSTANCE,
+            PropertyName.NAME: name,
+            PropertyName.INSTANCE_OF: group_ids[occurrence.definition_id],
             **(
-                {"partOf": instance_ids[parent_id]}
+                {PropertyName.PART_OF: instance_ids[parent_id]}
                 if parent_id
-                else {"rootOf": machine_id}
+                else {PropertyName.ROOT_OF: machine_id}
             ),
-            "occurrenceId": occurrence.id,
-            "path": path,
+            PropertyName.OCCURRENCE_ID: occurrence.id,
+            PropertyName.PATH: path,
         }
 
     return groups | instances
@@ -50,13 +51,13 @@ def _group(model: CadModel, occurrence: CadOccurrence, machine_id: str) -> JsonO
     # an unnamed definition takes the name its first occurrence shows
     name: str = definition.name or occurrence.name
     group: JsonObject = {
-        "@type": "AssemblyGroup",
-        "identifier": name,
-        "name": name,
-        "definedIn": machine_id,
+        JSONLD_TYPE: ClassName.ASSEMBLY_GROUP,
+        PropertyName.IDENTIFIER: name,
+        PropertyName.NAME: name,
+        PropertyName.DEFINED_IN: machine_id,
     }
     if sizes := _sizes(definition.bounding_box):
-        group["properties"] = sizes
+        group[PropertyName.PROPERTIES] = sizes
     return group
 
 
@@ -64,4 +65,8 @@ def _sizes(box: BoundingBox | None) -> JsonObject:
     if box is None:
         return {}
     size_x, size_y, size_z = box.size
-    return {"sizeX": size_x, "sizeY": size_y, "sizeZ": size_z}
+    return {
+        PropertyName.SIZE_X: size_x,
+        PropertyName.SIZE_Y: size_y,
+        PropertyName.SIZE_Z: size_z,
+    }
