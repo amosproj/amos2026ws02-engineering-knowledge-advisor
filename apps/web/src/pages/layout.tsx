@@ -7,6 +7,7 @@ import {
 } from '@hugeicons/core-free-icons'
 
 import { DashboardShell, type DashboardNavConfig } from '@components'
+import { VoiceIndicator } from '@components/voice/voice-indicator'
 
 import { ImportIndicator } from './machines/components/import-indicator'
 
@@ -31,7 +32,15 @@ const navConfig: DashboardNavConfig = {
 
 export function DashboardLayout() {
     return (
-        <DashboardShell navConfig={navConfig} headerActions={<ImportIndicator />}>
+        <DashboardShell
+            navConfig={navConfig}
+            headerActions={
+                <>
+                    <VoiceIndicator />
+                    <ImportIndicator />
+                </>
+            }
+        >
             <Outlet />
         </DashboardShell>
     )
