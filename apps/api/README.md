@@ -201,7 +201,7 @@ How an item maps onto a record (`POST /records`, one `KnowledgeItem` per line):
 | —                                                       | `@type: KnowledgeItem`.                                                                                                                                                                                                                 |
 | `id`                                                    | Not sent, only used in the script's output.                                                                                                                                                                                             |
 | `author`                                                | `editorName`. Without it, `--editor-name` and `--editor-email` if given.                                                                                                                                                                |
-| any other field (`itemType`, `properties`, `source`, …) | Sent as is. The API validates the values (e.g. `confidence`: `established practice`, `rule of thumb`, `unverified`), drops the fields and values it does not know and reports them as warnings, which the script prints.                |
+| any other field (`statement`, `buckets`, `source`, …)   | Sent as is. The API validates the values (e.g. `buckets`: bucket ids of the ontology), drops the fields and values it does not know and reports them as warnings, which the script prints.                |
 | `appliesTo: [names]`                                    | `appliesTo: [group ids]`. Each name is an assembly group's CAD definition name (`identifier`).                                                                                                                                          |
 | `appliesToMachine: true`                                | `appliesToMachine: [machine id]`.                                                                                                                                                                                                       |
 | (from the two above)                                    | Also `appliesToInstance`: every instance placing those groups (`…:1`, `…:2`), plus the machine's root instance if `appliesToMachine` is true. The machine page lists knowledge by instance, so this is what makes the items show there. |
@@ -361,4 +361,4 @@ After upload: `POST /records/CF-RC-01/complete`.
 - `GET /records/KI-1/ancestors`: up to the root.
 - `DELETE /records/AI-1`: deletes `AI-1`, `AI-2` and `AI-3`, `KI-3` marked for review.
 - `DELETE /records/AG-IT-003-01`: its instances `AI-2` and `AI-3` stay in the tree without `instanceOf`, `KI-1` marked for review.
-- `GET /records/review`: every record maker for review.
+- `GET /records/review`: every record marked for review.

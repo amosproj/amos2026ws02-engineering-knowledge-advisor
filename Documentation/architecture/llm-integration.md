@@ -26,7 +26,7 @@ HTTP client.
   CAD-worker containers.
 
 Provider adapters are enabled individually and can be used simultaneously. The
-answers endpoint requires a provider and a model. `LLM_DEFAULT_PROVIDER` is
+answers endpoint requires a provider and a model. `API_LLM_DEFAULT_PROVIDER` is
 optional.
 
 ## Configuration
@@ -50,7 +50,7 @@ omitted, except Azure OpenAI, which requires its resource URL. Ollama does not
 require an API key. `OPTIONS` accepts a JSON object of provider-specific options;
 Azure's `api_version` option defaults to `2024-10-21`.
 `MODELS` accepts a JSON array of additional model identifiers. Chat requests may
-use only the provider's `DEFAULT_MODEL` or a model listed in `MODELS`. For example:
+use only the provider's `DEFAULT_MODEL` or a model listed in `MODELS`.
 
 When the API runs in Docker Desktop on Windows or macOS and Ollama runs directly
 on the host, set `API_LLM_OLLAMA__BASE_URL=http://host.docker.internal:11434`.
@@ -117,7 +117,7 @@ curl -N http://localhost:8080/api/v1/llm/answers \
   -H "Content-Type: application/json" \
   -d '{
     "provider": "ollama",
-    "model": "llama3.1:latest",
+    "model": "llama3.2",
     "message": "And its ratio?",
     "history": [
       {"role": "user", "content": "Explain a gear train."},
@@ -154,8 +154,9 @@ The harness sends the system prompt, the `history`, then the new `message`.
 While the model calls tools, the calls run one after
 the other and their results are added to the conversation, otherwise its text is
 the final answer. A failed or unknown tool call gives a `tool_result` with
-`is_error`, and results longer than 32,000 characters are truncated. The only
-registered tool is `get_record`, which returns a stored record as JSON-LD.
+`is_error`, and results longer than 32,000 characters are truncated. The
+registered tools are `retrieve_facts`, which searches the stored knowledge, and
+`get_record`, which returns a stored record as JSON-LD.
 
 `ChatRequest` also accepts `tool` messages and a `tools` list, and `ChatResponse`
 returns the model's `tool_calls`. Each adapter maps them to its provider API;

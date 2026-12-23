@@ -165,7 +165,7 @@ class RecordAncestors(CamelModel):
         default=None, description=FIELD_DESCRIPTION_UPLOAD
     )
     parents: list[RecordAncestors] = Field(
-        description="Records whose parent links point to the record."
+        description="Records the record's parent links point to."
     )
 
 
