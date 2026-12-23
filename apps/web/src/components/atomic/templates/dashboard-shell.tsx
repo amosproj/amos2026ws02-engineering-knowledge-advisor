@@ -245,10 +245,7 @@ export function DashboardShell({ navConfig, headerActions, children }: Dashboard
     const { open: sidebarOpen, setOpen: setSidebarOpen } = useSidebarOpen()
 
     return (
-        <SidebarProvider
-            open={sidebarOpen}
-            onOpenChange={setSidebarOpen}
-        >
+        <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarOpen}>
             <CloseMobileSidebarOnNavigate pathname={pathname} />
             <Sidebar collapsible="icon">
                 <SidebarHeader>

@@ -64,18 +64,21 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 
     // Keep sidebar visibility in a separate context so toggling it does not
     // rerender settings consumers such as the machine page and 3D viewer.
-    const generalSettings = React.useMemo(() => settings, [
-        settings.theme,
-        settings.mouseProfile,
-        settings.navigationSpeed,
-        settings.invertZoom,
-        settings.zoomToCursor,
-        settings.showViewCube,
-        settings.focusOnSelect,
-        settings.selectionStyle,
-        settings.userName,
-        settings.userEmail,
-    ])
+    const generalSettings = React.useMemo(
+        () => settings,
+        [
+            settings.theme,
+            settings.mouseProfile,
+            settings.navigationSpeed,
+            settings.invertZoom,
+            settings.zoomToCursor,
+            settings.showViewCube,
+            settings.focusOnSelect,
+            settings.selectionStyle,
+            settings.userName,
+            settings.userEmail,
+        ],
+    )
     const value = React.useMemo(
         () => ({ settings: generalSettings, update, reset }),
         [generalSettings, update, reset],
@@ -83,7 +86,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     const sidebarValue = React.useMemo(
         () => ({
             open: settings.sidebarOpen,
-            setOpen: (open: boolean) => setSettings((current) => ({ ...current, sidebarOpen: open })),
+            setOpen: (open: boolean) =>
+                setSettings((current) => ({ ...current, sidebarOpen: open })),
         }),
         [settings.sidebarOpen],
     )

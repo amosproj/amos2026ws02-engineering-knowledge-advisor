@@ -64,12 +64,7 @@ export function DiscardAlert({
                     >
                         Keep editing
                     </Button>
-                    <Button
-                        variant="destructive"
-                        size="sm"
-                        className="grow"
-                        onClick={onDiscard}
-                    >
+                    <Button variant="destructive" size="sm" className="grow" onClick={onDiscard}>
                         Discard changes
                     </Button>
                 </div>
