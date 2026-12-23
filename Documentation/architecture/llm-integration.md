@@ -150,9 +150,9 @@ lowercased and preserved.
 
 ## Agent loop
 
-The harness sends the system prompt, the `history`, then the new `message`. It
-answers in at most 8 steps: while the model calls tools, the calls run one after
-the other and their results are added to the conversation; otherwise its text is
+The harness sends the system prompt, the `history`, then the new `message`.
+While the model calls tools, the calls run one after
+the other and their results are added to the conversation, otherwise its text is
 the final answer. A failed or unknown tool call gives a `tool_result` with
 `is_error`, and results longer than 32,000 characters are truncated. The
 registered tools are `retrieve_facts`, which searches the stored knowledge, and

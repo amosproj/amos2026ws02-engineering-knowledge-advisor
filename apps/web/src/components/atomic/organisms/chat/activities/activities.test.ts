@@ -47,3 +47,17 @@ describe('get_record result', () => {
         expect(handler.result(tool('get_record', {}, { error: '{}' }))).toBeUndefined()
     })
 })
+
+describe('reasoning label', () => {
+    const label = (content: string) => {
+        const activity: ChatActivity = { type: 'reasoning', content }
+        return handlerFor(activity).label(activity, 'success')
+    }
+
+    it('skips machine cards and citations', () => {
+        expect(
+            label('```machine-card\n{"id": "M1"}\n```\n**Check** <fact-cite>1</fact-cite>'),
+        ).toBe('Check ')
+        expect(label('<fact-cite>1</fact-cite>\n~~~machine-card\n{}')).toBe('Reasoning')
+    })
+})

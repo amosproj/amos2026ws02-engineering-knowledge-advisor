@@ -1,6 +1,6 @@
-import { memo, useId, type ComponentProps } from 'react'
+import { Fragment, memo, useId, useMemo, type ComponentProps, type ReactNode } from 'react'
 import { cn } from 'cn'
-import { compiler, type MarkdownToJSX } from 'markdown-to-jsx/react'
+import { compiler, RuleType, type MarkdownToJSX } from 'markdown-to-jsx/react'
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../table'
 
@@ -44,13 +44,58 @@ const options: MarkdownToJSX.Options = {
     },
 }
 
+export type MarkdownComponents = {
+    blocks?: Record<string, (code: string) => ReactNode>
+    tags?: Record<string, (content: string) => ReactNode>
+    links?: Record<string, (target: string, label: ReactNode) => ReactNode>
+}
+
+function customRenderer({ blocks = {}, tags = {}, links = {} }: MarkdownComponents) {
+    const names = Object.keys(tags)
+    const tagPattern = names.length > 0 ? new RegExp(`<(${names.join('|')})>([^<]*)</\\1>`) : null
+
+    const renderRule: MarkdownToJSX.Options['renderRule'] = (next, node, children, state) => {
+        if (node.type === RuleType.link && node.target) {
+            const colon = node.target.indexOf(':')
+            const scheme = node.target.slice(0, colon)
+            if (colon > 0 && Object.hasOwn(links, scheme)) {
+                return (
+                    <Fragment key={state.key}>
+                        {links[scheme](
+                            node.target.slice(colon + 1),
+                            children(node.children, state),
+                        )}
+                    </Fragment>
+                )
+            }
+        }
+        if (node.type === RuleType.codeBlock && node.lang && Object.hasOwn(blocks, node.lang)) {
+            return <Fragment key={state.key}>{blocks[node.lang](node.text)}</Fragment>
+        }
+        if (node.type !== RuleType.text || !tagPattern?.test(node.text)) return next()
+        const parts = node.text.split(tagPattern)
+        return (
+            <Fragment key={state.key}>
+                {parts.map((part, index) => {
+                    if (index % 3 === 0) return part
+                    if (index % 3 === 2) return null
+                    return <Fragment key={index}>{tags[part](parts[index + 1])}</Fragment>
+                })}
+            </Fragment>
+        )
+    }
+    return renderRule
+}
+
 type MarkdownProps = {
     children: string
     className?: string
+    components?: MarkdownComponents
 }
 
-export const Markdown = memo(function Markdown({ children, className }: MarkdownProps) {
+export const Markdown = memo(function Markdown({ children, className, components }: MarkdownProps) {
     const id = useId()
+    const renderRule = useMemo(() => components && customRenderer(components), [components])
     return (
         <div
             className={cn(
@@ -65,6 +110,7 @@ export const Markdown = memo(function Markdown({ children, className }: Markdown
         >
             {compiler(children, {
                 ...options,
+                renderRule,
                 slugify: (text, slugify) => `${id}-${slugify(text)}`,
             })}
         </div>

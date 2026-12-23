@@ -54,6 +54,18 @@ const recordTreeSchema: z.ZodType<RecordTree> = z.object({
     },
 })
 
+export type RecordAncestors = {
+    record: { '@id': string; '@type': string }
+    parents: RecordAncestors[]
+}
+
+const recordAncestorsSchema: z.ZodType<RecordAncestors> = z.object({
+    record: z.looseObject({ '@id': z.string(), '@type': z.string() }),
+    get parents() {
+        return z.array(recordAncestorsSchema)
+    },
+})
+
 const groupSchema = z.looseObject({
     '@id': z.string(),
     name: z.string(),
@@ -200,6 +212,13 @@ export const getRecordTree = queryMaker({
     response: recordTreeSchema,
 })
 
+export const getRecordAncestors = queryMaker({
+    method: 'GET',
+    path: '/v1/records/:id/ancestors',
+    params: idParams,
+    response: recordAncestorsSchema,
+})
+
 export const getAssemblyGroup = queryMaker({
     method: 'GET',
     path: '/v1/records/:id',
@@ -270,6 +289,30 @@ export const assemblyGroupQuery = (id: string) =>
     queryOptions({
         queryKey: [...machinesQueryKey, 'groups', id],
         queryFn: ({ signal }) => getAssemblyGroup({ params: { id }, signal }),
+    })
+
+export function findMachineId({ record, parents }: RecordAncestors): string | undefined {
+    if (record['@type'] === 'Machine') return record['@id']
+    return parents.map(findMachineId).find((id) => id !== undefined)
+}
+
+// null when the record belongs to no machine or is a group without instances, partId is an assembly instance
+export const partLocationQuery = (id: string) =>
+    queryOptions({
+        queryKey: [...machinesQueryKey, 'part-locations', id],
+        queryFn: async ({ signal }) => {
+            const ancestors = await getRecordAncestors({ params: { id }, signal })
+            const machineId = findMachineId(ancestors)
+            if (!machineId) return null
+            const type = ancestors.record['@type']
+            if (type === 'AssemblyInstance') return { machineId, partId: id }
+            if (type !== 'AssemblyGroup') return { machineId, partId: undefined }
+            const [instance] = await listChildInstances({
+                search: { cls: 'AssemblyInstance', parentId: id },
+                signal,
+            })
+            return instance ? { machineId, partId: instance['@id'] } : null
+        },
     })
 
 function fileUrl(fileId: string, name: 'model' | 'preview') {
