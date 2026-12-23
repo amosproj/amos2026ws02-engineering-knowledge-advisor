@@ -47,13 +47,28 @@ const options: MarkdownToJSX.Options = {
 export type MarkdownComponents = {
     blocks?: Record<string, (code: string) => ReactNode>
     tags?: Record<string, (content: string) => ReactNode>
+    links?: Record<string, (target: string, label: ReactNode) => ReactNode>
 }
 
-function customRenderer({ blocks = {}, tags = {} }: MarkdownComponents) {
+function customRenderer({ blocks = {}, tags = {}, links = {} }: MarkdownComponents) {
     const names = Object.keys(tags)
     const tagPattern = names.length > 0 ? new RegExp(`<(${names.join('|')})>([^<]*)</\\1>`) : null
 
-    const renderRule: MarkdownToJSX.Options['renderRule'] = (next, node, _children, state) => {
+    const renderRule: MarkdownToJSX.Options['renderRule'] = (next, node, children, state) => {
+        if (node.type === RuleType.link && node.target) {
+            const colon = node.target.indexOf(':')
+            const scheme = node.target.slice(0, colon)
+            if (colon > 0 && Object.hasOwn(links, scheme)) {
+                return (
+                    <Fragment key={state.key}>
+                        {links[scheme](
+                            node.target.slice(colon + 1),
+                            children(node.children, state),
+                        )}
+                    </Fragment>
+                )
+            }
+        }
         if (node.type === RuleType.codeBlock && node.lang && Object.hasOwn(blocks, node.lang)) {
             return <Fragment key={state.key}>{blocks[node.lang](node.text)}</Fragment>
         }

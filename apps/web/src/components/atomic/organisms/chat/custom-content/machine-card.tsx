@@ -6,7 +6,7 @@ import { z } from 'zod'
 
 import { MachinePreview } from '@pages/machines/components/machine-preview'
 import { findCadFile } from '@pages/machines/models/machine-model'
-import { machineQuery } from '@pages/machines/query/machine-api'
+import { machineQuery, type MachineView } from '@pages/machines/query/machine-api'
 import { DecodeError, HttpError } from '@queries/query-errors'
 
 import { Badge } from '../../../atoms/badge'
@@ -45,14 +45,9 @@ function MachineCardView({ card }: { card: MachineCard }) {
 
     if (machine.isPending) {
         return (
-            <CardFrame>
-                <Skeleton className={cn(PREVIEW, 'aspect-4/3 rounded-lg')} />
-                <div className="grid min-w-0 content-center gap-1.5">
-                    <Skeleton className="h-4 w-full max-w-40 rounded-md" />
-                    <Skeleton className="h-3.5 w-full max-w-28 rounded-md" />
-                </div>
+            <MachineCardSkeleton>
                 {summary ?? <Skeleton className={cn(TEXT, 'h-4 rounded-md')} />}
-            </CardFrame>
+            </MachineCardSkeleton>
         )
     }
 
@@ -81,33 +76,21 @@ function MachineCardView({ card }: { card: MachineCard }) {
         )
     }
 
-    const { record, status } = machine.data
-    const cadFile = findCadFile(machine.data)
+    const { record } = machine.data
     const isCurrent = record['@id'] === machineId
-    const details = [
-        record.identifier && ['Identifier', record.identifier],
-        record.customer && ['Customer', record.customer],
-    ].filter((detail) => !!detail)
 
     return (
-        <CardFrame
+        <MachineOverview
+            machine={machine.data}
             className={cn(
                 !isCurrent &&
                     'hover:bg-muted has-[a:focus-visible]:ring-ring/50 relative transition-colors has-[a:focus-visible]:ring-3',
                 'overflow-hidden',
             )}
-        >
-            <MachinePreview
-                key={cadFile?.['@id']}
-                cadFileId={status === 'ready' ? cadFile?.['@id'] : undefined}
-                className={PREVIEW}
-            />
-            <div className="min-w-0 self-center @md:self-start">
-                {isCurrent ? (
+            name={
+                isCurrent ? (
                     <div className="flex items-start justify-between gap-2">
-                        <p className="truncate font-medium" title={record.name}>
-                            {record.name}
-                        </p>
+                        <MachineName name={record.name} />
                         <Badge variant="secondary">Current machine</Badge>
                     </div>
                 ) : (
@@ -119,19 +102,74 @@ function MachineCardView({ card }: { card: MachineCard }) {
                     >
                         {record.name}
                     </Link>
-                )}
-                {details.map(([label, value]) => (
-                    <p key={label} className="text-muted-foreground truncate text-xs" title={value}>
-                        {label}: {value}
-                    </p>
-                ))}
-            </div>
+                )
+            }
+        >
             {summary ??
                 (record.description ? (
                     <p className={cn(TEXT, 'text-muted-foreground line-clamp-2')}>
                         {record.description}
                     </p>
                 ) : null)}
+        </MachineOverview>
+    )
+}
+
+export function MachineCardSkeleton({ children }: { children?: ReactNode }) {
+    return (
+        <CardFrame>
+            <Skeleton className={cn(PREVIEW, 'aspect-4/3 rounded-lg')} />
+            <div className="grid min-w-0 content-center gap-1.5">
+                <Skeleton className="h-4 w-full max-w-40 rounded-md" />
+                <Skeleton className="h-3.5 w-full max-w-28 rounded-md" />
+            </div>
+            {children}
+        </CardFrame>
+    )
+}
+
+function MachineName({ name }: { name: string }) {
+    return (
+        <p className="truncate font-medium" title={name}>
+            {name}
+        </p>
+    )
+}
+
+export function MachineOverview({
+    machine,
+    name,
+    className,
+    children,
+}: {
+    machine: MachineView
+    name?: ReactNode
+    className?: string
+    children?: ReactNode
+}) {
+    const { record, status } = machine
+    const cadFile = findCadFile(machine)
+    const details = [
+        record.identifier && ['Identifier', record.identifier],
+        record.customer && ['Customer', record.customer],
+    ].filter((detail) => !!detail)
+
+    return (
+        <CardFrame className={className}>
+            <MachinePreview
+                key={cadFile?.['@id']}
+                cadFileId={status === 'ready' ? cadFile?.['@id'] : undefined}
+                className={PREVIEW}
+            />
+            <div className="min-w-0 self-center @md:self-start">
+                {name ?? <MachineName name={record.name} />}
+                {details.map(([label, value]) => (
+                    <p key={label} className="text-muted-foreground truncate text-xs" title={value}>
+                        {label}: {value}
+                    </p>
+                ))}
+            </div>
+            {children}
         </CardFrame>
     )
 }

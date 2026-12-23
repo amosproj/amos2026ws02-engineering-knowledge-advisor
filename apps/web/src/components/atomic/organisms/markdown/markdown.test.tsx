@@ -57,6 +57,7 @@ describe('Markdown', () => {
         const components: MarkdownComponents = {
             blocks: { card: (code) => <mark>{code.trim()}</mark> },
             tags: { cite: (content) => <sup>{content}</sup> },
+            links: { part: (id, label) => <button data-id={id}>{label}</button> },
         }
 
         it('renders tags in formatting, lists and tables', () => {
@@ -90,6 +91,17 @@ describe('Markdown', () => {
             expect(html).toContain('<sup>3</sup>')
             expect(html).toContain('&lt;cite&gt;4&lt;/cite&gt;')
             expect(html).toContain('x</code></pre>')
+        })
+
+        it('renders links by scheme and keeps other links as before', () => {
+            const html = render(
+                '[**Jaw** A](part:J1) [Manual](https://example.org) [x](other:1) [y](part)',
+                components,
+            )
+            expect(html).toContain('<button data-id="J1"><strong>Jaw</strong> A</button>')
+            expect(html).toContain('href="https://example.org"')
+            expect(html).toContain(' x ')
+            expect(html.match(/<button/g)).toHaveLength(1)
         })
     })
 })

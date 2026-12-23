@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { RecordTree } from '../query/machine-api'
 import {
     ancestorIds,
+    findPart,
     indexAssembly,
     isHidden,
     occurrencesOf,
@@ -143,5 +144,21 @@ describe('visibleRows', () => {
             ['c', 'a', 3, '1/1'],
             ['b', 'root', 2, '2/2'],
         ])
+    })
+})
+
+describe('findPart', () => {
+    it('finds an instance, or the first instance of a group in tree order', () => {
+        const index = indexAssembly(
+            toAssemblyNode(
+                instance('root', 'Cell', [
+                    instance('z', 'Arm:2', [instance('y', 'Jaw:1', [], { groupId: 'G' })]),
+                    instance('b', 'Arm:1', [instance('x', 'Jaw:1', [], { groupId: 'G' })]),
+                ]),
+            ),
+        )
+        expect(findPart(index, 'y')?.id).toBe('y')
+        expect(findPart(index, 'G')?.id).toBe('x')
+        expect(findPart(index, 'unknown')).toBeUndefined()
     })
 })

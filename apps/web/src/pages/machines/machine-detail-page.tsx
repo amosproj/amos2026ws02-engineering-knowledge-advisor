@@ -10,6 +10,7 @@ import {
     EmptyDescription,
     EmptyHeader,
     EmptyTitle,
+    OpenMachineContext,
     Skeleton,
     useChatDraftPartIds,
     useChatStartedPartIds,
@@ -32,6 +33,7 @@ import { PartTabs } from './components/part-tabs'
 import { useKnowledgeDraftPartIds } from './hooks/use-knowledge-drafts'
 import { NO_INSET_STORE, useMachineDesktopLayout } from './hooks/use-machine-desktop-layout'
 import {
+    findPart,
     indexAssembly,
     isWithin,
     occurrencesOf,
@@ -83,6 +85,7 @@ function MachineView({ machineId }: { machineId: string }) {
     const [closingId, setClosingId] = useState<string>()
     const [selectedId, setSelectedId] = useState(part)
     const [frameRequest, setFrameRequest] = useState<FrameRequest>()
+    const [arrivalPart, setArrivalPart] = useState(part)
     const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
     const [isolatedId, setIsolatedId] = useState<string>()
     const treeRef = useRef<AssemblyTreeHandle>(null)
@@ -124,6 +127,14 @@ function MachineView({ machineId }: { machineId: string }) {
     const index = tree.data ?? undefined
     const selected = selectedId ? index?.byId.get(selectedId) : undefined
     const isolated = isolatedId ? index?.byId.get(isolatedId) : undefined
+
+    const arrivalNode = arrivalPart ? index?.byId.get(arrivalPart) : undefined
+    if (arrivalPart !== undefined && index && (arrivalNode || !tree.isFetching)) {
+        setArrivalPart(undefined)
+        if (arrivalNode && settings.focusOnSelect) {
+            setFrameRequest({ targets: occurrencesOf(arrivalNode), sequence: 1 })
+        }
+    }
 
     const view = useMemo<ViewState>(() => {
         const occurrences = (id: string) => {
@@ -234,6 +245,18 @@ function MachineView({ machineId }: { machineId: string }) {
         select(node)
         treeRef.current?.reveal(id)
         revealTree()
+    }
+    const showLinkedPart = (id: string) => {
+        const node = index && findPart(index, id)
+        if (!node) return false
+        if (isMobile) {
+            selectInTree(node)
+            treeRef.current?.reveal(node.id)
+        } else {
+            showPart(node.id)
+            if (settings.focusOnSelect) frame(node)
+        }
+        return true
     }
     const activateTab = (id: string | undefined) => {
         setPartTabs((current) => activatePartTab(current, id))
@@ -349,49 +372,53 @@ function MachineView({ machineId }: { machineId: string }) {
     })
 
     return (
-        <div ref={containerRef} className="relative flex-1 overflow-hidden">
-            <MachineViewerArea
-                machine={machine.data}
-                insetStore={isMobile ? NO_INSET_STORE : insetStore}
-                view={view}
-                frameRequest={frameRequest}
-                onPick={pickInView}
-                onMiss={deselect}
-                isolatedName={isolated?.name}
-                onExitIsolation={() => setIsolatedId(undefined)}
-            />
-            {isMobile ? (
-                <MachineMobileDrawer
-                    drawer={shownDrawer}
-                    selected={selected}
-                    tree={treeArea}
-                    details={(onChange) => (selected ? details(selected, false, onChange) : null)}
-                    onDrawerChange={setDrawer}
+        <OpenMachineContext value={{ machineId, showPart: showLinkedPart }}>
+            <div ref={containerRef} className="relative flex-1 overflow-hidden">
+                <MachineViewerArea
+                    machine={machine.data}
+                    insetStore={isMobile ? NO_INSET_STORE : insetStore}
+                    view={view}
+                    frameRequest={frameRequest}
+                    onPick={pickInView}
+                    onMiss={deselect}
+                    isolatedName={isolated?.name}
+                    onExitIsolation={() => setIsolatedId(undefined)}
                 />
-            ) : (
-                <MachineDesktopPanels
-                    panels={panels}
-                    tree={treeArea}
-                    details={(collapseButton) => (
-                        <PartTabs
-                            tabs={tabViews}
-                            activeId={partTabs.activeId}
-                            action={collapseButton}
-                            onActivate={activateTab}
-                            onPin={(id) => setPartTabs((current) => pinPartTab(current, id))}
-                            onClose={closeTab}
-                        >
-                            {partTabs.activeId === undefined ? (
-                                <MachineAssistant />
-                            ) : activePart ? (
-                                details(activePart, true)
-                            ) : (
-                                <Skeleton className="m-3 h-24" />
-                            )}
-                        </PartTabs>
-                    )}
-                />
-            )}
-        </div>
+                {isMobile ? (
+                    <MachineMobileDrawer
+                        drawer={shownDrawer}
+                        selected={selected}
+                        tree={treeArea}
+                        details={(onChange) =>
+                            selected ? details(selected, false, onChange) : null
+                        }
+                        onDrawerChange={setDrawer}
+                    />
+                ) : (
+                    <MachineDesktopPanels
+                        panels={panels}
+                        tree={treeArea}
+                        details={(collapseButton) => (
+                            <PartTabs
+                                tabs={tabViews}
+                                activeId={partTabs.activeId}
+                                action={collapseButton}
+                                onActivate={activateTab}
+                                onPin={(id) => setPartTabs((current) => pinPartTab(current, id))}
+                                onClose={closeTab}
+                            >
+                                {partTabs.activeId === undefined ? (
+                                    <MachineAssistant />
+                                ) : activePart ? (
+                                    details(activePart, true)
+                                ) : (
+                                    <Skeleton className="m-3 h-24" />
+                                )}
+                            </PartTabs>
+                        )}
+                    />
+                )}
+            </div>
+        </OpenMachineContext>
     )
 }
