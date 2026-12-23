@@ -1,6 +1,6 @@
 import httpx2
 
-from config.settings import LLMProviderSettings, Settings
+from config.settings import LLMProviderName, LLMProviderSettings, Settings
 from services import (
     ChatRequest,
     ChatResponse,
@@ -23,12 +23,12 @@ from services.llm.providers import (
 )
 
 _PROVIDER_TYPES: dict[str, type[HTTPProvider]] = {
-    "openai": OpenAIProvider,
-    "anthropic": AnthropicProvider,
-    "google": GoogleProvider,
-    "mistral": MistralProvider,
-    "ollama": OllamaProvider,
-    "azure_openai": AzureOpenAIProvider,
+    LLMProviderName.OPENAI: OpenAIProvider,
+    LLMProviderName.ANTHROPIC: AnthropicProvider,
+    LLMProviderName.GOOGLE: GoogleProvider,
+    LLMProviderName.MISTRAL: MistralProvider,
+    LLMProviderName.OLLAMA: OllamaProvider,
+    LLMProviderName.AZURE_OPENAI: AzureOpenAIProvider,
 }
 
 

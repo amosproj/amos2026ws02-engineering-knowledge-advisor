@@ -11,6 +11,7 @@ type Vector3 = tuple[float, float, float]
 
 # nanometers: hides floating-point noise
 LENGTH_DIGITS: int = 9
+UNNAMED: str = "Unnamed"
 
 
 def round_length(value: float) -> float:

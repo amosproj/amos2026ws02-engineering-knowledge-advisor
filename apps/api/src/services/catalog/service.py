@@ -36,11 +36,11 @@ from services.ograg.service import DeleteResult, OgRagService
 from services.uploads import (
     UpAxis,
     Upload,
+    UploadErrorCode,
     UploadStatus,
     UploadStore,
 )
 
-FILE_MISMATCH: str = "file_mismatch"
 MAX_CATALOG_DEPTH: int = 80
 # most urgent first
 STATUS_PRIORITY: tuple[UploadStatus, ...] = (
@@ -447,7 +447,7 @@ class CatalogService:
 
         mismatch: bool = size != upload.size_bytes
         changed: Upload | None = await self.uploads.finish_upload(
-            file_id, FILE_MISMATCH if mismatch else None, session
+            file_id, UploadErrorCode.FILE_MISMATCH if mismatch else None, session
         )
 
         if changed is None:

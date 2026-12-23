@@ -27,7 +27,7 @@ from services.cad.glb_generator.glb_file import (
     read_glb,
     write_glb,
 )
-from services.cad.model import CadModel, CadOccurrence
+from services.cad.model import UNNAMED, CadModel, CadOccurrence
 from services.cad.xde import document_length_unit
 from services.ograg.ontology import PropertyName
 
@@ -59,7 +59,6 @@ ANGULAR_DEFLECTION: float = 0.5
 ENTRY_SUFFIX: re.Pattern[str] = re.compile(
     r"^(.*?)\s*(?:\[[^\]]*\]\s*)*\[([0-9:]+)\]$", re.DOTALL
 )
-UNNAMED: str = "Unnamed"
 # for parts without a color in the STEP file
 DEFAULT_GREY: float = 0.7
 TRIANGLES: int = 4

@@ -32,6 +32,17 @@ class UpAxis(StrEnum):
     MINUS_Z = "-Z"
 
 
+class UploadErrorCode(StrEnum):
+    """Why an uploaded file failed."""
+
+    FILE_MISMATCH = "file_mismatch"
+    UPLOAD_NOT_FOUND = "upload_not_found"
+    INVALID_STEP_FILE = "invalid_step_file"
+    PARSE_ERROR = "parse_error"
+    IMPORT_ERROR = "import_error"
+    PROCESSING_TIMEOUT = "processing_timeout"
+
+
 @dataclass(frozen=True)
 class Upload:
     """Upload state of one file record.

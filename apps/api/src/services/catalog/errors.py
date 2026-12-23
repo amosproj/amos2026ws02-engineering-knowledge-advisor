@@ -1,3 +1,15 @@
+from enum import StrEnum
+
+from services.uploads import UploadErrorCode
+
+
+class CadFileConflictCode(StrEnum):
+    """Why a CAD file cannot be changed, besides the error code of its failed upload."""
+
+    UPLOAD_EXISTS = "upload_exists"
+    FILE_NOT_READY = "file_not_ready"
+
+
 class NotFoundError(LookupError):
     """No record of the expected class has this id."""
 
@@ -19,13 +31,16 @@ class BusyError(CadFileConflictError):
 
 class UploadNotFoundError(CadFileConflictError):
     def __init__(self) -> None:
-        super().__init__("The CAD file has not been uploaded.", "upload_not_found")
+        super().__init__(
+            "The CAD file has not been uploaded.", UploadErrorCode.UPLOAD_NOT_FOUND
+        )
 
 
 class UploadExistsError(CadFileConflictError):
     def __init__(self) -> None:
         super().__init__(
-            "The file is being processed or is ready already.", "upload_exists"
+            "The file is being processed or is ready already.",
+            CadFileConflictCode.UPLOAD_EXISTS,
         )
 
 
@@ -36,4 +51,6 @@ class ImportFailedError(CadFileConflictError):
 
 class FileNotReadyError(CadFileConflictError):
     def __init__(self) -> None:
-        super().__init__("The CAD file is not ready.", "file_not_ready")
+        super().__init__(
+            "The CAD file is not ready.", CadFileConflictCode.FILE_NOT_READY
+        )
