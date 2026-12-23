@@ -9,7 +9,7 @@ import {
 const STORAGE_KEY = 'settings'
 
 type SettingsContextValue = {
-    settings: Settings
+    settings: Omit<Settings, 'sidebarOpen'>
     update: (partial: Partial<Settings>) => void
     reset: () => void
 }
@@ -64,19 +64,42 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 
     // Keep sidebar visibility in a separate context so toggling it does not
     // rerender settings consumers such as the machine page and 3D viewer.
+    const {
+        theme,
+        mouseProfile,
+        navigationSpeed,
+        invertZoom,
+        zoomToCursor,
+        showViewCube,
+        focusOnSelect,
+        selectionStyle,
+        userName,
+        userEmail,
+    } = settings
     const generalSettings = React.useMemo(
-        () => settings,
+        () => ({
+            theme,
+            mouseProfile,
+            navigationSpeed,
+            invertZoom,
+            zoomToCursor,
+            showViewCube,
+            focusOnSelect,
+            selectionStyle,
+            userName,
+            userEmail,
+        }),
         [
-            settings.theme,
-            settings.mouseProfile,
-            settings.navigationSpeed,
-            settings.invertZoom,
-            settings.zoomToCursor,
-            settings.showViewCube,
-            settings.focusOnSelect,
-            settings.selectionStyle,
-            settings.userName,
-            settings.userEmail,
+            theme,
+            mouseProfile,
+            navigationSpeed,
+            invertZoom,
+            zoomToCursor,
+            showViewCube,
+            focusOnSelect,
+            selectionStyle,
+            userName,
+            userEmail,
         ],
     )
     const value = React.useMemo(
