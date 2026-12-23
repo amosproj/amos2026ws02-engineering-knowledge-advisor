@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from config.settings import SearchSettings
 from services import (
+    Confidence,
     FactRow,
     FactView,
     HypernodeSpec,
@@ -661,3 +662,45 @@ async def test_retrieve_facts_breaks_equal_set_cover_ties_by_sort_key() -> None:
     )
 
     assert result.facts == [graph.facts[2]]
+
+
+async def test_retrieve_facts_marks_facts_with_a_close_match_confident() -> None:
+    graph = GraphStoreSpy()
+    vectors = VectorStoreSpy()
+    index: PgKnowledgeIndex = make_index(
+        load_ontology(), RecordStoreSpy(), graph, vectors, FixedEmbeddingService()
+    )
+    close, loose, named, similar = (
+        HypernodeView(UUID(int=number), key, value, UUID(int=number + 10), vector_id)
+        for number, (key, value, vector_id) in enumerate(
+            [
+                ("KnowledgeItem statement", "Use a soft gripper", UUID(int=20)),
+                ("KnowledgeItem statement", "Grip parts gently", UUID(int=21)),
+                ("AssemblyGroup name", "Gripper", None),
+                ("AssemblyGroup identifier", "G02_002", None),
+            ]
+        )
+    )
+    graph.hypernodes = [close, loose, named, similar]
+    graph.lexical_hits = [(named, 1.0), (similar, 0.7)]
+    vectors.search_hits = {VectorKind.VALUE: [(UUID(int=20), 0.9), (UUID(int=21), 0.8)]}
+    graph.facts_by_node = {
+        node.id: [number] for number, node in enumerate([close, loose, named, similar])
+    }
+    graph.facts = {
+        number: FactView(
+            number, f"R-{number}", ((node.key, node.value),), node.value, ""
+        )
+        for number, node in enumerate([close, loose, named, similar])
+    }
+
+    result = await index.retrieve_facts(
+        "Gripper G02_007", SearchSettings(relative_margin=0.2)
+    )
+
+    assert result.confidence == {
+        0: Confidence.CONFIDENT,
+        1: Confidence.PARTIAL,
+        2: Confidence.CONFIDENT,
+        3: Confidence.PARTIAL,
+    }

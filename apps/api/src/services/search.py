@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from abc import abstractmethod
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol
 
@@ -22,6 +22,15 @@ class SearchMode(StrEnum):
     """As a number for filters. Default for numbers."""
 
 
+class Confidence(StrEnum):
+    """How closely a retrieved fact matches the query. Members are plain strings."""
+
+    CONFIDENT = "confident"
+    """A matched value passes the confident similarity."""
+    PARTIAL = "partial"
+    """Matched values pass only the search thresholds."""
+
+
 @dataclass
 class Retrieval:
     """Knowledge retrieval result.
@@ -30,11 +39,13 @@ class Retrieval:
         facts: retrieved context in set-cover order.
         best_similarity: best semantic similarity to the query of any hypernode.
         best_lexical: best spelling similarity to the query of a ``lexical`` value.
+        confidence: each fact's confidence by fact id.
     """
 
     facts: list[FactView]
     best_similarity: float
     best_lexical: float = 0.0
+    confidence: dict[int, Confidence] = field(default_factory=dict[int, Confidence])
 
 
 class KnowledgeIndex(Protocol):

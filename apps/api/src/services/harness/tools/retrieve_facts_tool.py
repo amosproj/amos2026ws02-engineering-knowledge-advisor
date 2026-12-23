@@ -2,7 +2,14 @@ from collections.abc import Awaitable, Callable
 
 from pydantic_core import to_json
 
-from services import EmbeddingError, Retrieval, Tool, ToolDefinition, ToolError
+from services import (
+    Confidence,
+    EmbeddingError,
+    Retrieval,
+    Tool,
+    ToolDefinition,
+    ToolError,
+)
 from services.json_types import JsonObject, JsonValue
 
 RETRIEVE_FACTS_INSTRUCTIONS: str = (
@@ -21,8 +28,9 @@ RETRIEVE_FACTS: ToolDefinition = ToolDefinition(
     description=(
         "Searches the stored knowledge about machines, assembly groups, parts and"
         " knowledge items by meaning and by spelling. Returns facts, each with its"
-        " id and the id of the record it comes from, and whether the index is"
-        " complete. An empty list means no indexed fact"
+        " id and the id of the record it comes from, its confidence (confident: a"
+        " close match, partial: only related to the query), and whether the index"
+        " is complete. An empty list means no indexed fact"
         " is close to the query. With index_complete false, relevant knowledge may"
         " not be indexed yet. Use it to search stored knowledge by meaning. For a"
         " known record id use get_record instead."
@@ -75,6 +83,9 @@ class RetrieveFactsTool(Tool):
                         "id": fact.id,
                         "record_id": fact.record_id,
                         "text": fact.text,
+                        "confidence": retrieval.confidence.get(
+                            fact.id, Confidence.PARTIAL
+                        ),
                     }
                     for fact in retrieval.facts
                 ],

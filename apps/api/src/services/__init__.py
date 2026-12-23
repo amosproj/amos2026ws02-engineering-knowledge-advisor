@@ -7,7 +7,7 @@ Import interfaces from here (``from services import RecordStore``). They are def
 | ``services.json_types``        | ``JsonValue``, ``JsonObject`` (parsed JSON)                                     |
 | ``services.database``          | ``Tx``, ``ConflictError``, ``UnstorableValueError`` (shared by all stores) |
 | ``services.records``           | ``RecordStore``, ``IndexQueue``                                            |
-| ``services.search``            | ``KnowledgeIndex``, ``SearchMode``                                         |
+| ``services.search``            | ``KnowledgeIndex``, ``SearchMode``, ``Confidence``                         |
 | ``services.hypergraph``        | ``GraphStore``, ``Lane``                                                   |
 | ``services.vectors``           | ``VectorStore``, ``VectorCountMismatchError``                              |
 | ``services.embedding_service`` | ``EmbeddingService``, ``EmbeddingError``                                   |
@@ -89,6 +89,7 @@ from services.records import RecordError as RecordError
 from services.records import RecordLinkedError as RecordLinkedError
 from services.records import RecordStore as RecordStore
 from services.records import StaleVersionError as StaleVersionError
+from services.search import Confidence as Confidence
 from services.search import KnowledgeIndex as KnowledgeIndex
 from services.search import Retrieval as Retrieval
 from services.search import SearchMode as SearchMode

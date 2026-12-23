@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from config.settings import SearchSettings
 from services import (
+    Confidence,
     EmbeddingService,
     FactRow,
     FactView,
@@ -42,6 +43,7 @@ FULL_MATCH_SCORE: float = 1.0
 class _HypernodeMatches:
     nodes_by_id: dict[UUID, HypernodeView]
     scores_by_id: dict[UUID, float]
+    confident_ids: set[UUID]
     best_similarity: float
     best_lexical: float
 
@@ -273,7 +275,21 @@ class PgKnowledgeIndex(KnowledgeIndex):
             return Retrieval([], matches.best_similarity, matches.best_lexical)
 
         selected: list[FactView] = await self._select_context(matches, settings)
-        return Retrieval(selected, matches.best_similarity, matches.best_lexical)
+        confident_pairs: set[tuple[str, str]] = {
+            (matches.nodes_by_id[node_id].key, matches.nodes_by_id[node_id].value)
+            for node_id in matches.confident_ids
+        }
+        return Retrieval(
+            selected,
+            matches.best_similarity,
+            matches.best_lexical,
+            {
+                fact.id: Confidence.CONFIDENT
+                if confident_pairs & set(fact.pairs)
+                else Confidence.PARTIAL
+                for fact in selected
+            },
+        )
 
     async def _find_hypernode_matches(
         self, query: str, settings: SearchSettings
@@ -296,7 +312,7 @@ class PgKnowledgeIndex(KnowledgeIndex):
             best_similarity < settings.min_similarity
             and best_lexical < settings.lexical_min_similarity
         ):
-            return _HypernodeMatches({}, {}, best_similarity, best_lexical)
+            return _HypernodeMatches({}, {}, set(), best_similarity, best_lexical)
 
         value_floor: float = max(
             settings.min_similarity, best_similarity - settings.relative_margin
@@ -309,6 +325,7 @@ class PgKnowledgeIndex(KnowledgeIndex):
         )
         node_by_id: dict[UUID, HypernodeView] = {}
         node_scores: dict[UUID, float] = {}
+        confident_ids: set[UUID] = set()
         value_scores: dict[UUID, float] = dict(value_hits)
         value_vector_id_set: set[UUID] = set(value_vector_ids)
         fully_named_keys: set[str] = {
@@ -320,12 +337,18 @@ class PgKnowledgeIndex(KnowledgeIndex):
             if node.value_vid is not None and node.value_vid in value_vector_id_set:
                 node_by_id[node.id] = node
                 node_scores[node.id] = value_scores[node.value_vid]
+                if node_scores[node.id] >= settings.confident_similarity:
+                    confident_ids.add(node.id)
 
         for node, score in lexical_hits:
             node_by_id[node.id] = node
             node_scores[node.id] = max(node_scores.get(node.id, 0.0), score)
+            if score >= settings.confident_lexical_similarity:
+                confident_ids.add(node.id)
 
-        return _HypernodeMatches(node_by_id, node_scores, best_similarity, best_lexical)
+        return _HypernodeMatches(
+            node_by_id, node_scores, confident_ids, best_similarity, best_lexical
+        )
 
     async def _select_context(
         self, matches: _HypernodeMatches, settings: SearchSettings

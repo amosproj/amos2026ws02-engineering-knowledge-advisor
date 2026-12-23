@@ -17,6 +17,8 @@ DEFAULT_SEARCH_CANDIDATE_POOL: int = 50
 DEFAULT_SEARCH_MIN_SIMILARITY: float = 0.72  # depends on the embedding model
 DEFAULT_SEARCH_LEXICAL_MIN_SIMILARITY: float = 0.6
 DEFAULT_SEARCH_RELATIVE_MARGIN: float = 0.05
+DEFAULT_SEARCH_CONFIDENT_SIMILARITY: float = 0.85  # depends on the embedding model
+DEFAULT_SEARCH_CONFIDENT_LEXICAL_SIMILARITY: float = 1.0
 
 type Profile = Literal["dev", "prod"]
 DEFAULT_PROFILE: Profile = "dev"
@@ -85,6 +87,9 @@ class SearchSettings(BaseModel):
                         Depends on the embedding model.
         lexical_min_similarity: opens ``Gate 1`` if value of a ``lexical`` property passes this threshold, and makes the passing hypernode a candidate to be selected as context.
         relative_margin: a semantic value match is a candidate only within this margin of the best semantic value match.
+        confident_similarity: a fact is ``confident`` if one of its matched values passes this semantic similarity, otherwise ``partial``.
+                              Depends on the embedding model.
+        confident_lexical_similarity: a fact is also ``confident`` if one of its matched ``lexical`` values passes this spelling similarity.
     """
 
     top_k: int = Field(default=DEFAULT_SEARCH_TOP_K, gt=0)
@@ -95,6 +100,12 @@ class SearchSettings(BaseModel):
         default=DEFAULT_SEARCH_LEXICAL_MIN_SIMILARITY, ge=0, le=1
     )
     relative_margin: float = Field(default=DEFAULT_SEARCH_RELATIVE_MARGIN, ge=0, le=1)
+    confident_similarity: float = Field(
+        default=DEFAULT_SEARCH_CONFIDENT_SIMILARITY, ge=0, le=1
+    )
+    confident_lexical_similarity: float = Field(
+        default=DEFAULT_SEARCH_CONFIDENT_LEXICAL_SIMILARITY, ge=0, le=1
+    )
 
     @model_validator(mode="after")
     def validate_candidate_pool(self) -> SearchSettings:

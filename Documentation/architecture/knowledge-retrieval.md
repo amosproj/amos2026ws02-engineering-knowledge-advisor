@@ -62,6 +62,9 @@
     - deterministic refusal to answer if neither semantic nor lexical matches pass their similarity thresholds
     - up to `top_k` candidates are taken from each semantic and lexical search, then merged before fact selection
     - semantic value matches must also score within `relative_margin` of the best one, so loose matches don't crowd out the close ones
+  * **Confidence:**
+    - each returned fact is `confident` if one of its matched values passes `confident_similarity` or `confident_lexical_similarity`, otherwise `partial`
+    - levels instead of numbers: similarity values differ between embedding models
   * **Gate 2:**
     - after LLM inference
     - answer must cite at least one given fact

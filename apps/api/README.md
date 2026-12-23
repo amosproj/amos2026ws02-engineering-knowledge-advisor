@@ -22,6 +22,8 @@ FastAPI backend. Requires Python 3.13 and [uv](https://docs.astral.sh/uv/).
 | `API_SEARCH__MIN_SIMILARITY`          | semantic similarity a request needs (0 to 1)                                      | `0.72`          |
 | `API_SEARCH__LEXICAL_MIN_SIMILARITY`  | spelling similarity of a lexical value (0 to 1)                                   | `0.6`           |
 | `API_SEARCH__RELATIVE_MARGIN`         | how far below the best one a semantic value match may score (0 to 1)              | `0.05`          |
+| `API_SEARCH__CONFIDENT_SIMILARITY`    | semantic similarity that makes a fact `confident`, not `partial` (0 to 1)         | `0.85`          |
+| `API_SEARCH__CONFIDENT_LEXICAL_SIMILARITY` | spelling similarity that makes a fact `confident` (0 to 1)                   | `1.0`           |
 | `API_S3_ENDPOINT_URL`                 | S3 endpoint, e.g. `http://minio:9000`                                             | none (required) |
 | `API_S3_BUCKET`                       | bucket of the uploaded files                                                      | none (required) |
 | `API_S3_ACCESS_KEY`                   | S3 access key                                                                     | none (required) |
