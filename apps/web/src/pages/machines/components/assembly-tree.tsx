@@ -81,7 +81,10 @@ export function AssemblyTree({
     }))
 
     useEffect(() => {
-        const element = treeRef.current?.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')
+        const treeElement = treeRef.current
+        const element =
+            treeElement?.closest<HTMLElement>('[data-slot="scroll-area-viewport"]') ??
+            treeElement?.parentElement
         if (!element) return
         viewportRef.current = element
         const update = () => {
