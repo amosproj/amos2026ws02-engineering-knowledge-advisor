@@ -41,14 +41,14 @@ from db.names import (
     RecordColumn,
     SystemColumn,
     TableName,
-    UpAxis,
     UploadColumn,
-    UploadStatus,
     VectorColumn,
     WorkerColumn,
     WorkerLeadColumn,
 )
 from services import JsonObject, VectorKind
+from services.records import NO_REVIEW
+from services.uploads import UpAxis, UploadStatus
 
 ON_DELETE_CASCADE: str = "CASCADE"
 ON_DELETE_RESTRICT: str = "RESTRICT"
@@ -120,7 +120,7 @@ class RecordModel(ModelBase):
         RecordColumn.ONTOLOGY_VERSION, String, nullable=False
     )
     review: Mapped[str] = mapped_column(
-        RecordColumn.REVIEW, Text, nullable=False, server_default=""
+        RecordColumn.REVIEW, Text, nullable=False, server_default=NO_REVIEW
     )
     updated_at: Mapped[datetime] = _create_timestamp(RecordColumn.UPDATED_AT)
     identity_values: Mapped[list[str]] = mapped_column(
@@ -141,7 +141,7 @@ def _define_record_indices() -> None:
     Index(
         f"{TableName.RECORDS}_review",
         RecordModel.id,
-        postgresql_where=RecordModel.review != "",
+        postgresql_where=RecordModel.review != NO_REVIEW,
     )
     Index(
         f"{TableName.RECORDS}_identity_values",

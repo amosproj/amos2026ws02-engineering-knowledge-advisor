@@ -1,5 +1,7 @@
 from enum import StrEnum
 
+from services.uploads import UploadStatus
+
 
 class TableName(StrEnum):
     RECORDS = "records"
@@ -108,23 +110,6 @@ class UploadColumn(StrEnum):
     CREATED_AT = "created_at"
     UPDATED_AT = "updated_at"
     QUEUED_AT = "queued_at"
-
-
-class UploadStatus(StrEnum):
-    UPLOADING = "uploading"
-    QUEUED = "queued"
-    PROCESSING = "processing"
-    READY = "ready"
-    FAILED = "failed"
-
-
-class UpAxis(StrEnum):
-    X = "X"
-    Y = "Y"
-    Z = "Z"
-    MINUS_X = "-X"
-    MINUS_Y = "-Y"
-    MINUS_Z = "-Z"
 
 
 QUEUED_INDEX: str = f"ix_{TableName.UPLOADS}_{UploadStatus.QUEUED}"

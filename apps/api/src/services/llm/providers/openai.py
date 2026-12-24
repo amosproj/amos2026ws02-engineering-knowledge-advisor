@@ -2,11 +2,13 @@ import json
 import re
 from uuid import uuid4
 
+from config.settings import LLMProviderName
 from services import (
     AssistantMessage,
     ChatMessage,
     ChatRequest,
     ChatResponse,
+    MessageRole,
     ProviderUnavailableError,
     ResponseFormat,
     ToolCall,
@@ -19,7 +21,7 @@ _NO_REASONING_FOR_TOOLS: re.Pattern[str] = re.compile(r"gpt-(5\.\d|[6-9])")
 
 
 class OpenAIProvider(HTTPProvider):
-    name = "openai"
+    name = LLMProviderName.OPENAI
     default_base_url = "https://api.openai.com/v1"
 
     def completions_url(self, model: str) -> str:
@@ -45,24 +47,26 @@ class OpenAIProvider(HTTPProvider):
             payload["top_p"] = request.top_p
         if request.response_format == ResponseFormat.JSON_OBJECT:
             payload["response_format"] = {"type": "json_object"}
-        if self.name == "openai":
+        if self.name == LLMProviderName.OPENAI:
             payload["max_completion_tokens"] = payload.pop("max_tokens")
         if request.tools:
             payload["tools"] = self._function_tools(request.tools)
-            if self.name == "openai" and _NO_REASONING_FOR_TOOLS.match(model):
+            if self.name == LLMProviderName.OPENAI and _NO_REASONING_FOR_TOOLS.match(
+                model
+            ):
                 payload["reasoning_effort"] = "none"
         return payload
 
     def _message(self, message: ChatMessage) -> dict[str, object]:
         if isinstance(message, ToolMessage):
             return {
-                "role": "tool",
+                "role": MessageRole.TOOL,
                 "tool_call_id": message.call_id,
                 "content": message.content,
             }
         if isinstance(message, AssistantMessage) and message.tool_calls:
             return {
-                "role": "assistant",
+                "role": MessageRole.ASSISTANT,
                 "content": message.content or None,
                 "tool_calls": [
                     {

@@ -27,8 +27,9 @@ from services.cad.glb_generator.glb_file import (
     read_glb,
     write_glb,
 )
-from services.cad.model import CadModel, CadOccurrence
+from services.cad.model import UNNAMED, CadModel, CadOccurrence
 from services.cad.xde import document_length_unit
+from services.ograg.ontology import PropertyName
 
 # Tessellation quality: CAD surfaces are exact curves, a GLB only holds flat triangles,
 # so BRepMesh_IncrementalMesh approximates every face with triangles using these two limits.
@@ -58,7 +59,6 @@ ANGULAR_DEFLECTION: float = 0.5
 ENTRY_SUFFIX: re.Pattern[str] = re.compile(
     r"^(.*?)\s*(?:\[[^\]]*\]\s*)*\[([0-9:]+)\]$", re.DOTALL
 )
-UNNAMED: str = "Unnamed"
 # for parts without a color in the STEP file
 DEFAULT_GREY: float = 0.7
 TRIANGLES: int = 4
@@ -148,7 +148,7 @@ def _set_ids(gltf: JsonObject, occurrences: list[CadOccurrence]) -> None:
         occurrence: CadOccurrence | None = by_id.get(path) if path else None
         if occurrence is not None:
             node["name"] = occurrence.name
-            node["extras"] = {"occurrenceId": occurrence.id}
+            node["extras"] = {PropertyName.OCCURRENCE_ID: occurrence.id}
             del by_id[occurrence.id]
         else:
             node["name"] = product or UNNAMED

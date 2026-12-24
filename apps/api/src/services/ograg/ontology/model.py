@@ -123,6 +123,14 @@ class Ontology:
             prop.name for prop in self.get_properties_of(cls) if prop.is_parent_link
         }
 
+    def get_searched_literal_names(self, cls: str) -> list[str]:
+        """Returns names of ``cls``'s searched literal properties in ontology order."""
+        return [
+            prop.name
+            for prop in self.get_properties_of(cls)
+            if prop.search and not self.is_link(prop) and not self.is_nested(prop)
+        ]
+
     def get_file_parent_classes(self) -> set[str]:
         """Returns the classes the parent links of file classes point to."""
         return {

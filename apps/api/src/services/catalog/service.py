@@ -34,13 +34,13 @@ from services.catalog.records import Fields
 from services.object_storage import ObjectStorage
 from services.ograg.service import DeleteResult, OgRagService
 from services.uploads import (
+    FileErrorCode,
     UpAxis,
     Upload,
     UploadStatus,
     UploadStore,
 )
 
-FILE_MISMATCH: str = "file_mismatch"
 MAX_CATALOG_DEPTH: int = 80
 # most urgent first
 STATUS_PRIORITY: tuple[UploadStatus, ...] = (
@@ -53,8 +53,6 @@ STATUS_PRIORITY: tuple[UploadStatus, ...] = (
 
 ERROR_NO_FILE: str = "a {cls} carries no file"
 ERROR_NO_MACHINE: str = "CAD file {cad_file_id!r} belongs to no machine"
-CAD_FILE: str = "CadFile"
-CAD_FILE_MACHINE_LINK: str = "partOf"
 
 
 @dataclass(frozen=True)
@@ -449,7 +447,7 @@ class CatalogService:
 
         mismatch: bool = size != upload.size_bytes
         changed: Upload | None = await self.uploads.finish_upload(
-            file_id, FILE_MISMATCH if mismatch else None, session
+            file_id, FileErrorCode.FILE_MISMATCH if mismatch else None, session
         )
 
         if changed is None:
@@ -512,8 +510,8 @@ class CatalogService:
         All or nothing. Returns the validation warnings.
 
         Raises:
-            NotFoundError: no CadFile ``cad_file_id``.
-            RecordError: the CAD file belongs to no machine, or a record is invalid.
+            NotFoundError: no record ``cad_file_id``.
+            RecordError: the record carries no file or belongs to no machine, or a record is invalid.
             ParentLimitError: the machine has an assembly tree already, or the model has several roots.
         """
         machine_id: str = await self._get_machine_id(session, cad_file_id)
@@ -523,14 +521,17 @@ class CatalogService:
         """Returns the id of the machine the CAD file belongs to.
 
         Raises:
-            NotFoundError: no CadFile ``cad_file_id``.
-            RecordError: the CAD file belongs to no machine.
+            NotFoundError: no record ``cad_file_id``.
+            RecordError: the record carries no file or belongs to no machine.
         """
-        cad_file: Record = await self.get_record(session, cad_file_id, CAD_FILE)
+        cad_file: Record = await self._get_file_record(session, cad_file_id)
+        parent_link_names: set[str] = self.ograg.ontology.get_parent_link_names(
+            cad_file.cls
+        )
         machine_ids: list[str] = [
             link.target_id
             for link in cad_file.links
-            if link.property_name == CAD_FILE_MACHINE_LINK
+            if link.property_name in parent_link_names
         ]
         if not machine_ids:
             raise RecordError(ERROR_NO_MACHINE.format(cad_file_id=cad_file_id))

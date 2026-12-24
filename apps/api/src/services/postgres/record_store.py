@@ -24,7 +24,7 @@ from db.names import CommonColumn, LinkColumn, RecordColumn
 from services import JsonValue, Link, Record, RecordLinkedError, RecordStore, Tx
 from services.postgres.shared import Conditions, Statements
 from services.postgres.transaction import get_batches, get_transaction
-from services.records import ERROR_STILL_LINKED
+from services.records import ERROR_STILL_LINKED, NO_REVIEW
 
 
 class PgRecordStore(RecordStore):
@@ -210,7 +210,7 @@ class PgRecordStore(RecordStore):
     @override
     async def get_records_to_review(self, tx: Tx | None = None) -> list[Record]:
         async with get_transaction(self.sessions, tx) as session:
-            return await self._fetch_records(session, RecordModel.review != "")
+            return await self._fetch_records(session, RecordModel.review != NO_REVIEW)
 
     @override
     async def get_records_by_class(
