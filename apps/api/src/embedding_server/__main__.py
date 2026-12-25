@@ -1,4 +1,5 @@
 import logging
+import os
 
 import uvicorn
 
@@ -7,7 +8,7 @@ from embedding_server.app import create_app
 from logger import logger
 from services.embedding.service import FastEmbedService
 
-HOST: str = "127.0.0.1"
+HOST: str = "0.0.0.0"
 PORT: int = 8001
 LOG_MODEL_LOADING: str = "Loading embedding model {name}"
 LOG_MODEL_LOADED: str = "Loaded embedding model {name}"
