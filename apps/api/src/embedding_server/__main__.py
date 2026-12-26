@@ -1,4 +1,5 @@
 import logging
+
 import uvicorn
 
 from config.embedding import EMBEDDING_MODEL
