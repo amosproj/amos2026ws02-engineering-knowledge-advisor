@@ -1,6 +1,5 @@
 import * as React from 'react'
 import { Link, useMatches, useRouterState } from '@tanstack/react-router'
-import { AiBrain01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { cn } from 'cn'
 
@@ -79,12 +78,49 @@ function isActiveLink(link: SidebarLinkTo, pathname: string) {
 }
 
 function Brand() {
+    const { state, isMobile, openMobile } = useSidebar()
+    const menuOpen = isMobile ? openMobile : state === 'expanded'
+    const previousMenuOpen = React.useRef(menuOpen)
+    const [spinKey, setSpinKey] = React.useState(0)
+
+    React.useEffect(() => {
+        if (previousMenuOpen.current !== menuOpen) {
+            previousMenuOpen.current = menuOpen
+            setSpinKey((key) => key + 1)
+        }
+    }, [menuOpen])
+
     return (
         <SidebarMenu>
             <SidebarMenuItem>
                 <div className="flex h-12 w-full items-center gap-2 overflow-hidden rounded-xl pr-3 pl-2.5 text-sm font-medium whitespace-nowrap transition-[width,height,padding] duration-100 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-0!">
-                    <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg">
-                        <HugeiconsIcon icon={AiBrain01Icon} strokeWidth={2} className="size-4" />
+                    <div className="relative flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg">
+                        <img
+                            src="/logo-brain.png"
+                            alt=""
+                            className="absolute inset-0 size-full object-contain"
+                        />
+                        <div className="absolute inset-0 [clip-path:inset(0_50%_0_0)]">
+                            <div
+                                key={spinKey}
+                                className={cn(
+                                    'relative size-full',
+                                    spinKey > 0 && 'motion-safe:animate-[spin_600ms_ease-in-out]',
+                                    !menuOpen && 'motion-safe:[animation-direction:reverse]',
+                                )}
+                            >
+                                <img
+                                    src="/logo-gear.png"
+                                    alt=""
+                                    className="absolute inset-0 size-full"
+                                />
+                                <img
+                                    src="/logo-gear.png"
+                                    alt=""
+                                    className="absolute inset-0 size-full -scale-x-100"
+                                />
+                            </div>
+                        </div>
                     </div>
                     <div className="grid flex-1 text-left text-sm leading-tight">
                         <span className="truncate font-medium">{APP_NAME}</span>
