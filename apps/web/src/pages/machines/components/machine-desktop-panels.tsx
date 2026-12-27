@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { MinusSignIcon, PanelRightOpenIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { cn } from 'cn'
@@ -12,6 +12,7 @@ import {
 } from '@components'
 
 import { MIN_VIEWER_WIDTH, type MachineDesktopLayout } from '../hooks/use-machine-desktop-layout'
+import { MIN_PANEL_WIDTH } from '../models/panel-layout-model'
 import { MachineTreeButton } from './machine-tree-button'
 
 type MachineDesktopPanelsProps = {
@@ -28,7 +29,7 @@ export function MachineDesktopPanels({ tree, details, panels }: MachineDesktopPa
         initialLayout,
         treeCollapsed,
         detailsCollapsed,
-        visibleRef,
+        updatePanelBounds,
         collapseTree: onCollapseTree,
         expandTree: onExpandTree,
         collapseDetails: onCollapseDetails,
@@ -47,6 +48,8 @@ export function MachineDesktopPanels({ tree, details, panels }: MachineDesktopPa
         collapseRef: collapseDetailsButtonRef,
         focusAfterToggle: focusAfterDetailsToggle,
     } = useToggleFocus(detailsCollapsed)
+
+    useLayoutEffect(() => updatePanelBounds(), [updatePanelBounds])
 
     const collapseTree = () => {
         focusAfterTreeToggle()
@@ -74,7 +77,7 @@ export function MachineDesktopPanels({ tree, details, panels }: MachineDesktopPa
                     collapsible
                     collapsedSize={0}
                     defaultSize={initialLayout.treeCollapsed ? 0 : initialLayout.treeWidth}
-                    minSize={200}
+                    minSize={MIN_PANEL_WIDTH}
                     maxSize="45%"
                     groupResizeBehavior="preserve-pixel-size"
                     onResize={onTreeResize}
@@ -101,7 +104,7 @@ export function MachineDesktopPanels({ tree, details, panels }: MachineDesktopPa
                 </ResizablePanel>
                 <PanelHandle label="Resize assembly tree" />
                 <ResizablePanel id="viewer" panelRef={viewerPanelRef} minSize={MIN_VIEWER_WIDTH}>
-                    <div ref={visibleRef} className="h-full" />
+                    <div className="h-full" />
                 </ResizablePanel>
                 <PanelHandle label="Resize details" disabled={detailsCollapsed} />
                 <ResizablePanel
@@ -110,7 +113,7 @@ export function MachineDesktopPanels({ tree, details, panels }: MachineDesktopPa
                     collapsible
                     collapsedSize={0}
                     defaultSize={initialLayout.detailsCollapsed ? 0 : initialLayout.detailsWidth}
-                    minSize={200}
+                    minSize={MIN_PANEL_WIDTH}
                     maxSize="45%"
                     groupResizeBehavior="preserve-pixel-size"
                     onResize={onDetailsResize}
