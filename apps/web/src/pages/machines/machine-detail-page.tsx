@@ -79,6 +79,8 @@ function MachineView({ machineId }: { machineId: string }) {
     const [partTabs, setPartTabs] = useState(() =>
         initialPartTabs(part, [...new Set([...knowledgeDraftPartIds(machineId), ...chatDraftIds])]),
     )
+    const initialPart = useRef(part)
+    const initialPartFramed = useRef(false)
     const draftIds = useKnowledgeDraftPartIds(machineId)
     const isDirty = (id: string) => draftIds.has(id) || chatDraftIds.has(id)
     const [closingId, setClosingId] = useState<string>()
@@ -128,6 +130,24 @@ function MachineView({ machineId }: { machineId: string }) {
     const index = tree.data ?? undefined
     const selected = selectedId ? index?.byId.get(selectedId) : undefined
     const isolated = isolatedId ? index?.byId.get(isolatedId) : undefined
+
+    useEffect(() => {
+        const target = selected
+        if (
+            !settings.focusOnSelect ||
+            !initialPart.current ||
+            initialPartFramed.current ||
+            target?.id !== initialPart.current
+        ) {
+            return
+        }
+
+        initialPartFramed.current = true
+        setFrameRequest((request) => ({
+            targets: occurrencesOf(target),
+            sequence: (request?.sequence ?? 0) + 1,
+        }))
+    }, [selected, settings.focusOnSelect])
 
     const view = useMemo<ViewState>(() => {
         const occurrences = (id: string) => {
