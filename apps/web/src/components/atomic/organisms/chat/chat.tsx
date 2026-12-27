@@ -14,6 +14,7 @@ import { CopyButton } from '../../atoms/copy-button'
 import { Spinner } from '../../atoms/spinner'
 import { Alert, AlertDescription, AlertTitle } from '../../molecules/alert'
 import { Bubble, BubbleContent, BubbleGroup } from '../../molecules/bubble'
+import { ScrollArea } from '../../molecules/scroll-area'
 import {
     InputGroup,
     InputGroupAddon,
@@ -114,23 +115,33 @@ export function Chat({
                     chat.send()
                 }}
             >
-                <InputGroup className="rounded-3xl">
-                    <InputGroupTextarea
-                        ref={textareaRef}
-                        aria-label="Message"
-                        placeholder={placeholder}
-                        value={draft}
-                        maxLength={chat.maxLength}
-                        className="max-h-48 min-h-14 px-4 pt-3.5 pb-0"
-                        onChange={(event) => chat.setDraft(event.target.value)}
-                        onCompositionStart={() => (composingRef.current = true)}
-                        onCompositionEnd={() => setTimeout(() => (composingRef.current = false))}
-                        onKeyDown={(event) => {
-                            if (event.key !== 'Enter' || event.shiftKey) return
-                            if (event.nativeEvent.isComposing || composingRef.current) return
-                            event.preventDefault()
-                            chat.send()
-                        }}
+                <InputGroup className="h-auto rounded-3xl">
+                    <ScrollArea
+                        className="max-h-48 min-h-14 w-full"
+                        scrollbarClassName="pt-2 mr-2"
+                        viewportRender={
+                            <InputGroupTextarea
+                                ref={textareaRef}
+                                aria-label="Message"
+                                tabIndex={0}
+                                placeholder={placeholder}
+                                value={draft}
+                                maxLength={chat.maxLength}
+                                className="max-h-48 min-h-14 w-full px-4 pt-3.5 pb-0"
+                                onChange={(event) => chat.setDraft(event.target.value)}
+                                onCompositionStart={() => (composingRef.current = true)}
+                                onCompositionEnd={() =>
+                                    setTimeout(() => (composingRef.current = false))
+                                }
+                                onKeyDown={(event) => {
+                                    if (event.key !== 'Enter' || event.shiftKey) return
+                                    if (event.nativeEvent.isComposing || composingRef.current)
+                                        return
+                                    event.preventDefault()
+                                    chat.send()
+                                }}
+                            />
+                        }
                     />
                     <InputGroupAddon align="block-end" className="gap-1 px-2.5 pb-2.5">
                         <ChatModelSelect chat={chat} />

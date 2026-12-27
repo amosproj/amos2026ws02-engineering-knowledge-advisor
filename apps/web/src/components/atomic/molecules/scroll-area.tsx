@@ -1,14 +1,23 @@
-import { useCallback } from 'react'
+import { useCallback, type ReactElement } from 'react'
 import { ScrollArea as ScrollAreaPrimitive } from '@base-ui/react/scroll-area'
 import { cn } from 'cn'
 
 type ScrollAreaProps = ScrollAreaPrimitive.Root.Props & {
     orientation?: 'vertical' | 'horizontal'
+    scrollbarClassName?: string
+    viewportRender?: ReactElement
 }
 
 const LINE_HEIGHT = 16
 
-function ScrollArea({ className, children, orientation = 'vertical', ...props }: ScrollAreaProps) {
+function ScrollArea({
+    className,
+    children,
+    orientation = 'vertical',
+    scrollbarClassName,
+    viewportRender,
+    ...props
+}: ScrollAreaProps) {
     const horizontal = orientation === 'horizontal'
 
     const viewportRef = useCallback(
@@ -35,18 +44,23 @@ function ScrollArea({ className, children, orientation = 'vertical', ...props }:
         >
             <ScrollAreaPrimitive.Viewport
                 ref={viewportRef}
+                render={viewportRender}
                 data-slot="scroll-area-viewport"
-                className="focus-visible:ring-ring/50 size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:outline-1"
+                className={
+                    viewportRender
+                        ? undefined
+                        : 'focus-visible:ring-ring/50 size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:outline-1'
+                }
             >
-                {children}
+                {viewportRender ? null : children}
             </ScrollAreaPrimitive.Viewport>
             <ScrollBar
                 orientation={orientation}
-                className={
-                    horizontal
-                        ? 'opacity-0 transition-opacity data-horizontal:h-1.5 data-hovering:opacity-100 data-scrolling:opacity-100'
-                        : undefined
-                }
+                className={cn(
+                    horizontal &&
+                        'opacity-0 transition-opacity data-horizontal:h-1.5 data-hovering:opacity-100 data-scrolling:opacity-100',
+                    scrollbarClassName,
+                )}
             />
             <ScrollAreaPrimitive.Corner />
         </ScrollAreaPrimitive.Root>
