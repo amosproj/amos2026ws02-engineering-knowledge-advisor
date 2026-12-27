@@ -90,11 +90,14 @@ export function useMachineDesktopLayout() {
         )
         if (available === 0) return
         const requested = meta.requestedLayout ?? layout
-        const toPixels = (id: string) => Math.round(((requested[id] ?? 0) / 100) * available)
+        const toPixels = (sizes: Layout, id: string) =>
+            Math.round(((sizes[id] ?? 0) / 100) * available)
         panelLayout.current = updatePanelLayout(
             panelLayout.current,
-            toPixels('tree'),
-            toPixels('details'),
+            toPixels(requested, 'tree'),
+            toPixels(requested, 'details'),
+            toPixels(layout, 'tree'),
+            toPixels(layout, 'details'),
         )
         savePanelLayout(panelLayout.current)
     }

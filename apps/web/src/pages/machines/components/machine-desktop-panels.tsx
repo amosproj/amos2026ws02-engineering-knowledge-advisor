@@ -12,6 +12,7 @@ import {
 } from '@components'
 
 import { MIN_VIEWER_WIDTH, type MachineDesktopLayout } from '../hooks/use-machine-desktop-layout'
+import { MIN_PANEL_WIDTH } from '../models/panel-layout-model'
 import { MachineTreeButton } from './machine-tree-button'
 
 type MachineDesktopPanelsProps = {
@@ -78,7 +79,7 @@ export function MachineDesktopPanels({ viewer, tree, details, panels }: MachineD
                     collapsible
                     collapsedSize={0}
                     defaultSize={initialLayout.treeCollapsed ? 0 : initialLayout.treeWidth}
-                    minSize={200}
+                    minSize={MIN_PANEL_WIDTH}
                     maxSize="45%"
                     groupResizeBehavior="preserve-pixel-size"
                     onResize={onTreeResize}
@@ -114,7 +115,7 @@ export function MachineDesktopPanels({ viewer, tree, details, panels }: MachineD
                     collapsible
                     collapsedSize={0}
                     defaultSize={initialLayout.detailsCollapsed ? 0 : initialLayout.detailsWidth}
-                    minSize={200}
+                    minSize={MIN_PANEL_WIDTH}
                     maxSize="45%"
                     groupResizeBehavior="preserve-pixel-size"
                     onResize={onDetailsResize}

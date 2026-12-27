@@ -2,10 +2,12 @@ import { z } from 'zod'
 
 const STORAGE_KEY = 'machine-layout'
 
+export const MIN_PANEL_WIDTH = 200
+
 const panelLayoutSchema = z.object({
-    treeWidth: z.number().positive().catch(320),
+    treeWidth: z.number().min(MIN_PANEL_WIDTH).catch(320),
     treeCollapsed: z.boolean().catch(false),
-    detailsWidth: z.number().positive().catch(360),
+    detailsWidth: z.number().min(MIN_PANEL_WIDTH).catch(360),
     detailsCollapsed: z.boolean().catch(false),
 })
 
@@ -27,7 +29,13 @@ export function updatePanelLayout(
     layout: PanelLayout,
     treeWidth: number,
     detailsWidth: number,
+    actualTreeWidth: number,
+    actualDetailsWidth: number,
 ): PanelLayout {
+    const resolveWidth = (requested: number, actual: number) =>
+        requested >= MIN_PANEL_WIDTH ? requested : actual > 0 ? Math.max(actual, MIN_PANEL_WIDTH) : 0
+    treeWidth = resolveWidth(treeWidth, actualTreeWidth)
+    detailsWidth = resolveWidth(detailsWidth, actualDetailsWidth)
     return {
         treeWidth: treeWidth > 0 ? treeWidth : layout.treeWidth,
         treeCollapsed: treeWidth === 0,
