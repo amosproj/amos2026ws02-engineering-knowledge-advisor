@@ -11,6 +11,7 @@ import { buildSketch, disposeSketch, type Sketch } from '../utils/machine-sketch
 import { SceneModel } from '../utils/scene-model'
 import { UP_AXIS_ROTATIONS } from '../utils/up-axis'
 import { UpAxisSettings } from './up-axis-settings'
+import { ViewCube, type ViewCubeBridge } from './view-cube'
 import { ViewerLighting } from './viewer-lighting'
 import { ViewerScene } from './viewer-scene'
 import { ViewerToolbar } from './viewer-toolbar'
@@ -68,6 +69,7 @@ export default function MachineViewer({
     const [resetCount, setResetCount] = useState(0)
     const [settingsOpen, setSettingsOpen] = useState(false)
     const dragged = useRef(false)
+    const viewCubeRef = useRef<ViewCubeBridge>({})
     const data = model.data
     const { settings } = useSettings()
     const modelSphere = data?.sphere
@@ -149,10 +151,14 @@ export default function MachineViewer({
                     frameRequest={frameRequest}
                     sketch={sketch}
                     dragged={dragged}
+                    viewCubeRef={viewCubeRef}
                     onPick={onPick}
                     onMiss={onMiss}
                 />
             </Canvas>
+            {settings.showViewCube ? (
+                <ViewCube bridgeRef={viewCubeRef} dragged={dragged} rightInset={inset.right} />
+            ) : null}
             <ViewerToolbar
                 rightInset={inset.right}
                 modelSettings={

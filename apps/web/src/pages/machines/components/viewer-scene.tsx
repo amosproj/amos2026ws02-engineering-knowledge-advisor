@@ -7,9 +7,9 @@ import {
     useState,
     useSyncExternalStore,
 } from 'react'
-import { CameraControls, CameraControlsImpl, GizmoHelper, GizmoViewcube } from '@react-three/drei'
-import { useThree, type ThreeEvent } from '@react-three/fiber'
-import type { PerspectiveCamera, Quaternion, Sphere } from 'three'
+import { CameraControls, CameraControlsImpl } from '@react-three/drei'
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
+import { Quaternion, type PerspectiveCamera, type Sphere } from 'three'
 
 import { useSettings } from '@components'
 import type { NavigationSpeed } from '@pages/settings/models/settings-model'
@@ -21,6 +21,7 @@ import { trackDrag } from '../utils/drag-tracker'
 import { setSketchColor, type Sketch } from '../utils/machine-sketch'
 import type { SceneModel } from '../utils/scene-model'
 import type { FrameRequest, ViewState } from './machine-viewer'
+import type { ViewCubeBridge } from './view-cube'
 
 const SPEED_FACTORS: Record<NavigationSpeed, number> = { slow: 0.5, normal: 1, fast: 2 }
 const SKETCH_COLORS = { light: '#8f8f8f', dark: '#6e6e6e' }
@@ -43,6 +44,7 @@ type ViewerSceneProps = {
     frameRequest: FrameRequest | undefined
     sketch: Sketch | undefined
     dragged: React.RefObject<boolean>
+    viewCubeRef: React.RefObject<ViewCubeBridge>
     onPick: (occurrenceIds: string[]) => void
     onMiss: () => void
 }
@@ -57,6 +59,7 @@ export function ViewerScene({
     frameRequest,
     sketch,
     dragged,
+    viewCubeRef,
     onPick,
     onMiss,
 }: ViewerSceneProps) {
@@ -68,6 +71,40 @@ export function ViewerScene({
     const get = useThree((state) => state.get)
     const size = useThree((state) => state.size)
     const invalidate = useThree((state) => state.invalidate)
+    const lastCubeRotation = useRef(new Quaternion())
+
+    useLayoutEffect(() => {
+        viewCubeRef.current = {
+            ...viewCubeRef.current,
+            camera: get().camera,
+            pointerTarget: get().gl.domElement,
+        }
+        viewCubeRef.current.invalidate?.()
+        return () => {
+            viewCubeRef.current = {
+                ...viewCubeRef.current,
+                camera: undefined,
+                pointerTarget: undefined,
+            }
+        }
+    }, [get, viewCubeRef])
+
+    useEffect(() => {
+        viewCubeRef.current = {
+            ...viewCubeRef.current,
+            lookFrom: (direction) => rig?.lookFrom(direction),
+        }
+        return () => {
+            viewCubeRef.current = { ...viewCubeRef.current, lookFrom: undefined }
+        }
+    }, [rig, viewCubeRef])
+
+    useFrame(({ camera }) => {
+        if (!camera.quaternion.equals(lastCubeRotation.current)) {
+            lastCubeRotation.current.copy(camera.quaternion)
+            viewCubeRef.current.invalidate?.()
+        }
+    })
 
     useLayoutEffect(() => {
         if (!controls.current) return
@@ -194,16 +231,6 @@ export function ViewerScene({
         else onMiss()
     }
 
-    const lookFrom = (event: ThreeEvent<MouseEvent>) => {
-        event.stopPropagation()
-        const direction =
-            event.object.position.lengthSq() > 0
-                ? event.object.position.clone().normalize()
-                : event.face?.normal.clone()
-        if (direction) rig?.lookFrom(direction)
-        return null
-    }
-
     return (
         <>
             <group quaternion={rotation}>
@@ -217,13 +244,6 @@ export function ViewerScene({
                 polarRotateSpeed={speed}
                 dollySpeed={settings.invertZoom ? -speed : speed}
             />
-            {settings.showViewCube ? (
-                <GizmoHelper alignment="bottom-right" margin={[inset.right + 40, 64]}>
-                    <group scale={0.85}>
-                        <GizmoViewcube onClick={lookFrom} />
-                    </group>
-                </GizmoHelper>
-            ) : null}
         </>
     )
 }
