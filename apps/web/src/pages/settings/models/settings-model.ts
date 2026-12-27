@@ -11,6 +11,9 @@ export type NavigationSpeed = (typeof NAVIGATION_SPEEDS)[number]
 export const SELECTION_STYLES = ['opaque', 'sketch'] as const
 export type SelectionStyle = (typeof SELECTION_STYLES)[number]
 
+export const VOICE_LANGUAGES = ['auto', 'de', 'en'] as const
+export type VoiceLanguage = (typeof VOICE_LANGUAGES)[number]
+
 const settingsSchema = z.object({
     theme: z.enum(THEMES).catch('system'),
     sidebarOpen: z.boolean().catch(false),
@@ -23,6 +26,8 @@ const settingsSchema = z.object({
     selectionStyle: z.enum(SELECTION_STYLES).catch('sketch'),
     userName: z.string().catch(''),
     userEmail: z.string().catch(''),
+    voiceAutoDownload: z.boolean().catch(true),
+    voiceLanguage: z.enum(VOICE_LANGUAGES).catch('auto'),
 })
 
 export type Settings = z.output<typeof settingsSchema>
@@ -43,10 +48,11 @@ export const SETTINGS_SECTIONS = [
     { id: 'general', label: 'General' },
     { id: 'user', label: 'User' },
     { id: 'viewer', label: '3D Viewer' },
+    { id: 'voice', label: 'Voice input' },
 ] as const
 
 export const settingsSearchSchema = z.object({
-    section: z.enum(['general', 'user', 'viewer']).optional().catch(undefined),
+    section: z.enum(['general', 'user', 'viewer', 'voice']).optional().catch(undefined),
 })
 
 export const userIdentitySchema = z.object({

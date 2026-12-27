@@ -20,6 +20,8 @@ import {
     InputGroupButton,
     InputGroupTextarea,
 } from '../../molecules/input-group'
+import { DictationMicButton, DictationOverlay } from '../../../voice/dictation-controls'
+import { useDictation } from '../../../voice/use-dictation'
 import { ConfirmationPopup } from '../confirmation-popup'
 import { Markdown } from '../markdown'
 import { ChatActivities } from './activities/chat-activities'
@@ -34,7 +36,7 @@ type ChatProps = {
     placeholder?: string
     emptyState?: ReactNode
     className?: string
-    textareaRef?: React.Ref<HTMLTextAreaElement>
+    textareaRef?: React.RefObject<HTMLTextAreaElement | null>
 }
 
 export function Chat({
@@ -46,6 +48,13 @@ export function Chat({
     textareaRef,
 }: ChatProps) {
     const { turns, draft } = chat.conversation
+    const ownTextareaRef = useRef<HTMLTextAreaElement>(null)
+    const messageRef = textareaRef ?? ownTextareaRef
+    const dictation = useDictation({
+        value: draft,
+        onValueChange: chat.setDraft,
+        textareaRef: messageRef,
+    })
     const logRef = useRef<HTMLDivElement>(null)
     const atBottomRef = useRef(true)
     const composingRef = useRef(false)
@@ -116,22 +125,32 @@ export function Chat({
             >
                 <InputGroup className="rounded-3xl">
                     <InputGroupTextarea
-                        ref={textareaRef}
+                        ref={messageRef}
                         aria-label="Message"
                         placeholder={placeholder}
-                        value={draft}
+                        value={dictation.displayValue}
+                        readOnly={dictation.dictating}
+                        aria-busy={dictation.dictating || undefined}
                         maxLength={chat.maxLength}
-                        className="max-h-48 min-h-14 px-4 pt-3.5 pb-0"
+                        className={cn(
+                            'max-h-48 min-h-14 px-4 pt-3.5 pb-0',
+                            dictation.textareaClassName,
+                        )}
                         onChange={(event) => chat.setDraft(event.target.value)}
+                        onPointerDown={dictation.releaseSelection}
+                        onBlur={dictation.releaseSelection}
                         onCompositionStart={() => (composingRef.current = true)}
                         onCompositionEnd={() => setTimeout(() => (composingRef.current = false))}
                         onKeyDown={(event) => {
+                            // during a dictation Enter ends it (keeping the text) instead of sending
+                            if (dictation.handleKeyDown(event)) return
                             if (event.key !== 'Enter' || event.shiftKey) return
                             if (event.nativeEvent.isComposing || composingRef.current) return
                             event.preventDefault()
                             chat.send()
                         }}
                     />
+                    <DictationOverlay dictation={dictation} textareaRef={messageRef} />
                     <InputGroupAddon align="block-end" className="gap-1 px-2.5 pb-2.5">
                         <ChatModelSelect chat={chat} />
                         <ConfirmationPopup
@@ -151,6 +170,7 @@ export function Chat({
                             </InputGroupButton>
                         </ConfirmationPopup>
                         <div className="flex-1" />
+                        <DictationMicButton dictation={dictation} className="rounded-full" />
                         {chat.isPending ? (
                             <InputGroupButton
                                 key="stop"
@@ -171,7 +191,7 @@ export function Chat({
                                 size="icon-sm"
                                 className="rounded-full"
                                 aria-label="Send"
-                                disabled={!chat.canSend}
+                                disabled={!chat.canSend || dictation.dictating}
                             >
                                 <HugeiconsIcon icon={ArrowUp02Icon} strokeWidth={2} />
                             </InputGroupButton>

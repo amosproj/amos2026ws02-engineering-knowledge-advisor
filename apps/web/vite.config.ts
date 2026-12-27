@@ -37,6 +37,8 @@ export default defineConfig(({ mode }) => {
                 },
             },
         ],
+        // module workers: the voice worker loads transformers.js and its runtime with dynamic imports
+        worker: { format: 'es' },
         resolve: {
             alias: {
                 '@components': fileURLToPath(new URL('./src/components', import.meta.url)),
