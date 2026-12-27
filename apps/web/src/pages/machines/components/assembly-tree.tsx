@@ -22,7 +22,6 @@ import {
     visibleRows,
     type AssemblyIndex,
     type AssemblyNode,
-    type TreeRow,
 } from '../models/assembly-tree-model'
 
 export type TreeAction =
@@ -162,10 +161,10 @@ export function AssemblyTree({
             return next
         })
 
-    const focusRow = (row: TreeRow | undefined) => {
+    const focusRow = (index: number) => {
+        const row = rows[index]
         if (!row) return
         setFocusedId(row.node.id)
-        const index = rows.indexOf(row)
         const element = treeRef.current?.querySelector<HTMLElement>(
             `[data-id="${CSS.escape(row.node.id)}"]`,
         )
@@ -229,29 +228,29 @@ export function AssemblyTree({
 
     const onKeyDown = (event: React.KeyboardEvent, index: number) => {
         if (event.target !== event.currentTarget) return
-        const { node, parentId } = rows[index]
+        const { node, parentIndex } = rows[index]
         const expanded = expandedIds.has(node.id)
         switch (event.key) {
             case 'ArrowDown':
-                focusRow(rows[index + 1])
+                focusRow(index + 1)
                 break
             case 'ArrowUp':
-                focusRow(rows[index - 1])
+                focusRow(index - 1)
                 break
             case 'Home':
-                focusRow(rows[0])
+                focusRow(0)
                 break
             case 'End':
-                focusRow(rows.at(-1))
+                focusRow(rows.length - 1)
                 break
             case 'ArrowRight':
                 if (node.children.length === 0) return
-                if (expanded) focusRow(rows[index + 1])
+                if (expanded) focusRow(index + 1)
                 else setExpanded(node.id, true)
                 break
             case 'ArrowLeft':
                 if (expanded) setExpanded(node.id, false)
-                else focusRow(rows.find((row) => row.node.id === parentId))
+                else if (parentIndex !== undefined) focusRow(parentIndex)
                 break
             case 'Enter':
                 onOpen(node)
@@ -384,7 +383,7 @@ export function AssemblyTree({
                                     )}
                                     onClick={(event) => {
                                         event.stopPropagation()
-                                        focusRow(rows[index])
+                                        focusRow(index)
                                         toggleHidden(node)
                                     }}
                                 >

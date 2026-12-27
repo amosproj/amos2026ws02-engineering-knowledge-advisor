@@ -196,7 +196,7 @@ export function ViewerScene({
     const readLayout = useEffectEvent(() => ({ inset, size }))
 
     useEffect(() => {
-        if (!frameRequest) return
+        if (!frameRequest || !rig) return
 
         let previous: ReturnType<typeof readLayout>
         const waitForStableLayout = () => {
@@ -212,6 +212,7 @@ export function ViewerScene({
 
             if (stable) {
                 frameParts(frameRequest.targets)
+                frameRequest.onComplete()
                 return
             }
 
@@ -221,7 +222,7 @@ export function ViewerScene({
 
         let frame = requestAnimationFrame(waitForStableLayout)
         return () => cancelAnimationFrame(frame)
-    }, [frameRequest])
+    }, [frameRequest, rig])
 
     const pickPart = (event: ThreeEvent<MouseEvent>) => {
         event.stopPropagation()
