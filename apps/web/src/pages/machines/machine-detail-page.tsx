@@ -91,7 +91,7 @@ function MachineView({ machineId }: { machineId: string }) {
     const isMobile = useIsMobile()
     const { items } = useCadFileImport()
     const importItem = items.find((item) => item.machineId === machineId)
-    const { containerRef, insetStore, expandDetails, revealTree, panels } =
+    const { containerRef, panelBoundsStore, expandDetails, revealTree, panels } =
         useMachineDesktopLayout()
     const [drawer, setDrawer] = useState<MachineDrawer>(
         isMobile && part !== undefined ? 'details' : null,
@@ -355,28 +355,46 @@ function MachineView({ machineId }: { machineId: string }) {
 
     return (
         <div ref={containerRef} className="relative flex-1 overflow-hidden">
-            <MachineViewerArea
-                machine={machine.data}
-                insetStore={isMobile ? mobileInsetStore : insetStore}
-                view={view}
-                frameRequest={frameRequest}
-                onPick={pickInView}
-                onMiss={deselect}
-                isolatedName={isolated?.name}
-                onExitIsolation={() => setIsolatedId(undefined)}
-            />
             {isMobile ? (
-                <MachineMobileDrawer
-                    drawer={shownDrawer}
-                    selected={selected}
-                    tree={treeArea}
-                    insetStore={mobileInsetStore}
-                    details={(onChange) => (selected ? details(selected, false, onChange) : null)}
-                    onDrawerChange={setDrawer}
-                />
+                <>
+                    <MachineViewerArea
+                        mode="viewport"
+                        machine={machine.data}
+                        insetStore={mobileInsetStore}
+                        view={view}
+                        frameRequest={frameRequest}
+                        onPick={pickInView}
+                        onMiss={deselect}
+                        isolatedName={isolated?.name}
+                        onExitIsolation={() => setIsolatedId(undefined)}
+                    />
+                    <MachineMobileDrawer
+                        drawer={shownDrawer}
+                        selected={selected}
+                        tree={treeArea}
+                        insetStore={mobileInsetStore}
+                        details={(onChange) =>
+                            selected ? details(selected, false, onChange) : null
+                        }
+                        onDrawerChange={setDrawer}
+                    />
+                </>
             ) : (
                 <MachineDesktopPanels
                     panels={panels}
+                    viewer={
+                        <MachineViewerArea
+                            mode="panel"
+                            panelBoundsStore={panelBoundsStore}
+                            machine={machine.data}
+                            view={view}
+                            frameRequest={frameRequest}
+                            onPick={pickInView}
+                            onMiss={deselect}
+                            isolatedName={isolated?.name}
+                            onExitIsolation={() => setIsolatedId(undefined)}
+                        />
+                    }
                     tree={treeArea}
                     details={(collapseButton) => (
                         <PartTabs

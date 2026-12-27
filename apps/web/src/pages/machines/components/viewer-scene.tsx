@@ -80,7 +80,7 @@ export function ViewerScene({
 
     useEffect(() => rig?.fitToModel(sphere), [rig, sphere])
 
-    useEffect(() => rig?.recenter(inset, size), [rig, inset, size])
+    useLayoutEffect(() => rig?.recenter(inset, size), [rig, inset, size])
 
     useEffect(() => rig?.setPanSpeed(speed), [rig, speed])
 
@@ -156,12 +156,33 @@ export function ViewerScene({
         if (bounds) rig?.frame(bounds, inset, size)
     })
 
+    const readLayout = useEffectEvent(() => ({ inset, size }))
+
     useEffect(() => {
         if (!frameRequest) return
-        // The details panel may open with the selection: wait for the new visible area
-        let frame = requestAnimationFrame(() => {
-            frame = requestAnimationFrame(() => frameParts(frameRequest.targets))
-        })
+
+        let previous: ReturnType<typeof readLayout>
+        const waitForStableLayout = () => {
+            const current = readLayout()
+            const stable =
+                previous !== undefined &&
+                current.size.width === previous.size.width &&
+                current.size.height === previous.size.height &&
+                current.inset.left === previous.inset.left &&
+                current.inset.right === previous.inset.right &&
+                current.inset.top === previous.inset.top &&
+                current.inset.bottom === previous.inset.bottom
+
+            if (stable) {
+                frameParts(frameRequest.targets)
+                return
+            }
+
+            previous = current
+            frame = requestAnimationFrame(waitForStableLayout)
+        }
+
+        let frame = requestAnimationFrame(waitForStableLayout)
         return () => cancelAnimationFrame(frame)
     }, [frameRequest])
 

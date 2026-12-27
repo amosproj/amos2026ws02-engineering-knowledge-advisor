@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { MinusSignIcon, PanelRightOpenIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { cn } from 'cn'
@@ -16,11 +16,12 @@ import { MachineTreeButton } from './machine-tree-button'
 
 type MachineDesktopPanelsProps = {
     panels: MachineDesktopLayout['panels']
+    viewer: ReactNode
     tree: ReactNode
     details: (collapseButton: ReactNode) => ReactNode
 }
 
-export function MachineDesktopPanels({ tree, details, panels }: MachineDesktopPanelsProps) {
+export function MachineDesktopPanels({ viewer, tree, details, panels }: MachineDesktopPanelsProps) {
     const {
         treePanelRef,
         viewerPanelRef,
@@ -28,7 +29,7 @@ export function MachineDesktopPanels({ tree, details, panels }: MachineDesktopPa
         initialLayout,
         treeCollapsed,
         detailsCollapsed,
-        visibleRef,
+        updatePanelBounds,
         collapseTree: onCollapseTree,
         expandTree: onExpandTree,
         collapseDetails: onCollapseDetails,
@@ -48,6 +49,8 @@ export function MachineDesktopPanels({ tree, details, panels }: MachineDesktopPa
         focusAfterToggle: focusAfterDetailsToggle,
     } = useToggleFocus(detailsCollapsed)
 
+    useLayoutEffect(() => updatePanelBounds(), [updatePanelBounds])
+
     const collapseTree = () => {
         focusAfterTreeToggle()
         onCollapseTree()
@@ -66,7 +69,8 @@ export function MachineDesktopPanels({ tree, details, panels }: MachineDesktopPa
     }
 
     return (
-        <div className="pointer-events-none absolute inset-0 top-px">
+        <div className="pointer-events-none absolute inset-0 border-t border-border bg-linear-to-b from-neutral-100 to-neutral-300 dark:from-neutral-700 dark:to-neutral-900">
+            {viewer}
             <ResizablePanelGroup onLayoutChanged={onLayoutChanged}>
                 <ResizablePanel
                     id="tree"
@@ -101,7 +105,7 @@ export function MachineDesktopPanels({ tree, details, panels }: MachineDesktopPa
                 </ResizablePanel>
                 <PanelHandle label="Resize assembly tree" />
                 <ResizablePanel id="viewer" panelRef={viewerPanelRef} minSize={MIN_VIEWER_WIDTH}>
-                    <div ref={visibleRef} className="h-full" />
+                    <div className="h-full" />
                 </ResizablePanel>
                 <PanelHandle label="Resize details" disabled={detailsCollapsed} />
                 <ResizablePanel

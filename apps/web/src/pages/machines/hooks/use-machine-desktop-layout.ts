@@ -10,32 +10,38 @@ export const MIN_VIEWER_WIDTH = 320
 
 export function useMachineDesktopLayout() {
     const containerRef = useRef<HTMLDivElement>(null)
-    const [insetStore] = useState(() => createInsetStore(NO_INSET))
     const treePanelRef = usePanelRef()
     const viewerPanelRef = usePanelRef()
     const detailsPanelRef = usePanelRef()
     const [initialLayout] = useState(readPanelLayout)
+    const [panelBoundsStore] = useState(() =>
+        createInsetStore({
+            ...NO_INSET,
+            left: initialLayout.treeCollapsed ? 0 : initialLayout.treeWidth,
+            right: initialLayout.detailsCollapsed ? 0 : initialLayout.detailsWidth,
+        }),
+    )
     const panelLayout = useRef(initialLayout)
     const [treeCollapsed, setTreeCollapsed] = useState(initialLayout.treeCollapsed)
     const [detailsCollapsed, setDetailsCollapsed] = useState(initialLayout.detailsCollapsed)
 
-    // The 3D view spans the whole area; the free space between the floating panels is measured here
-    const visibleRef = useCallback(
-        (element: HTMLDivElement | null) => {
-            if (!element) return
-            const observer = new ResizeObserver(() => {
-                const visible = element.getBoundingClientRect()
-                insetStore.set({
-                    left: visible.left,
-                    right: document.documentElement.clientWidth - visible.right,
-                    top: 0,
-                    bottom: 0,
-                })
+    const updatePanelBounds = useCallback(
+        (treeWidth?: number, detailsWidth?: number) => {
+            const treePanel = treePanelRef.current
+            const detailsPanel = detailsPanelRef.current
+            panelBoundsStore.set({
+                ...NO_INSET,
+                left:
+                    treeWidth ??
+                    (treePanel && !treePanel.isCollapsed() ? treePanel.getSize().inPixels : 0),
+                right:
+                    detailsWidth ??
+                    (detailsPanel && !detailsPanel.isCollapsed()
+                        ? detailsPanel.getSize().inPixels
+                        : 0),
             })
-            observer.observe(element)
-            return () => observer.disconnect()
         },
-        [insetStore],
+        [detailsPanelRef, panelBoundsStore, treePanelRef],
     )
 
     const leavesViewerRoom = (treeWidth: number, detailsWidth: number) =>
@@ -67,10 +73,17 @@ export function useMachineDesktopLayout() {
         openTree()
     }
 
-    const onTreeResize = (size: { inPixels: number }) => setTreeCollapsed(size.inPixels === 0)
-    const onDetailsResize = (size: { inPixels: number }) => setDetailsCollapsed(size.inPixels === 0)
+    const onTreeResize = (size: { inPixels: number }) => {
+        setTreeCollapsed(size.inPixels === 0)
+        updatePanelBounds(size.inPixels)
+    }
+    const onDetailsResize = (size: { inPixels: number }) => {
+        setDetailsCollapsed(size.inPixels === 0)
+        updatePanelBounds(undefined, size.inPixels)
+    }
 
     const onLayoutChanged = (layout: Layout, meta: LayoutChangedMeta) => {
+        updatePanelBounds()
         const available = [treePanelRef, viewerPanelRef, detailsPanelRef].reduce(
             (sum, ref) => sum + (ref.current?.getSize().inPixels ?? 0),
             0,
@@ -88,7 +101,7 @@ export function useMachineDesktopLayout() {
 
     return {
         containerRef,
-        insetStore,
+        panelBoundsStore,
         expandDetails,
         revealTree,
         panels: {
@@ -98,11 +111,11 @@ export function useMachineDesktopLayout() {
             initialLayout,
             treeCollapsed,
             detailsCollapsed,
-            visibleRef,
             collapseTree,
             expandTree,
             collapseDetails,
             expandDetails,
+            updatePanelBounds,
             onTreeResize,
             onDetailsResize,
             onLayoutChanged,
