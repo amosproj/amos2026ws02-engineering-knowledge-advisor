@@ -33,7 +33,11 @@ export function updatePanelLayout(
     actualDetailsWidth: number,
 ): PanelLayout {
     const resolveWidth = (requested: number, actual: number) =>
-        requested >= MIN_PANEL_WIDTH ? requested : actual > 0 ? Math.max(actual, MIN_PANEL_WIDTH) : 0
+        requested >= MIN_PANEL_WIDTH
+            ? requested
+            : actual > 0
+              ? Math.max(actual, MIN_PANEL_WIDTH)
+              : 0
     treeWidth = resolveWidth(treeWidth, actualTreeWidth)
     detailsWidth = resolveWidth(detailsWidth, actualDetailsWidth)
     return {
