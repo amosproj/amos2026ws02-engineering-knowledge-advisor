@@ -50,9 +50,7 @@ export function MachineViewerArea({
                     : 'pointer-events-auto absolute inset-y-0 bg-linear-to-b from-neutral-100 to-neutral-300 dark:from-neutral-700 dark:to-neutral-900'
             }
             style={
-                mode === 'panel'
-                    ? { left: panelInset.left, right: panelInset.right }
-                    : undefined
+                mode === 'panel' ? { left: panelInset.left, right: panelInset.right } : undefined
             }
         >
             <ViewerArea {...viewer} inset={inset} />

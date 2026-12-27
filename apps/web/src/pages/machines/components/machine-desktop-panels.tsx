@@ -69,7 +69,7 @@ export function MachineDesktopPanels({ viewer, tree, details, panels }: MachineD
     }
 
     return (
-        <div className="pointer-events-none absolute inset-0 border-t border-border bg-linear-to-b from-neutral-100 to-neutral-300 dark:from-neutral-700 dark:to-neutral-900">
+        <div className="border-border pointer-events-none absolute inset-0 border-t bg-linear-to-b from-neutral-100 to-neutral-300 dark:from-neutral-700 dark:to-neutral-900">
             {viewer}
             <ResizablePanelGroup onLayoutChanged={onLayoutChanged}>
                 <ResizablePanel
