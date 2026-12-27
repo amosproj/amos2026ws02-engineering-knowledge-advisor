@@ -119,13 +119,6 @@ export function ViewerScene({
 
     useLayoutEffect(() => rig?.recenter(inset, size), [rig, inset, size])
 
-    useLayoutEffect(() => {
-        if (!rig) return
-        const { gl, scene, camera } = get()
-        controls.current?.update(0)
-        gl.render(scene, camera)
-    }, [rig, size, get])
-
     useEffect(() => rig?.setPanSpeed(speed), [rig, speed])
 
     useEffect(() => trackDrag(get().gl.domElement, dragged), [get, dragged])
