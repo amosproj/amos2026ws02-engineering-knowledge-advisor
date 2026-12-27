@@ -117,7 +117,7 @@ export function MachineMobileDrawer({
                     </header>
                     <div
                         hidden={drawer === 'details'}
-                        className="min-h-0 flex-1 overflow-y-auto p-2 pb-[calc(var(--visible-offset)+0.5rem)]"
+                        className="mb-(--visible-offset) min-h-0 flex-1 overflow-y-auto p-2"
                     >
                         {tree}
                     </div>

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
@@ -131,6 +131,15 @@ function MachineView({ machineId }: { machineId: string }) {
     const selected = selectedId ? index?.byId.get(selectedId) : undefined
     const isolated = isolatedId ? index?.byId.get(isolatedId) : undefined
 
+    const frame = useCallback((node: AssemblyNode) => {
+        const request: FrameRequest = {
+            targets: occurrencesOf(node),
+            onComplete: () =>
+                setFrameRequest((current) => (current === request ? undefined : current)),
+        }
+        setFrameRequest(request)
+    }, [])
+
     useEffect(() => {
         const target = selected
         if (
@@ -143,11 +152,8 @@ function MachineView({ machineId }: { machineId: string }) {
         }
 
         initialPartFramed.current = true
-        setFrameRequest((request) => ({
-            targets: occurrencesOf(target),
-            sequence: (request?.sequence ?? 0) + 1,
-        }))
-    }, [selected, settings.focusOnSelect])
+        frame(target)
+    }, [selected, settings.focusOnSelect, frame])
 
     const view = useMemo<ViewState>(() => {
         const occurrences = (id: string) => {
@@ -227,11 +233,6 @@ function MachineView({ machineId }: { machineId: string }) {
         )
     }
 
-    const frame = (node: AssemblyNode) =>
-        setFrameRequest((request) => ({
-            targets: occurrencesOf(node),
-            sequence: (request?.sequence ?? 0) + 1,
-        }))
     const select = (node: AssemblyNode) => {
         if (isolated && index && !isWithin(index.parentIds, node.id, isolated.id)) {
             setIsolatedId(undefined)

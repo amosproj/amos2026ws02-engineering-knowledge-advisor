@@ -122,6 +122,7 @@ export function formatDimensions(group: AssemblyGroup) {
 export type TreeRow = {
     node: AssemblyNode
     parentId: string | undefined
+    parentIndex: number | undefined
     level: number
     position: number
     setSize: number
@@ -130,10 +131,18 @@ export type TreeRow = {
 /** The rows of the tree in display order, children only below expanded nodes. */
 export function visibleRows(root: AssemblyNode, expandedIds: ReadonlySet<string>) {
     const rows: TreeRow[] = []
-    const add = (nodes: AssemblyNode[], parentId: string | undefined, level: number) =>
+    const add = (nodes: AssemblyNode[], parentIndex: number | undefined, level: number) =>
         nodes.forEach((node, index) => {
-            rows.push({ node, parentId, level, position: index + 1, setSize: nodes.length })
-            if (expandedIds.has(node.id)) add(node.children, node.id, level + 1)
+            const parentId = parentIndex === undefined ? undefined : rows[parentIndex].node.id
+            rows.push({
+                node,
+                parentId,
+                parentIndex,
+                level,
+                position: index + 1,
+                setSize: nodes.length,
+            })
+            if (expandedIds.has(node.id)) add(node.children, rows.length - 1, level + 1)
         })
     add([root], undefined, 1)
     return rows

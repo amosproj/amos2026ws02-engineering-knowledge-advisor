@@ -24,8 +24,7 @@ export type ViewState = {
     isolated: string[] | undefined
 }
 
-/** ``sequence`` repeats a request for the same parts. */
-export type FrameRequest = { targets: string[]; sequence: number }
+export type FrameRequest = { targets: string[]; onComplete: () => void }
 
 type MachineViewerProps = {
     fileId: string
@@ -84,13 +83,17 @@ export default function MachineViewer({
     }, [modelSphere, rotation])
     const sketching = settings.selectionStyle === 'sketch'
     const [built, setBuilt] = useState<{ model: SceneModel; sketch: Sketch }>()
-    const [sketchFailure, setSketchFailure] = useState<{ model: SceneModel; error: unknown }>()
+    const [failedSketchModel, setFailedSketchModel] = useState<SceneModel>()
     const [restoringSelection, setRestoringSelection] = useState(hasSelection)
     // Releases the edges of a replaced model, the dispose effect below runs on the change
     if (built && built.model !== data) setBuilt(undefined)
     const sketch = sketching && built?.model === data ? built?.sketch : undefined
     const restoreReady =
-        !selectionPending && (!sketching || view.selected.length === 0 || sketch !== undefined)
+        !selectionPending &&
+        (!sketching ||
+            view.selected.length === 0 ||
+            sketch !== undefined ||
+            failedSketchModel === data)
     if (restoringSelection && data && restoreReady) setRestoringSelection(false)
 
     useEffect(() => {
@@ -99,22 +102,26 @@ export default function MachineViewer({
     }, [data])
 
     useEffect(() => {
-        if (!data?.sphere || !sketching || built?.model === data || sketchFailure?.model === data)
+        if (!data?.sphere || !sketching || built?.model === data || failedSketchModel === data)
             return
         const controller = new AbortController()
         buildSketch(data.scene, data.meshes, controller.signal)
             .then((result) => setBuilt({ model: data, sketch: result }))
             .catch((error: unknown) => {
                 if (controller.signal.aborted) return
-                setSketchFailure({ model: data, error })
+                setFailedSketchModel(data)
                 toast.add({
                     type: 'error',
                     title: 'Selection wireframe could not be prepared',
                     description: errorMessage(error),
+                    actionProps: {
+                        children: 'Try again',
+                        onClick: () => setFailedSketchModel(undefined),
+                    },
                 })
             })
         return () => controller.abort()
-    }, [data, sketching, built, sketchFailure])
+    }, [data, sketching, built, failedSketchModel])
 
     useEffect(() => {
         if (!built) return
@@ -146,20 +153,7 @@ export default function MachineViewer({
     if (restoringSelection && !restoreReady) {
         return (
             <Overlay inset={inset}>
-                {sketchFailure?.model === data && !selectionPending ? (
-                    <>
-                        <p>The selection wireframe could not be prepared.</p>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setSketchFailure(undefined)}
-                        >
-                            Try again
-                        </Button>
-                    </>
-                ) : (
-                    <Spinner />
-                )}
+                <Spinner />
             </Overlay>
         )
     }
