@@ -18,6 +18,8 @@ type ViewerAreaProps = {
     machine: MachineData
     inset: ViewInset
     view: ViewState
+    hasSelection: boolean
+    selectionPending: boolean
     frameRequest: FrameRequest | undefined
     onPick: (occurrenceIds: string[]) => void
     onMiss: () => void

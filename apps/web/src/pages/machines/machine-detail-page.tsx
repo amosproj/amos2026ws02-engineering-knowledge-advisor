@@ -382,6 +382,8 @@ function MachineView({ machineId }: { machineId: string }) {
                         machine={machine.data}
                         insetStore={mobileInsetStore}
                         view={view}
+                        hasSelection={selectedId !== undefined}
+                        selectionPending={selectedId !== undefined && tree.isPending}
                         frameRequest={frameRequest}
                         onPick={pickInView}
                         onMiss={deselect}
@@ -408,6 +410,8 @@ function MachineView({ machineId }: { machineId: string }) {
                             panelBoundsStore={panelBoundsStore}
                             machine={machine.data}
                             view={view}
+                            hasSelection={selectedId !== undefined}
+                            selectionPending={selectedId !== undefined && tree.isPending}
                             frameRequest={frameRequest}
                             onPick={pickInView}
                             onMiss={deselect}
