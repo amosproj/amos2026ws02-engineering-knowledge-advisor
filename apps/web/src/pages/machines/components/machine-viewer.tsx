@@ -11,6 +11,7 @@ import { buildSketch, disposeSketch, type Sketch } from '../utils/machine-sketch
 import { SceneModel } from '../utils/scene-model'
 import { UP_AXIS_ROTATIONS } from '../utils/up-axis'
 import { UpAxisSettings } from './up-axis-settings'
+import { ViewCube, type ViewCubeBridge } from './view-cube'
 import { ViewerLighting } from './viewer-lighting'
 import { ViewerScene } from './viewer-scene'
 import { ViewerToolbar } from './viewer-toolbar'
@@ -23,13 +24,14 @@ export type ViewState = {
     isolated: string[] | undefined
 }
 
-/** ``sequence`` repeats a request for the same parts. */
-export type FrameRequest = { targets: string[]; sequence: number }
+export type FrameRequest = { targets: string[]; onComplete: () => void }
 
 type MachineViewerProps = {
     fileId: string
     inset: ViewInset
     view: ViewState
+    hasSelection: boolean
+    selectionPending: boolean
     frameRequest: FrameRequest | undefined
     onPick: (occurrenceIds: string[]) => void
     onMiss: () => void
@@ -39,6 +41,8 @@ export default function MachineViewer({
     fileId,
     inset,
     view,
+    hasSelection,
+    selectionPending,
     frameRequest,
     onPick,
     onMiss,
@@ -68,6 +72,7 @@ export default function MachineViewer({
     const [resetCount, setResetCount] = useState(0)
     const [settingsOpen, setSettingsOpen] = useState(false)
     const dragged = useRef(false)
+    const viewCubeRef = useRef<ViewCubeBridge>({})
     const data = model.data
     const { settings } = useSettings()
     const modelSphere = data?.sphere
@@ -78,9 +83,18 @@ export default function MachineViewer({
     }, [modelSphere, rotation])
     const sketching = settings.selectionStyle === 'sketch'
     const [built, setBuilt] = useState<{ model: SceneModel; sketch: Sketch }>()
+    const [failedSketchModel, setFailedSketchModel] = useState<SceneModel>()
+    const [restoringSelection, setRestoringSelection] = useState(hasSelection)
     // Releases the edges of a replaced model, the dispose effect below runs on the change
     if (built && built.model !== data) setBuilt(undefined)
     const sketch = sketching && built?.model === data ? built?.sketch : undefined
+    const restoreReady =
+        !selectionPending &&
+        (!sketching ||
+            view.selected.length === 0 ||
+            sketch !== undefined ||
+            failedSketchModel === data)
+    if (restoringSelection && data && restoreReady) setRestoringSelection(false)
 
     useEffect(() => {
         if (!data) return
@@ -88,14 +102,26 @@ export default function MachineViewer({
     }, [data])
 
     useEffect(() => {
-        if (!data?.sphere || !sketching || built?.model === data) return
+        if (!data?.sphere || !sketching || built?.model === data || failedSketchModel === data)
+            return
         const controller = new AbortController()
         buildSketch(data.scene, data.meshes, controller.signal)
             .then((result) => setBuilt({ model: data, sketch: result }))
-            // Without edges the selection stays opaque
-            .catch(() => undefined)
+            .catch((error: unknown) => {
+                if (controller.signal.aborted) return
+                setFailedSketchModel(data)
+                toast.add({
+                    type: 'error',
+                    title: 'Selection wireframe could not be prepared',
+                    description: errorMessage(error),
+                    actionProps: {
+                        children: 'Try again',
+                        onClick: () => setFailedSketchModel(undefined),
+                    },
+                })
+            })
         return () => controller.abort()
-    }, [data, sketching, built])
+    }, [data, sketching, built, failedSketchModel])
 
     useEffect(() => {
         if (!built) return
@@ -124,6 +150,13 @@ export default function MachineViewer({
     if (!sphere) {
         return <Overlay inset={inset}>The 3D model is empty.</Overlay>
     }
+    if (restoringSelection && !restoreReady) {
+        return (
+            <Overlay inset={inset}>
+                <Spinner />
+            </Overlay>
+        )
+    }
 
     return (
         <>
@@ -147,10 +180,14 @@ export default function MachineViewer({
                     frameRequest={frameRequest}
                     sketch={sketch}
                     dragged={dragged}
+                    viewCubeRef={viewCubeRef}
                     onPick={onPick}
                     onMiss={onMiss}
                 />
             </Canvas>
+            {settings.showViewCube ? (
+                <ViewCube bridgeRef={viewCubeRef} dragged={dragged} rightInset={inset.right} />
+            ) : null}
             <ViewerToolbar
                 rightInset={inset.right}
                 modelSettings={

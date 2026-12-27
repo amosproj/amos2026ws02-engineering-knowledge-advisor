@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
@@ -31,7 +31,7 @@ import { MachineViewerArea } from './components/machine-viewer-area'
 import { PartPanel } from './components/part-panel'
 import { PartTabs } from './components/part-tabs'
 import { useKnowledgeDraftPartIds } from './hooks/use-knowledge-drafts'
-import { NO_INSET_STORE, useMachineDesktopLayout } from './hooks/use-machine-desktop-layout'
+import { useMachineDesktopLayout } from './hooks/use-machine-desktop-layout'
 import {
     findPart,
     indexAssembly,
@@ -42,6 +42,7 @@ import {
     type AssemblyNode,
 } from './models/assembly-tree-model'
 import { knowledgeDraftPartIds } from './models/knowledge-draft-model'
+import { createInsetStore } from './utils/inset-store'
 import {
     activatePartTab,
     closePartTab,
@@ -80,12 +81,13 @@ function MachineView({ machineId }: { machineId: string }) {
     const [partTabs, setPartTabs] = useState(() =>
         initialPartTabs(part, [...new Set([...knowledgeDraftPartIds(machineId), ...chatDraftIds])]),
     )
+    const initialPart = useRef(part)
+    const initialPartFramed = useRef(false)
     const draftIds = useKnowledgeDraftPartIds(machineId)
     const isDirty = (id: string) => draftIds.has(id) || chatDraftIds.has(id)
     const [closingId, setClosingId] = useState<string>()
     const [selectedId, setSelectedId] = useState(part)
     const [frameRequest, setFrameRequest] = useState<FrameRequest>()
-    const [arrivalPart, setArrivalPart] = useState(part)
     const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
     const [isolatedId, setIsolatedId] = useState<string>()
     const treeRef = useRef<AssemblyTreeHandle>(null)
@@ -93,10 +95,13 @@ function MachineView({ machineId }: { machineId: string }) {
     const isMobile = useIsMobile()
     const { items } = useCadFileImport()
     const importItem = items.find((item) => item.machineId === machineId)
-    const { containerRef, insetStore, expandDetails, revealTree, panels } =
+    const { containerRef, panelBoundsStore, expandDetails, revealTree, panels } =
         useMachineDesktopLayout()
     const [drawer, setDrawer] = useState<MachineDrawer>(
         isMobile && part !== undefined ? 'details' : null,
+    )
+    const [mobileInsetStore] = useState(() =>
+        createInsetStore({ left: 0, right: 0, top: 0, bottom: 0 }),
     )
 
     const [syncedPart, setSyncedPart] = useState(part)
@@ -128,13 +133,29 @@ function MachineView({ machineId }: { machineId: string }) {
     const selected = selectedId ? index?.byId.get(selectedId) : undefined
     const isolated = isolatedId ? index?.byId.get(isolatedId) : undefined
 
-    const arrivalNode = arrivalPart ? index?.byId.get(arrivalPart) : undefined
-    if (arrivalPart !== undefined && index && (arrivalNode || !tree.isFetching)) {
-        setArrivalPart(undefined)
-        if (arrivalNode && settings.focusOnSelect) {
-            setFrameRequest({ targets: occurrencesOf(arrivalNode), sequence: 1 })
+    const frame = useCallback((node: AssemblyNode) => {
+        const request: FrameRequest = {
+            targets: occurrencesOf(node),
+            onComplete: () =>
+                setFrameRequest((current) => (current === request ? undefined : current)),
         }
-    }
+        setFrameRequest(request)
+    }, [])
+
+    useEffect(() => {
+        const target = selected
+        if (
+            !settings.focusOnSelect ||
+            !initialPart.current ||
+            initialPartFramed.current ||
+            target?.id !== initialPart.current
+        ) {
+            return
+        }
+
+        initialPartFramed.current = true
+        frame(target)
+    }, [selected, settings.focusOnSelect, frame])
 
     const view = useMemo<ViewState>(() => {
         const occurrences = (id: string) => {
@@ -214,11 +235,6 @@ function MachineView({ machineId }: { machineId: string }) {
         )
     }
 
-    const frame = (node: AssemblyNode) =>
-        setFrameRequest((request) => ({
-            targets: occurrencesOf(node),
-            sequence: (request?.sequence ?? 0) + 1,
-        }))
     const select = (node: AssemblyNode) => {
         if (isolated && index && !isWithin(index.parentIds, node.id, isolated.id)) {
             setIsolatedId(undefined)
@@ -313,6 +329,7 @@ function MachineView({ machineId }: { machineId: string }) {
             .find((found) => found !== undefined)
         if (!node) return
         open(node, false)
+        if (settings.focusOnSelect) frame(node)
         treeRef.current?.reveal(node.id)
         if (!isMobile) revealTree()
     }
@@ -376,8 +393,10 @@ function MachineView({ machineId }: { machineId: string }) {
             <div ref={containerRef} className="relative flex-1 overflow-hidden">
                 <MachineViewerArea
                     machine={machine.data}
-                    insetStore={isMobile ? NO_INSET_STORE : insetStore}
+                    insetStore={isMobile ? mobileInsetStore : panelBoundsStore}
                     view={view}
+                    hasSelection={selectedId !== undefined}
+                    selectionPending={selectedId !== undefined && tree.isPending}
                     frameRequest={frameRequest}
                     onPick={pickInView}
                     onMiss={deselect}
@@ -389,6 +408,7 @@ function MachineView({ machineId }: { machineId: string }) {
                         drawer={shownDrawer}
                         selected={selected}
                         tree={treeArea}
+                        insetStore={mobileInsetStore}
                         details={(onChange) =>
                             selected ? details(selected, false, onChange) : null
                         }

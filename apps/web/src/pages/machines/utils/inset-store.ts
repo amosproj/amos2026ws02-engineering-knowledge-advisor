@@ -10,7 +10,14 @@ export function createInsetStore(initial: ViewInset) {
     return {
         get: () => inset,
         set(next: ViewInset) {
-            if (next.left === inset.left && next.right === inset.right) return
+            if (
+                next.left === inset.left &&
+                next.right === inset.right &&
+                next.top === inset.top &&
+                next.bottom === inset.bottom
+            ) {
+                return
+            }
             inset = next
             listeners.forEach((listener) => listener())
         },
