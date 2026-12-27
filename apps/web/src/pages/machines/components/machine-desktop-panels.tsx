@@ -17,12 +17,11 @@ import { MachineTreeButton } from './machine-tree-button'
 
 type MachineDesktopPanelsProps = {
     panels: MachineDesktopLayout['panels']
-    viewer: ReactNode
     tree: ReactNode
     details: (collapseButton: ReactNode) => ReactNode
 }
 
-export function MachineDesktopPanels({ viewer, tree, details, panels }: MachineDesktopPanelsProps) {
+export function MachineDesktopPanels({ tree, details, panels }: MachineDesktopPanelsProps) {
     const {
         treePanelRef,
         viewerPanelRef,
@@ -70,8 +69,7 @@ export function MachineDesktopPanels({ viewer, tree, details, panels }: MachineD
     }
 
     return (
-        <div className="border-border pointer-events-none absolute inset-0 border-t bg-linear-to-b from-neutral-100 to-neutral-300 dark:from-neutral-700 dark:to-neutral-900">
-            {viewer}
+        <div className="pointer-events-none absolute inset-0 top-px">
             <ResizablePanelGroup onLayoutChanged={onLayoutChanged}>
                 <ResizablePanel
                     id="tree"

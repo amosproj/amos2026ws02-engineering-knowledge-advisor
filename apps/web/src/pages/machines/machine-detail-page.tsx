@@ -376,50 +376,30 @@ function MachineView({ machineId }: { machineId: string }) {
 
     return (
         <div ref={containerRef} className="relative flex-1 overflow-hidden">
+            <MachineViewerArea
+                machine={machine.data}
+                insetStore={isMobile ? mobileInsetStore : panelBoundsStore}
+                view={view}
+                hasSelection={selectedId !== undefined}
+                selectionPending={selectedId !== undefined && tree.isPending}
+                frameRequest={frameRequest}
+                onPick={pickInView}
+                onMiss={deselect}
+                isolatedName={isolated?.name}
+                onExitIsolation={() => setIsolatedId(undefined)}
+            />
             {isMobile ? (
-                <>
-                    <MachineViewerArea
-                        mode="viewport"
-                        machine={machine.data}
-                        insetStore={mobileInsetStore}
-                        view={view}
-                        hasSelection={selectedId !== undefined}
-                        selectionPending={selectedId !== undefined && tree.isPending}
-                        frameRequest={frameRequest}
-                        onPick={pickInView}
-                        onMiss={deselect}
-                        isolatedName={isolated?.name}
-                        onExitIsolation={() => setIsolatedId(undefined)}
-                    />
-                    <MachineMobileDrawer
-                        drawer={shownDrawer}
-                        selected={selected}
-                        tree={treeArea}
-                        insetStore={mobileInsetStore}
-                        details={(onChange) =>
-                            selected ? details(selected, false, onChange) : null
-                        }
-                        onDrawerChange={setDrawer}
-                    />
-                </>
+                <MachineMobileDrawer
+                    drawer={shownDrawer}
+                    selected={selected}
+                    tree={treeArea}
+                    insetStore={mobileInsetStore}
+                    details={(onChange) => (selected ? details(selected, false, onChange) : null)}
+                    onDrawerChange={setDrawer}
+                />
             ) : (
                 <MachineDesktopPanels
                     panels={panels}
-                    viewer={
-                        <MachineViewerArea
-                            mode="panel"
-                            panelBoundsStore={panelBoundsStore}
-                            machine={machine.data}
-                            view={view}
-                            hasSelection={selectedId !== undefined}
-                            selectionPending={selectedId !== undefined && tree.isPending}
-                            frameRequest={frameRequest}
-                            onPick={pickInView}
-                            onMiss={deselect}
-                            isolatedName={isolated?.name}
-                            onExitIsolation={() => setIsolatedId(undefined)}
-                        />
-                    }
                     tree={treeArea}
                     details={(collapseButton) => (
                         <PartTabs

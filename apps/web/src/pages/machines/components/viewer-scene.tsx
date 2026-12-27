@@ -113,11 +113,14 @@ export function ViewerScene({
         return () => cameraRig.dispose()
     }, [get])
 
-    useLayoutEffect(() => invalidate(), [inset.right, inset.bottom, invalidate])
-
     useEffect(() => rig?.fitToModel(sphere), [rig, sphere])
 
-    useLayoutEffect(() => rig?.recenter(inset, size), [rig, inset, size])
+    const recenter = useEffectEvent(() => rig?.recenter(inset, size))
+
+    useLayoutEffect(() => {
+        recenter()
+        invalidate()
+    }, [inset.bottom, size, invalidate])
 
     useEffect(() => rig?.setPanSpeed(speed), [rig, speed])
 

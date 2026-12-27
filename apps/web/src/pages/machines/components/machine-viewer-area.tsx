@@ -7,12 +7,11 @@ import { Button, Spinner } from '@components'
 import { findCadFile } from '../models/machine-model'
 import type { MachineView as MachineData } from '../query/machine-api'
 import type { ViewInset } from '../utils/camera-rig'
-import { createInsetStore, useInset, type InsetStore } from '../utils/inset-store'
+import { useInset, type InsetStore } from '../utils/inset-store'
 import type { FrameRequest, ViewState } from './machine-viewer'
 import { ViewerErrorBoundary } from './viewer-error-boundary'
 
 const MachineViewer = lazy(() => import('./machine-viewer'))
-const EMPTY_INSET_STORE = createInsetStore({ left: 0, right: 0, top: 0, bottom: 0 })
 
 type ViewerAreaProps = {
     machine: MachineData
@@ -26,9 +25,7 @@ type ViewerAreaProps = {
 }
 
 type MachineViewerAreaProps = Omit<ViewerAreaProps, 'inset'> & {
-    mode: 'panel' | 'viewport'
-    insetStore?: InsetStore
-    panelBoundsStore?: InsetStore
+    insetStore: InsetStore
     isolatedName: string | undefined
     onExitIsolation: () => void
 }
@@ -36,25 +33,12 @@ type MachineViewerAreaProps = Omit<ViewerAreaProps, 'inset'> & {
 export function MachineViewerArea({
     isolatedName,
     onExitIsolation,
-    mode,
     insetStore,
-    panelBoundsStore,
     ...viewer
 }: MachineViewerAreaProps) {
-    const panelInset = useInset(panelBoundsStore ?? EMPTY_INSET_STORE)
-    const cameraInset = useInset(insetStore ?? EMPTY_INSET_STORE)
-    const inset = mode === 'viewport' ? cameraInset : EMPTY_INSET_STORE.get()
+    const inset = useInset(insetStore)
     return (
-        <div
-            className={
-                mode === 'viewport'
-                    ? 'fixed inset-x-0 top-12 bottom-0 border-t bg-linear-to-b from-neutral-100 to-neutral-300 dark:from-neutral-700 dark:to-neutral-900'
-                    : 'pointer-events-auto absolute inset-y-0 bg-linear-to-b from-neutral-100 to-neutral-300 dark:from-neutral-700 dark:to-neutral-900'
-            }
-            style={
-                mode === 'panel' ? { left: panelInset.left, right: panelInset.right } : undefined
-            }
-        >
+        <div className="absolute inset-0 border-t bg-linear-to-b from-neutral-100 to-neutral-300 dark:from-neutral-700 dark:to-neutral-900">
             <ViewerArea {...viewer} inset={inset} />
             {isolatedName !== undefined ? (
                 <IsolationBanner name={isolatedName} inset={inset} onExit={onExitIsolation} />

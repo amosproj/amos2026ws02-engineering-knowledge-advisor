@@ -160,9 +160,7 @@ export default function MachineViewer({
 
     return (
         <>
-            {/* Keep the old-sized canvas centered until the renderer catches up with a resize. */}
             <Canvas
-                className="[&>div]:flex [&>div]:items-center [&>div]:justify-center [&>div>canvas]:shrink-0"
                 flat
                 frameloop="demand"
                 dpr={[1, 2]}
