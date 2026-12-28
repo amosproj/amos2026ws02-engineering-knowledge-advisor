@@ -71,7 +71,7 @@ type DashboardShellProps = {
     children?: React.ReactNode
 }
 
-const APP_NAME = 'Advisor'
+const APP_NAME = 'EK Advisor'
 
 function isActiveLink(link: SidebarLinkTo, pathname: string) {
     return link === '/' ? pathname === '/' : pathname.startsWith(link)
@@ -96,7 +96,7 @@ function Brand() {
                 <div className="flex h-12 w-full items-center gap-2 overflow-hidden rounded-xl pr-3 pl-2.5 text-sm font-medium whitespace-nowrap transition-[width,height,padding] duration-100 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-0!">
                     <div className="relative flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg">
                         <img
-                            src="/brain.svg"
+                            src="/brain-medium.svg"
                             alt=""
                             aria-hidden="true"
                             className="pointer-events-none absolute inset-0 size-full"
@@ -112,7 +112,7 @@ function Brand() {
                                 )}
                             >
                                 <img
-                                    src="/cogwheel.svg"
+                                    src="/cogwheel-medium.svg"
                                     alt=""
                                     aria-hidden="true"
                                     className="pointer-events-none absolute inset-0 size-full"
