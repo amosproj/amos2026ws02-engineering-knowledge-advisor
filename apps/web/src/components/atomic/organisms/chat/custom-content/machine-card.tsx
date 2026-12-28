@@ -41,7 +41,9 @@ const PREVIEW = cn('w-24 @md:row-span-2 @md:w-32')
 function MachineCardView({ card }: { card: MachineCard }) {
     const machine = useQuery(machineQuery(card.id))
     const { machineId } = useParams({ strict: false })
-    const summary = card.summary ? <p className={TEXT}>{card.summary}</p> : null
+    const summary = card.summary ? (
+        <p className={cn(TEXT, '@md:line-clamp-2')}>{card.summary}</p>
+    ) : null
 
     if (machine.isPending) {
         return (
@@ -82,6 +84,7 @@ function MachineCardView({ card }: { card: MachineCard }) {
     return (
         <MachineOverview
             machine={machine.data}
+            description={card.summary || record.description}
             className={cn(
                 !isCurrent &&
                     'hover:bg-muted has-[a:focus-visible]:ring-ring/50 relative transition-colors has-[a:focus-visible]:ring-3',
@@ -97,7 +100,6 @@ function MachineCardView({ card }: { card: MachineCard }) {
                     <Link
                         to="/machines/$machineId"
                         params={{ machineId: record['@id'] }}
-                        title={record.name}
                         className="block truncate font-medium outline-none after:absolute after:inset-0 after:rounded-[inherit]"
                     >
                         {record.name}
@@ -129,33 +131,36 @@ export function MachineCardSkeleton({ children }: { children?: ReactNode }) {
 }
 
 function MachineName({ name }: { name: string }) {
-    return (
-        <p className="truncate font-medium" title={name}>
-            {name}
-        </p>
-    )
+    return <p className="truncate font-medium">{name}</p>
 }
 
 export function MachineOverview({
     machine,
     name,
+    description,
     className,
     children,
 }: {
     machine: MachineView
     name?: ReactNode
+    description?: string | null
     className?: string
     children?: ReactNode
 }) {
     const { record, status } = machine
     const cadFile = findCadFile(machine)
-    const details = [
-        record.identifier && ['Identifier', record.identifier],
-        record.customer && ['Customer', record.customer],
-    ].filter((detail) => !!detail)
+    const details = [record.identifier, record.customer].filter(Boolean).join(' · ')
+    const title = [
+        record.name,
+        record.identifier && `Identifier: ${record.identifier}`,
+        record.customer && `Customer: ${record.customer}`,
+        description,
+    ]
+        .filter(Boolean)
+        .join('\n')
 
     return (
-        <CardFrame className={className}>
+        <CardFrame className={className} title={title}>
             <MachinePreview
                 key={cadFile?.['@id']}
                 cadFileId={status === 'ready' ? cadFile?.['@id'] : undefined}
@@ -163,11 +168,9 @@ export function MachineOverview({
             />
             <div className="min-w-0 self-center @md:self-start">
                 {name ?? <MachineName name={record.name} />}
-                {details.map(([label, value]) => (
-                    <p key={label} className="text-muted-foreground truncate text-xs" title={value}>
-                        {label}: {value}
-                    </p>
-                ))}
+                {details ? (
+                    <p className="text-muted-foreground truncate text-xs">{details}</p>
+                ) : null}
             </div>
             {children}
         </CardFrame>
@@ -176,10 +179,19 @@ export function MachineOverview({
 
 const TEXT = cn('col-span-2 min-w-0 self-start @md:col-span-1 @md:col-start-2')
 
-function CardFrame({ className, children }: { className?: string; children: ReactNode }) {
+function CardFrame({
+    className,
+    title,
+    children,
+}: {
+    className?: string
+    title?: string
+    children: ReactNode
+}) {
     return (
         <div className="@container w-full max-w-160 in-[li]:mt-2">
             <div
+                title={title}
                 className={cn(
                     'grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-lg border p-2 @md:grid-rows-[auto_1fr]',
                     className,
