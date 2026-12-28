@@ -95,33 +95,28 @@ function Brand() {
             <SidebarMenuItem>
                 <div className="flex h-12 w-full items-center gap-2 overflow-hidden rounded-xl pr-3 pl-2.5 text-sm font-medium whitespace-nowrap transition-[width,height,padding] duration-100 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-0!">
                     <div className="relative flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg">
-                        <svg
-                            viewBox="0 0 2048 2048"
+                        <img
+                            src="/brain.svg"
+                            alt=""
                             aria-hidden="true"
                             className="pointer-events-none absolute inset-0 size-full"
-                        >
-                            <use href="/logo.svg#brain" />
-                        </svg>
+                        />
                         <div className="absolute inset-0 [clip-path:inset(0_50%_0_0)]">
                             <div
                                 key={spinKey}
                                 className={cn(
-                                    'relative size-full',
+                                    'relative size-full will-change-transform',
                                     spinKey > 0 && 'motion-safe:animate-[spin_600ms_ease-in-out]',
+                                    spinKey > 0 && 'motion-safe:[animation-fill-mode:forwards]',
                                     !menuOpen && 'motion-safe:[animation-direction:reverse]',
                                 )}
                             >
-                                <svg
-                                    viewBox="0 0 2048 2048"
+                                <img
+                                    src="/cogwheel.svg"
+                                    alt=""
                                     aria-hidden="true"
                                     className="pointer-events-none absolute inset-0 size-full"
-                                >
-                                    <use href="/logo.svg#gear" />
-                                    <use
-                                        href="/logo.svg#gear"
-                                        transform="translate(2048 0) scale(-1 1)"
-                                    />
-                                </svg>
+                                />
                             </div>
                         </div>
                     </div>
