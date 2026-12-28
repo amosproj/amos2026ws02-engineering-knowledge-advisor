@@ -3,16 +3,17 @@ from collections.abc import Awaitable, Callable
 from pydantic_core import to_json
 
 from services import EmbeddingError, Retrieval, Tool, ToolDefinition, ToolError
+from services.harness.tools.common.names import ToolArgument, ToolName
 from services.json_types import JsonObject, JsonValue
 
-INVALID_QUERY: str = "query must be a non-empty string"
+INVALID_QUERY: str = f"{ToolArgument.QUERY} must be a non-empty string"
 SEARCH_UNAVAILABLE: str = (
     "Search is unavailable right now, try again later. Answer without stored"
     " knowledge and say so."
 )
 
 RETRIEVE_FACTS: ToolDefinition = ToolDefinition(
-    name="retrieve_facts",
+    name=ToolName.RETRIEVE_FACTS,
     description=(
         "Searches the stored knowledge about machines, assembly groups, parts and"
         " knowledge items by meaning and by spelling. Returns facts, each with the"
@@ -20,17 +21,17 @@ RETRIEVE_FACTS: ToolDefinition = ToolDefinition(
         " complete. An empty list means no indexed fact"
         " is close to the query. With index_complete false, relevant knowledge may"
         " not be indexed yet. Use it to search stored knowledge by meaning. For a"
-        " known record id use get_record instead."
+        f" known record id use {ToolName.GET_RECORD} instead."
     ),
     input_schema={
         "type": "object",
         "properties": {
-            "query": {
+            ToolArgument.QUERY: {
                 "type": "string",
                 "description": "What to search for, in the words of the question.",
             }
         },
-        "required": ["query"],
+        "required": [ToolArgument.QUERY],
         "additionalProperties": False,
     },
 )
@@ -54,7 +55,7 @@ class RetrieveFactsTool(Tool):
         return None
 
     async def run(self, arguments: JsonObject) -> str:
-        query: JsonValue = arguments.get("query")
+        query: JsonValue = arguments.get(ToolArgument.QUERY)
         if not isinstance(query, str) or not query.strip():
             raise ToolError(INVALID_QUERY)
         index_complete: bool = await self._is_index_complete()

@@ -14,6 +14,7 @@ from OCP.XCAFDoc import XCAFDoc_DocumentTool, XCAFDoc_ShapeTool
 from logger import logger
 from services.cad.errors import StepImportError
 from services.cad.model import (
+    UNNAMED,
     BoundingBox,
     CadDefinition,
     CadModel,
@@ -43,7 +44,6 @@ SHAPE_TYPE_NAMES: frozenset[str] = frozenset(
         "SHAPE",
     }
 )
-UNNAMED: str = "Unnamed"
 
 
 @dataclass(frozen=True)

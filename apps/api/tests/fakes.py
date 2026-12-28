@@ -25,7 +25,7 @@ from services.object_storage import ObjectStorage, StoredObject
 from services.ograg.ontology import Ontology, to_list
 from services.ograg.service import OgRagService
 from services.records import ERROR_STILL_LINKED
-from services.uploads import UpAxis, Upload, UploadStatus, UploadStore
+from services.uploads import FileErrorCode, UpAxis, Upload, UploadStatus, UploadStore
 from services.vectors import (
     ERROR_LENGTH_MISMATCH,
     VectorCountMismatchError,
@@ -294,7 +294,7 @@ class MemoryUploadStore(UploadStore):
 
     @override
     async def finish_upload(
-        self, file_id: str, error_code: str | None, tx: Tx
+        self, file_id: str, error_code: FileErrorCode | None, tx: Tx
     ) -> Upload | None:
         current: Upload | None = self.uploads.get(file_id)
         if current is None or current.status != UploadStatus.UPLOADING:
@@ -356,7 +356,7 @@ class MemoryUploadStore(UploadStore):
         raise NotImplementedError
 
     @override
-    async def set_failed(self, file_id: str, error_code: str, tx: Tx) -> None:
+    async def set_failed(self, file_id: str, error_code: FileErrorCode, tx: Tx) -> None:
         raise NotImplementedError
 
     @override

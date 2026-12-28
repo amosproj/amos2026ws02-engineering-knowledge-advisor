@@ -1,3 +1,6 @@
+from services.uploads import FileErrorCode
+
+
 class NotFoundError(LookupError):
     """No record of the expected class has this id."""
 
@@ -19,13 +22,16 @@ class BusyError(CadFileConflictError):
 
 class UploadNotFoundError(CadFileConflictError):
     def __init__(self) -> None:
-        super().__init__("The CAD file has not been uploaded.", "upload_not_found")
+        super().__init__(
+            "The CAD file has not been uploaded.", FileErrorCode.UPLOAD_NOT_FOUND
+        )
 
 
 class UploadExistsError(CadFileConflictError):
     def __init__(self) -> None:
         super().__init__(
-            "The file is being processed or is ready already.", "upload_exists"
+            "The file is being processed or is ready already.",
+            FileErrorCode.UPLOAD_EXISTS,
         )
 
 
@@ -36,4 +42,4 @@ class ImportFailedError(CadFileConflictError):
 
 class FileNotReadyError(CadFileConflictError):
     def __init__(self) -> None:
-        super().__init__("The CAD file is not ready.", "file_not_ready")
+        super().__init__("The CAD file is not ready.", FileErrorCode.FILE_NOT_READY)

@@ -17,11 +17,14 @@ Property annotations:
 
 A property whose range is a record class is a *link*. Records then store the target id.
 A property item may list several classes as its ``domain``, it then defines the property for each of them.
+
+``ClassName`` and ``PropertyName`` name the classes and properties of the ontology file the code needs by role.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from enum import StrEnum
 
 from services import JsonValue
 
@@ -68,6 +71,33 @@ OG_PROVENANCE: str = "og:provenance"
 OG_ALLOWED_VALUES: str = "og:allowedValues"
 ENUM_ID: str = "id"
 ENUM: str = "enum"  # short name for og:allowedValues
+
+
+class ClassName(StrEnum):
+    """Named ontology classes."""
+
+    MACHINE = "Machine"
+    ASSEMBLY_GROUP = "AssemblyGroup"
+    ASSEMBLY_INSTANCE = "AssemblyInstance"
+    KNOWLEDGE_ITEM = "KnowledgeItem"
+
+
+class PropertyName(StrEnum):
+    """Named ontology properties."""
+
+    NAME = "name"
+    IDENTIFIER = "identifier"
+    DEFINED_IN = "definedIn"
+    PROPERTIES = "properties"
+    SIZE_X = "sizeX"
+    SIZE_Y = "sizeY"
+    SIZE_Z = "sizeZ"
+    INSTANCE_OF = "instanceOf"
+    PART_OF = "partOf"
+    ROOT_OF = "rootOf"
+    OCCURRENCE_ID = "occurrenceId"
+    PATH = "path"
+    BUCKETS = "buckets"
 
 
 def get_local_name(iri: str) -> str:

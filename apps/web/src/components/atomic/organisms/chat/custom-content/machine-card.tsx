@@ -193,7 +193,7 @@ function CardFrame({
             <div
                 title={title}
                 className={cn(
-                    'grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-lg border p-2 @md:grid-rows-[auto_1fr]',
+                    'grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-2xl border p-2 @md:grid-rows-[auto_1fr]',
                     className,
                 )}
             >

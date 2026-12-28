@@ -1,4 +1,5 @@
 from services import ToolRegistry
+from services.harness.tools.common.names import FACT_CITE_TAG, PART_LINK_SCHEME
 
 # System prompt sections for the harness service. The system prompt is built from these sections and the tool instructions.
 ROLE_SECTION: str = (
@@ -22,16 +23,16 @@ FORMAT_SECTION: str = (
     "# Format\nYour answer is rendered as GitHub-flavored Markdown. Answer"
     " concisely, in the language of the user's message. Use short headings,"
     " lists, bold text and tables only when they help."
-    " Do not use LaTeX or HTML except for the <fact-cite> tag."
+    f" Do not use LaTeX or HTML except for the <{FACT_CITE_TAG}> tag."
     " End every sentence, list item and table cell that uses a tool result with its"
     " citation, also in short answers and next to a machine card. Example: The press"
-    " stroke takes 1.8 s. <fact-cite>4f1c9a7e2b8d4e06a35bc7d1908e6f24</fact-cite>"
+    f" stroke takes 1.8 s. <{FACT_CITE_TAG}>4f1c9a7e2b8d4e06a35bc7d1908e6f24</{FACT_CITE_TAG}>"
     " Replace this example id with the id of the record that states it, for a fact"
     " its record_id, and use one tag per record. Cite a record only for what its"
     " text says. A statement that something is not recorded gets no citation. Never"
     " put this tag in a code block."
     " When you name an assembly group or instance whose id a tool returned, link"
-    " its name: [Gripper jaw](part:<id>). Never guess an id."
+    f" its name: [Gripper jaw]({PART_LINK_SCHEME}:<id>). Never guess an id."
 )
 CONSTRAINTS_SECTION: str = (
     "# Constraints\n"

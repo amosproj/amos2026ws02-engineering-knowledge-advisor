@@ -1,10 +1,11 @@
+from config.settings import LLMProviderName
 from services import ChatRequest
 from services.llm.providers.openai import OpenAIProvider
 from services.llm.providers.utils import model_path
 
 
 class AzureOpenAIProvider(OpenAIProvider):
-    name = "azure_openai"
+    name = LLMProviderName.AZURE_OPENAI
     default_base_url = ""
 
     def completions_url(self, model: str) -> str:
