@@ -1,10 +1,12 @@
 from uuid import uuid4
 
+from config.settings import LLMProviderName
 from services import (
     AssistantMessage,
     ChatMessage,
     ChatRequest,
     ChatResponse,
+    MessageRole,
     ResponseFormat,
     TokenUsage,
     ToolCall,
@@ -15,7 +17,7 @@ from services.llm.providers.utils import optional_int, sum_token_counts
 
 
 class OllamaProvider(HTTPProvider):
-    name = "ollama"
+    name = LLMProviderName.OLLAMA
     default_base_url = "http://localhost:11434"
 
     def completions_url(self, model: str) -> str:
@@ -46,13 +48,13 @@ class OllamaProvider(HTTPProvider):
     def _message(self, message: ChatMessage) -> dict[str, object]:
         if isinstance(message, ToolMessage):
             return {
-                "role": "tool",
+                "role": MessageRole.TOOL,
                 "tool_name": message.name,
                 "content": message.content,
             }
         if isinstance(message, AssistantMessage) and message.tool_calls:
             return {
-                "role": "assistant",
+                "role": MessageRole.ASSISTANT,
                 "content": message.content,
                 "tool_calls": [
                     {"function": {"name": call.name, "arguments": call.arguments}}

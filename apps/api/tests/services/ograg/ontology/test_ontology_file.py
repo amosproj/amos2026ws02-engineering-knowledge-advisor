@@ -8,10 +8,12 @@ from helpers import assert_mentions
 
 from services import JsonValue, SearchMode
 from services.ograg.ontology import (
+    ClassName,
     Ontology,
     OntologyError,
     Property,
     PropertyDescription,
+    PropertyName,
 )
 
 # text property added to Machine, tests set its og:search
@@ -185,6 +187,24 @@ def test_names_are_searched_by_meaning_and_spelling():
             SearchMode.SEMANTIC,
             SearchMode.LEXICAL,
         )
+
+
+def test_every_class_name_the_code_uses_is_a_record_class():
+    assert set(ClassName) <= set(load_ontology().record_classes)
+
+
+def test_every_property_name_the_code_uses_is_in_the_ontology():
+    property_names: set[str] = {name for _, name in load_ontology().properties}
+    assert set(PropertyName) <= property_names
+
+
+def test_searched_literal_names_leave_out_links_and_unsearched_properties():
+    assert load_ontology().get_searched_literal_names(ClassName.KNOWLEDGE_ITEM) == [
+        "statement",
+        "buckets",
+        "source",
+        "reference",
+    ]
 
 
 def test_every_literal_property_of_the_file_states_its_search_modes():

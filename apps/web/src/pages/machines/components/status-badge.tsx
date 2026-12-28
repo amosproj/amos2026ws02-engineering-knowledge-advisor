@@ -5,6 +5,8 @@ import { Badge } from '@components'
 import type { FileStatus } from '../query/machine-api'
 import type { ImportItem } from './cad-file-import-context'
 
+export const STATUS_BADGE_WIDTH = 'w-32'
+
 const statusStyles: Record<FileStatus, string> = {
     empty: 'bg-muted text-muted-foreground',
     uploading: 'bg-secondary text-secondary-foreground',
@@ -34,18 +36,22 @@ type StatusBadgeProps = {
 export function StatusBadge({ status, queuePosition, importItem, children }: StatusBadgeProps) {
     if (importItem?.phase === 'uploading') {
         return (
-            <Badge className={cn('tabular-nums', statusStyles.uploading)}>
+            <Badge className={cn(STATUS_BADGE_WIDTH, 'tabular-nums', statusStyles.uploading)}>
                 Uploading {importItem.percent} %
             </Badge>
         )
     }
     if (importItem?.phase === 'processing' && (status === 'empty' || status === 'uploading')) {
-        return <Badge className={statusStyles.uploading}>Finishing upload</Badge>
+        return (
+            <Badge className={cn(STATUS_BADGE_WIDTH, statusStyles.uploading)}>
+                Finishing upload
+            </Badge>
+        )
     }
     return (
-        <Badge className={statusStyles[status]}>
+        <Badge className={cn(STATUS_BADGE_WIDTH, statusStyles[status])}>
             {statusLabels[status]}
-            {status === 'queued' && queuePosition ? ` (position ${queuePosition})` : null}
+            {status === 'queued' && queuePosition ? ` #${queuePosition}` : null}
             {children}
         </Badge>
     )

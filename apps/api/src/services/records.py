@@ -15,6 +15,8 @@ ERROR_STALE_VERSION: str = (
 )
 # matches any existing record (``If-Match: *``)
 ANY_VERSION: str = "*"
+# ``Record.review`` of a record that needs no review
+NO_REVIEW: str = ""
 
 
 class RecordError(ValueError):
@@ -66,7 +68,7 @@ class Record:
     input: JsonObject
     ontology_version: str
     links: tuple[Link, ...] = ()
-    review: str = ""
+    review: str = NO_REVIEW
     version: str = field(default="", compare=False)
 
 

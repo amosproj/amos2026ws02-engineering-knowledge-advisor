@@ -1,5 +1,6 @@
 from uuid import uuid4
 
+from config.settings import LLMProviderName
 from services import (
     AssistantMessage,
     ChatMessage,
@@ -15,7 +16,7 @@ from services.llm.providers.base import HTTPProvider
 
 
 class AnthropicProvider(HTTPProvider):
-    name = "anthropic"
+    name = LLMProviderName.ANTHROPIC
     default_base_url = "https://api.anthropic.com/v1"
 
     def completions_url(self, model: str) -> str:
@@ -36,7 +37,11 @@ class AnthropicProvider(HTTPProvider):
             if isinstance(message, SystemMessage):
                 system.append(message.content)
                 continue
-            role: str = "assistant" if message.role == MessageRole.ASSISTANT else "user"
+            role: MessageRole = (
+                MessageRole.ASSISTANT
+                if message.role == MessageRole.ASSISTANT
+                else MessageRole.USER
+            )
             if not messages or messages[-1]["role"] != role:
                 blocks = []
                 messages.append({"role": role, "content": blocks})

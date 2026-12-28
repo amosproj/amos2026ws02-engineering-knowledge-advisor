@@ -32,7 +32,7 @@ from services.harness.tools.get_machines_tool import GetMachinesTool
 from services.harness.tools.get_record_tool import GetRecordTool
 from services.harness.tools.retrieve_facts_tool import RetrieveFactsTool
 from services.llm.service import ConfiguredLLMService
-from services.ograg.ontology import Ontology
+from services.ograg.ontology import ClassName, Ontology
 from services.ograg.service import OgRagService
 from services.postgres.index_queue import PgIndexQueue
 from services.postgres.record_store import PgRecordStore
@@ -243,8 +243,14 @@ def create_harness_service(
                     index.is_index_complete,
                 ),
                 GetRecordTool(ograg.get_record),
-                GetKnowledgeTool(navigator.get_knowledge),
-                GetMachinesTool(navigator.get_machines),
+                GetKnowledgeTool(
+                    navigator.get_knowledge,
+                    ograg.ontology.get_searched_literal_names(ClassName.KNOWLEDGE_ITEM),
+                ),
+                GetMachinesTool(
+                    navigator.get_machines,
+                    ograg.ontology.get_searched_literal_names(ClassName.MACHINE),
+                ),
             ]
         ),
     )
