@@ -2,6 +2,7 @@ from uuid import uuid4
 
 import httpx2
 
+from config.settings import LLMProviderName
 from services import (
     AssistantMessage,
     ChatMessage,
@@ -19,7 +20,7 @@ from services.llm.providers.utils import model_path, supports_google_generate
 
 
 class GoogleProvider(HTTPProvider):
-    name = "google"
+    name = LLMProviderName.GOOGLE
     default_base_url = "https://generativelanguage.googleapis.com/v1beta"
 
     def _url(self, model: str, action: str) -> str:

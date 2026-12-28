@@ -3,15 +3,18 @@ from collections.abc import Awaitable, Callable, Sequence
 from pydantic_core import to_json
 
 from services import MachineLookup, Tool, ToolDefinition
+from services.harness.tools.common.names import (
+    MACHINE_CARD_BLOCK,
+    ToolArgument,
+    ToolName,
+)
 from services.harness.tools.common.record_ids import RECORD_IDS_SCHEMA, parse_record_ids
 from services.json_types import JsonObject, JsonValue
 from services.records import Record
 
-MACHINE_FIELDS: tuple[str, ...] = ("name", "identifier", "customer", "description")
-
 GET_MACHINES_INSTRUCTIONS: str = (
     "Present a machine with this fenced code block, one per machine:\n"
-    "```machine-card\n"
+    f"```{MACHINE_CARD_BLOCK}\n"
     '{"id": "<machine id>", "summary": "Hydraulic press for deep-drawing sheet metal"}\n'
     "```\n"
     "The user sees a card instead of the block. It needs only the id and summary"
@@ -21,8 +24,9 @@ GET_MACHINES_INSTRUCTIONS: str = (
     "- summary: optional, at most 25 words in the user's language, what the machine"
     " does or why it fits, based only on tool results.\n"
     "When the user describes what a machine must fulfil:\n"
-    "1. Search each requirement with retrieve_facts, then pass the record_id of the"
-    " facts to get_machines to see which machine each fact supports.\n"
+    f"1. Search each requirement with {ToolName.RETRIEVE_FACTS}, then pass the"
+    f" record_id of the facts to {ToolName.GET_MACHINES} to see which machine each"
+    " fact supports.\n"
     "2. Below each card, list every requirement as met, partly met, not met or"
     " unknown (no fact), with the stored value and its citation.\n"
     "3. Best match first, no match percentage. If none fits, say that no"
@@ -30,7 +34,7 @@ GET_MACHINES_INSTRUCTIONS: str = (
 )
 
 GET_MACHINES: ToolDefinition = ToolDefinition(
-    name="get_machines",
+    name=ToolName.GET_MACHINES,
     description=(
         "Finds the machines that records of any kind belong to: machines,"
         " assembly groups, assembly instances, CAD files or knowledge items."
@@ -42,8 +46,8 @@ GET_MACHINES: ToolDefinition = ToolDefinition(
     ),
     input_schema={
         "type": "object",
-        "properties": {"record_ids": RECORD_IDS_SCHEMA},
-        "required": ["record_ids"],
+        "properties": {ToolArgument.RECORD_IDS: RECORD_IDS_SCHEMA},
+        "required": [ToolArgument.RECORD_IDS],
         "additionalProperties": False,
     },
 )
@@ -51,9 +55,12 @@ GET_MACHINES: ToolDefinition = ToolDefinition(
 
 class GetMachinesTool(Tool):
     def __init__(
-        self, get_machines: Callable[[Sequence[str]], Awaitable[MachineLookup]]
+        self,
+        get_machines: Callable[[Sequence[str]], Awaitable[MachineLookup]],
+        property_names: Sequence[str],
     ) -> None:
         self._get_machines = get_machines
+        self._property_names = property_names
 
     @property
     def definition(self) -> ToolDefinition:
@@ -71,6 +78,7 @@ class GetMachinesTool(Tool):
                     machine,
                     lookup.record_ids[machine.id],
                     lookup.root_assembly_group_ids.get(machine.id),
+                    self._property_names,
                 )
                 for machine in lookup.machines
             ]
@@ -81,10 +89,13 @@ class GetMachinesTool(Tool):
 
 
 def _to_machine(
-    record: Record, record_ids: Sequence[str], root_assembly_group_id: str | None
+    record: Record,
+    record_ids: Sequence[str],
+    root_assembly_group_id: str | None,
+    property_names: Sequence[str],
 ) -> JsonObject:
     machine: JsonObject = {"id": record.id}
-    for field in MACHINE_FIELDS:
+    for field in property_names:
         value: JsonValue = record.graph.get(field)
         if value not in (None, ""):
             machine[field] = value

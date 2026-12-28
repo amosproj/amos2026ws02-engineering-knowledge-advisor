@@ -18,9 +18,7 @@ from db.names import IndexQueueColumn as IndexQueueColumn
 from db.names import LinkColumn as LinkColumn
 from db.names import RecordColumn as RecordColumn
 from db.names import TableName as TableName
-from db.names import UpAxis as UpAxis
 from db.names import UploadColumn as UploadColumn
-from db.names import UploadStatus as UploadStatus
 from db.names import VectorColumn as VectorColumn
 from db.names import WorkerColumn as WorkerColumn
 from db.names import WorkerLeadColumn as WorkerLeadColumn

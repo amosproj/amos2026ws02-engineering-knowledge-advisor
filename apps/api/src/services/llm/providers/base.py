@@ -7,7 +7,7 @@ from uuid import uuid4
 import httpx2
 from pydantic import ConfigDict, TypeAdapter, ValidationError
 
-from config.settings import LLMProviderSettings
+from config.settings import LLMProviderName, LLMProviderSettings
 from services import (
     ChatRequest,
     ChatResponse,
@@ -25,7 +25,6 @@ from services import (
 )
 from services.json_types import JsonObject
 
-ProviderName = str
 INVALID_RESPONSE: str = "The LLM provider returned an invalid response."
 _ARGUMENTS: TypeAdapter[JsonObject] = TypeAdapter(
     JsonObject, config=ConfigDict(allow_inf_nan=False)
@@ -46,7 +45,7 @@ _RESERVED_OPTIONS: frozenset[str] = frozenset(
 
 
 class LLMProvider(Protocol):
-    name: ProviderName
+    name: LLMProviderName
 
     async def complete(self, request: ChatRequest, model: str) -> ChatResponse: ...
 
@@ -54,7 +53,7 @@ class LLMProvider(Protocol):
 
 
 class HTTPProvider(ABC):
-    name: ProviderName
+    name: LLMProviderName
     default_max_tokens = 1024
 
     def __init__(
