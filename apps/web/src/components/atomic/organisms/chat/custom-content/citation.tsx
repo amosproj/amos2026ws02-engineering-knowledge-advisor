@@ -116,6 +116,7 @@ function SourceDetails({
         <PartButton
             key={part['@id']}
             id={part['@id']}
+            edge={10}
             onShown={onClose}
             onMissing={() => onPartMissing({ id: part['@id'], label: nameOf(part) })}
         >

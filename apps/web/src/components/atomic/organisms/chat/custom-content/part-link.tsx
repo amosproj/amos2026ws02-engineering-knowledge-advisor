@@ -9,6 +9,7 @@ import { machineQuery, partLocationQuery } from '@pages/machines/query/machine-a
 import { HttpError } from '@queries/query-errors'
 
 import { Button } from '../../../atoms/button'
+import { TruncatedText, truncateMiddle } from '../../../atoms/truncated-text'
 import {
     Dialog,
     DialogClose,
@@ -20,7 +21,6 @@ import {
 } from '../../../molecules/dialog'
 import { MachineCardSkeleton, MachineOverview } from './machine-card'
 
-const MAX_LABEL_LENGTH = 10
 const LABEL_EDGE = 4
 
 export type OpenMachine = {
@@ -36,28 +36,21 @@ function textOf(node: ReactNode): string {
     return typeof node === 'string' || typeof node === 'number' ? String(node) : ''
 }
 
-function shorten(label: string) {
-    const characters = [...label]
-    if (characters.length <= MAX_LABEL_LENGTH) return label
-    return `${characters.slice(0, LABEL_EDGE).join('')}…${characters.slice(-LABEL_EDGE).join('')}`
-}
-
 export function PartButton({
     id,
     children,
-    shortened = false,
+    edge,
     onShown,
     onMissing,
 }: {
     id: string
     children: ReactNode
-    shortened?: boolean
+    edge: number
     onShown?: () => void
     onMissing: () => void
 }) {
     const openMachine = use(OpenMachineContext)
     const label = textOf(children)
-    const shownLabel = shortened ? shorten(label) : label
     const activate = () => {
         if (openMachine?.showPart(id)) onShown?.()
         else onMissing()
@@ -68,9 +61,8 @@ export function PartButton({
             role="button"
             tabIndex={0}
             className={cn(
-                'text-primary cursor-pointer rounded-sm underline underline-offset-2',
+                'text-primary cursor-pointer rounded-sm whitespace-nowrap underline underline-offset-2',
                 'focus-visible:ring-ring/50 outline-none focus-visible:ring-3',
-                shortened && 'whitespace-nowrap',
             )}
             title={label}
             aria-label={label}
@@ -87,7 +79,11 @@ export function PartButton({
                 aria-hidden
                 className="mr-0.5 inline size-[1em] align-[-0.125em]"
             />
-            {shownLabel === label ? children : shownLabel}
+            {truncateMiddle(label, edge) === label ? (
+                children
+            ) : (
+                <TruncatedText text={label} edge={edge} />
+            )}
         </span>
     )
 }
@@ -117,7 +113,7 @@ export function PartLink({ id, children }: { id: string; children: ReactNode }) 
     const [open, setOpen] = useState(false)
     return (
         <>
-            <PartButton id={id} shortened onMissing={() => setOpen(true)}>
+            <PartButton id={id} edge={LABEL_EDGE} onMissing={() => setOpen(true)}>
                 {children}
             </PartButton>
             <PartLinkDialog id={id} label={children} open={open} onOpenChange={setOpen} />

@@ -1,10 +1,3 @@
-export function shortenTabName(name: string) {
-    const NAME_EDGE = 5
-    const characters = [...name]
-    if (characters.length <= NAME_EDGE * 2) return name
-    return `${characters.slice(0, NAME_EDGE).join('')}…${characters.slice(-NAME_EDGE).join('')}`
-}
-
 export type PartTab = { id: string; preview: boolean }
 
 export type PartTabs = {
