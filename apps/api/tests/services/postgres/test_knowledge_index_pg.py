@@ -12,7 +12,7 @@ from sqlalchemy import TextClause, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from config.settings import SearchSettings
-from db import FactModel, RecordModel, VectorModel
+from db import FactModel, IndexQueueModel, RecordModel, VectorModel
 from db.session import create_sessionmaker
 from services import GraphStore, JsonObject, Link, Record, VectorKind
 from services.graph.graph_store import PgGraphStore
@@ -76,6 +76,15 @@ def make_item(ontology_version: str) -> Record:
         ontology_version,
         links=(Link("appliesTo", GROUP_ID),),
     )
+
+
+async def get_queued_ids(sessions: async_sessionmaker[AsyncSession]) -> list[str]:
+    async with sessions() as session:
+        return list(
+            await session.scalars(
+                select(IndexQueueModel.record_id).order_by(IndexQueueModel.id)
+            )
+        )
 
 
 def create_index(
@@ -152,6 +161,8 @@ def test_knowledge_index_persists_and_replaces_graph_facts_end_to_end() -> None:
             updated_group: Record = make_group(version, "Updated input tray")
             await records.save_records([updated_group])
             await index.index_records([GROUP_ID])
+            assert await get_queued_ids(sessions) == [ITEM_ID]
+            await index.index_records([ITEM_ID])
 
             async with sessions() as session:
                 updated_ids: list[int] = list(
@@ -281,5 +292,58 @@ def test_retrieve_facts_searches_postgres_backed_graph_end_to_end() -> None:
 
             assert retrieval.best_similarity >= SearchSettings().min_similarity
             assert {fact.record_id for fact in retrieval.facts} == {GROUP_ID, ITEM_ID}
+
+    run_async(check)
+
+
+class RecordingEmbeddingService(FixedEmbeddingService):
+    """Remembers every text it embeds."""
+
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+
+    async def embed_texts(self, texts: list[str]) -> np.ndarray:
+        self.texts.extend(texts)
+        return await super().embed_texts(texts)
+
+
+async def index_group_and_item(
+    sessions: async_sessionmaker[AsyncSession], embeddings: RecordingEmbeddingService
+) -> tuple[PgKnowledgeIndex, PgRecordStore]:
+    index, records = create_index(sessions, embeddings)
+    version: str = index.ontology.version
+    await records.save_records([make_group(version, "Input tray"), make_item(version)])
+    await index.index_records([GROUP_ID])
+    return index, records
+
+
+def test_writing_unchanged_records_again_embeds_no_text():
+    async def check() -> None:
+        async with open_fresh_tables() as engine:
+            sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
+            embeddings = RecordingEmbeddingService()
+            index, _ = await index_group_and_item(sessions, embeddings)
+            embeddings.texts.clear()
+
+            await index.index_records([GROUP_ID])
+
+            assert embeddings.texts == []
+
+    run_async(check)
+
+
+def test_a_changed_value_embeds_only_its_new_text():
+    async def check() -> None:
+        async with open_fresh_tables() as engine:
+            sessions: async_sessionmaker[AsyncSession] = create_sessionmaker(engine)
+            embeddings = RecordingEmbeddingService()
+            index, records = await index_group_and_item(sessions, embeddings)
+            embeddings.texts.clear()
+
+            renamed: Record = make_group(index.ontology.version, "Output tray")
+            await records.save_records([renamed])
+            await index.index_records([GROUP_ID])
+
+            assert embeddings.texts == ["Output tray"]
 
     run_async(check)

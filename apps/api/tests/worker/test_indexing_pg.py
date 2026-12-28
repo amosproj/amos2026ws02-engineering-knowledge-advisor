@@ -23,7 +23,7 @@ from helpers import (
     open_fresh_tables,
     run_async,
 )
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import Row, delete, func, select, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -32,7 +32,7 @@ from sqlalchemy.ext.asyncio import (
 
 from config.embedding import EMBEDDING_DIMENSIONS
 from config.settings import IndexerSettings
-from db import HypernodeModel, IndexQueueModel, VectorModel, WorkerTask
+from db import FactModel, HypernodeModel, IndexQueueModel, VectorModel, WorkerTask
 from db.session import create_read_committed_sessionmaker, create_sessionmaker
 from services.graph.graph_store import PgGraphStore
 from services.graph.knowledge_index import PgKnowledgeIndex
@@ -62,6 +62,7 @@ ITEM_ID: str = "KI-9"
 SECOND_ITEM_ID: str = "KI-10"
 OTHER_MODEL_NAME: str = "test:other-embeddings"
 DIMENSIONS: int = EMBEDDING_DIMENSIONS
+INSTANCE_ID: str = "AI-1"
 NEW_GROUP_NAME: str = "Output tray"
 BROKEN: str = "BROKEN"
 ERROR_BROKEN: str = "cannot embed a BROKEN text"
@@ -74,6 +75,12 @@ MACHINE: dict[str, Any] = {
     "@type": "Machine",
     "identifier": MACHINE_ID,
     "name": "Robot cell",
+}
+OTHER_MACHINE_ID: str = "RC-02"
+OTHER_MACHINE: dict[str, Any] = {
+    "@type": "Machine",
+    "identifier": OTHER_MACHINE_ID,
+    "name": "Packing line",
 }
 GROUP: dict[str, Any] = {
     "@type": "AssemblyGroup",
@@ -95,6 +102,16 @@ def make_item(statement: str) -> dict[str, Any]:
 
 GOOD_ITEM: dict[str, Any] = make_item("Chamfer the nest.")
 BROKEN_ITEM: dict[str, Any] = make_item(f"{BROKEN} statement.")
+INSTANCE: dict[str, Any] = {
+    "@type": "AssemblyInstance",
+    "name": "Tray left",
+    "instanceOf": GROUP_ID,
+    "rootOf": MACHINE_ID,
+}
+
+
+def make_instance_item(statement: str) -> dict[str, Any]:
+    return {**make_item(statement), "appliesTo": [], "appliesToInstance": [INSTANCE_ID]}
 
 
 class BrokenTextEmbeddingService(FixedEmbeddingService):
@@ -227,6 +244,41 @@ async def requeue(bench: Bench, record_ids: Sequence[str]) -> None:
         await bench.queue.enqueue_records(record_ids, session)
 
 
+async def save_instance_tree(bench: Bench, item: dict[str, Any]) -> None:
+    """Saves a machine, a group, an instance of the group and ``item`` on the instance, and indexes them."""
+    await bench.service.upsert_records(
+        {MACHINE_ID: MACHINE, GROUP_ID: GROUP, INSTANCE_ID: INSTANCE, ITEM_ID: item}
+    )
+    await run_rounds(bench)
+
+
+async def run_rounds(bench: Bench) -> list[int]:
+    """Runs rounds until one indexes nothing and returns the counts of the rounds before."""
+    counts: list[int] = []
+    count: int = await bench.indexer.run_round()
+    while count:
+        counts.append(count)
+        count = await bench.indexer.run_round()
+    return counts
+
+
+async def get_fact_ids(bench: Bench, record_ids: Sequence[str]) -> dict[str, int]:
+    """The fact id of each record. A rebuilt fact gets a new id."""
+    async with bench.sessions() as session:
+        rows: Sequence[Row[str, int]] = (
+            await session.execute(
+                select(FactModel.record_id, FactModel.id).where(
+                    FactModel.record_id.in_(record_ids)
+                )
+            )
+        ).all()
+    return {record_id: fact_id for record_id, fact_id in rows}
+
+
+async def get_queued_ids(bench: Bench) -> list[str]:
+    return [row.record_id for row in await get_rows(bench)]
+
+
 async def get_rows(bench: Bench) -> list[IndexQueueModel]:
     async with bench.sessions() as session:
         return list(
@@ -311,7 +363,7 @@ def test_a_change_during_a_round_is_indexed_by_the_next_round():
                 await first_round
 
             assert NEW_GROUP_NAME not in await get_fact_text(bench.sessions, ITEM_ID)
-            await bench.indexer.run_round()
+            await run_rounds(bench)
             assert f"AssemblyGroup name: {NEW_GROUP_NAME}" in await get_fact_text(
                 bench.sessions, ITEM_ID
             )
@@ -326,6 +378,8 @@ def test_a_bad_record_is_isolated_and_the_others_are_indexed():
             await save_tree(bench, BROKEN_ITEM)
             await requeue(bench, [ITEM_ID, MACHINE_ID])
 
+            assert await bench.indexer.run_round() == 1
+            assert await get_fact_record_ids(bench.sessions) == {MACHINE_ID}
             assert await bench.indexer.run_round() == 1
             assert await get_fact_record_ids(bench.sessions) == {MACHINE_ID, GROUP_ID}
             rows: list[IndexQueueModel] = await get_rows(bench)
@@ -350,6 +404,99 @@ def test_a_bad_record_is_tried_again_each_round_and_indexed_once_fixed():
             embeddings.fixed = True
             assert await bench.indexer.run_round() == 1
             assert ITEM_ID in await get_fact_record_ids(bench.sessions)
+            assert await get_rows(bench) == []
+
+    run_async(check)
+
+
+def test_renaming_a_group_queues_its_instances_and_the_items_on_them():
+    async def check() -> None:
+        async with open_tables_dropping_leads() as engine:
+            bench: Bench = await create_bench(engine)
+            await save_instance_tree(bench, make_instance_item("Chamfer the nest."))
+            await bench.service.upsert_record(
+                GROUP_ID, {**GROUP, "name": NEW_GROUP_NAME}
+            )
+
+            assert await bench.indexer.run_round() == 1
+            assert await get_queued_ids(bench) == [INSTANCE_ID, ITEM_ID]
+            assert await run_rounds(bench) == [2]
+            assert NEW_GROUP_NAME in await get_fact_text(bench.sessions, INSTANCE_ID)
+            assert NEW_GROUP_NAME in await get_fact_text(bench.sessions, ITEM_ID)
+
+    run_async(check)
+
+
+def test_a_change_of_a_field_that_is_not_copied_queues_nothing():
+    async def check() -> None:
+        async with open_tables_dropping_leads() as engine:
+            bench: Bench = await create_bench(engine)
+            await save_instance_tree(bench, make_instance_item("Chamfer the nest."))
+            kept_ids: dict[str, int] = await get_fact_ids(bench, [INSTANCE_ID, ITEM_ID])
+            await bench.service.upsert_record(
+                GROUP_ID, {**GROUP, "description": "Feeds the press."}
+            )
+
+            assert await bench.indexer.run_round() == 1
+            assert await get_rows(bench) == []
+            assert await get_fact_ids(bench, [INSTANCE_ID, ITEM_ID]) == kept_ids
+
+    run_async(check)
+
+
+def test_a_broken_descendant_does_not_stop_a_renamed_group():
+    async def check() -> None:
+        async with open_tables_dropping_leads() as engine:
+            bench: Bench = await create_bench(engine, BrokenTextEmbeddingService())
+            await bench.service.upsert_records(
+                {
+                    MACHINE_ID: MACHINE,
+                    GROUP_ID: GROUP,
+                    INSTANCE_ID: INSTANCE,
+                    ITEM_ID: make_instance_item(f"{BROKEN} statement."),
+                }
+            )
+            for _ in range(FAILING_ROUNDS):
+                await bench.indexer.run_round()
+            await bench.service.upsert_record(
+                GROUP_ID, {**GROUP, "name": NEW_GROUP_NAME}
+            )
+
+            assert await bench.indexer.run_round() == 1
+            assert NEW_GROUP_NAME in await get_fact_text(bench.sessions, GROUP_ID)
+            assert await bench.indexer.run_round() == 1
+            assert NEW_GROUP_NAME in await get_fact_text(bench.sessions, INSTANCE_ID)
+            assert await get_fact_record_ids(bench.sessions) == {
+                MACHINE_ID,
+                GROUP_ID,
+                INSTANCE_ID,
+            }
+            rows: list[IndexQueueModel] = await get_rows(bench)
+            assert {row.record_id for row in rows} == {ITEM_ID}
+            assert rows[-1].last_error == ERROR_BROKEN
+
+    run_async(check)
+
+
+def test_moving_a_group_replaces_the_machine_name_in_its_items():
+    async def check() -> None:
+        async with open_tables_dropping_leads() as engine:
+            bench: Bench = await create_bench(engine)
+            await save_tree(bench, GOOD_ITEM)
+            await run_rounds(bench)
+            assert MACHINE["name"] in await get_fact_text(bench.sessions, ITEM_ID)
+
+            await bench.service.upsert_records(
+                {
+                    OTHER_MACHINE_ID: OTHER_MACHINE,
+                    GROUP_ID: {**GROUP, "definedIn": OTHER_MACHINE_ID},
+                }
+            )
+            await run_rounds(bench)
+
+            item_text: str = await get_fact_text(bench.sessions, ITEM_ID)
+            assert MACHINE["name"] not in item_text
+            assert OTHER_MACHINE["name"] in item_text
             assert await get_rows(bench) == []
 
     run_async(check)
@@ -430,7 +577,7 @@ def test_a_round_that_fails_after_writing_facts_keeps_its_rows(
                     await bench.indexer.run_round()
 
             assert len(await get_rows(bench)) == 3
-            assert await get_fact_record_ids(bench.sessions) == {MACHINE_ID, GROUP_ID}
+            assert await get_fact_record_ids(bench.sessions) == {MACHINE_ID}
             assert await bench.indexer.run_round() == 3
             assert await get_rows(bench) == []
 
@@ -595,7 +742,7 @@ def test_a_record_deleted_while_indexed_is_indexed_again_next_round():
             embeddings.started.clear()
             embeddings.released.clear()
             await save_tree(bench, make_item("Deburr the nest."))
-            await requeue(bench, [GROUP_ID])
+            await requeue(bench, [ITEM_ID])
 
             round_task: asyncio.Task[int] = asyncio.create_task(
                 bench.indexer.run_round()
@@ -608,10 +755,10 @@ def test_a_record_deleted_while_indexed_is_indexed_again_next_round():
             assert await round_task == 0
 
             rows: list[IndexQueueModel] = await get_rows(bench)
-            assert {row.record_id for row in rows} == {GROUP_ID, ITEM_ID}
+            assert {row.record_id for row in rows} == {ITEM_ID}
             assert all(row.last_error is None for row in rows)
 
-            assert await bench.indexer.run_round() == 2
+            assert await bench.indexer.run_round() == 1
             assert await get_rows(bench) == []
             assert await get_fact_record_ids(bench.sessions) == {MACHINE_ID, GROUP_ID}
 

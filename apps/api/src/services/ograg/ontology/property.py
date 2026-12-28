@@ -35,7 +35,7 @@ class Property:
         name: property name.
         domain: class the property resides in.
         range: class (nested node, or link), or literal type.
-        identity: whether values of this property name the record and are copied into the facts of records whose parent links point to it.
+        identity: whether values of this property name the record and are copied into the facts of records whose parent links point to it or to one of its children.
         edge: kind of link set by ``og:edgeType``, ``None`` if not set (a link is then ``simple``).
         search: ``None`` is parsed by range: ``FILTER`` for numbers, ``SEMANTIC`` for other literals, none for class ranges.
         provenance: source document's id.

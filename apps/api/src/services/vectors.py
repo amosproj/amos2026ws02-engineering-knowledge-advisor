@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from collections.abc import Collection
 from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
@@ -53,6 +54,13 @@ class VectorStore(Protocol):
         Raises:
             ConflictError: detected concurrent write.
         """
+        ...
+
+    @abstractmethod
+    async def get_stored_vector_ids(
+        self, kind: VectorKind, ids: Collection[UUID], tx: Tx | None = None
+    ) -> set[UUID]:
+        """Returns elements from ``ids`` that are already stored."""
         ...
 
     @abstractmethod

@@ -44,6 +44,25 @@ class PgIndexQueue(IndexQueue):
                 insert(self.table), [{CommonColumn.RECORD_ID: id} for id in batch]
             )
 
+    async def ensure_queued(self, record_ids: Sequence[str], tx: Tx) -> None:
+        """Adds one row per id without a row, in the write of the indexer that checked its lead.
+
+        Any row is enough, also a failed one: its next try reads the current records.
+        """
+        for batch in get_batches(record_ids):
+            queued_ids: set[str] = set(
+                await tx.scalars(
+                    select(self.table.c[CommonColumn.RECORD_ID]).where(
+                        Conditions.match_any(
+                            self.table.c[CommonColumn.RECORD_ID], batch
+                        )
+                    )
+                )
+            )
+            await self.enqueue_records(
+                [record_id for record_id in batch if record_id not in queued_ids], tx
+            )
+
     @override
     async def enqueue_all_records(self, tx: Tx) -> int:
         inserted: CTE = (

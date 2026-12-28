@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import cast, override
 from uuid import UUID
 
@@ -114,6 +114,28 @@ class PgVectorStore(VectorStore):
                         index_elements=[VectorColumn.KIND, CommonColumn.ID]
                     )
                 )
+
+    @override
+    async def get_stored_vector_ids(
+        self, kind: VectorKind, ids: Collection[UUID], tx: Tx | None = None
+    ) -> set[UUID]:
+        if not ids:
+            return set()
+        stored: set[UUID] = set()
+        sorted_ids: list[UUID] = sorted(set(ids))
+        async with get_transaction(self.sessions, tx) as session:
+            for start in range(0, len(sorted_ids), BATCH_SIZE):
+                stored.update(
+                    await session.scalars(
+                        select(VectorModel.id).where(
+                            _kind_is(kind),
+                            Conditions.match_any(
+                                VectorModel.id, sorted_ids[start : start + BATCH_SIZE]
+                            ),
+                        )
+                    )
+                )
+        return stored
 
     @staticmethod
     def build_search(

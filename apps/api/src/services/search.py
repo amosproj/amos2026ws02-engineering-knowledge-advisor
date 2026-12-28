@@ -46,7 +46,7 @@ class KnowledgeIndex(Protocol):
         record_ids: Sequence[str],
         check_lead: Callable[[Tx], Awaitable[None]] | None = None,
     ) -> None:
-        """Rebuilds the facts of ``record_ids`` and of the records linking to them from their committed state.
+        """Rebuilds the facts of ``record_ids`` from their committed state and queues records that copy a changed identity.
 
         Reads, then builds and embeds outside a transaction, then writes in one short transaction. Ids without a
         record count as deleted: their facts are dropped.
