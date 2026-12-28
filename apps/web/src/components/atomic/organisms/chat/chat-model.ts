@@ -182,7 +182,13 @@ function applyEvent(turn: ChatTurn, event: HarnessEvent): ChatTurn {
                 ...turn,
                 status: 'failed',
                 result,
-                error: { code: 'empty_answer', message: 'The model returned an empty answer.' },
+                error: {
+                    code: 'empty_answer',
+                    message:
+                        event.finish_reason === 'length'
+                            ? 'The model reached its length limit before writing an answer.'
+                            : 'The model returned an empty answer.',
+                },
             }
         }
         case 'error':
