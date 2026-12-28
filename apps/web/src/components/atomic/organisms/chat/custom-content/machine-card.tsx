@@ -181,7 +181,7 @@ function CardFrame({ className, children }: { className?: string; children: Reac
         <div className="@container w-full max-w-160 in-[li]:mt-2">
             <div
                 className={cn(
-                    'grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-lg border p-2 @md:grid-rows-[auto_1fr]',
+                    'grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-2xl border p-2 @md:grid-rows-[auto_1fr]',
                     className,
                 )}
             >
