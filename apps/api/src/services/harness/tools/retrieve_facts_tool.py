@@ -15,13 +15,10 @@ SEARCH_UNAVAILABLE: str = (
 RETRIEVE_FACTS: ToolDefinition = ToolDefinition(
     name=ToolName.RETRIEVE_FACTS,
     description=(
-        "Searches the stored knowledge about machines, assembly groups, parts and"
-        " knowledge items by meaning and by spelling. Returns facts, each with the"
-        " id of the record it comes from, and whether the index is"
-        " complete. An empty list means no indexed fact"
-        " is close to the query. With index_complete false, relevant knowledge may"
-        " not be indexed yet. Use it to search stored knowledge by meaning. For a"
-        f" known record id use {ToolName.GET_RECORD} instead."
+        "Finds matching records across the knowledge base by meaning or spelling."
+        " Skip for known IDs and duplicate checks. Each fact includes its"
+        " record_id. Empty results mean no indexed match."
+        " If index_complete is false, some records may be missing."
     ),
     input_schema={
         "type": "object",
