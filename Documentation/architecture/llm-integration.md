@@ -110,7 +110,13 @@ provider and model must be enabled, otherwise the request fails before the
 stream starts. The backend keeps no conversation: to continue one, the client
 sends its earlier questions and final answers in `history` (at most 40 items with
 a `role`, `user` or `assistant`, and a `content`), without the tool events.
-Messages are limited to 32,000 characters.
+An assistant entry can include an optional `tool_context` array of objects
+with a tool `name` and a JSON object in `data`. Only handlers that implement
+`toHistory` supply this context. The existing read tools omit it. The harness
+appends this client-supplied snapshot to the previous answer as untrusted
+historical data. It does not replay tool calls. The complete message including
+context is limited to 32,000 characters. The web client drops optional context
+before dropping a recent question and answer to fit the request budget.
 
 ```sh
 curl -N http://localhost:8080/api/v1/llm/answers \

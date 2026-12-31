@@ -1,17 +1,11 @@
 import type { ChatActivity, TurnStatus } from '../chat-model'
-import { ToolHandler, type ActivityHandler } from './activity-handler'
-import { GetRecordHandler } from './get-record-handler'
+import type { ActivityHandler } from './activity-handler'
+import { fallback, toolHandlerFor } from './tool-registry'
 import { ReasoningHandler } from './reasoning-handler'
 
 const reasoning = new ReasoningHandler()
-const fallback = new ToolHandler()
-const tools = new Map<string | undefined, ToolHandler>(
-    [new GetRecordHandler()].map((handler) => [handler.name, handler]),
-)
-
 export function handlerFor(activity: ChatActivity) {
-    const handler =
-        activity.type === 'reasoning' ? reasoning : (tools.get(activity.name) ?? fallback)
+    const handler = activity.type === 'reasoning' ? reasoning : toolHandlerFor(activity)
     return handler as ActivityHandler<ChatActivity>
 }
 
@@ -32,7 +26,11 @@ export function activitySummary(activities: ChatActivity[], turnStatus: TurnStat
     for (const activity of activities) {
         const handler = handlerFor(activity)
         const status = handler.status(activity, turnStatus)
-        if (status === 'success') succeeded.set(handler, (succeeded.get(handler) ?? 0) + 1)
+        if (status === 'success') {
+            // Typed tools that share the default summary still form one group.
+            const group = handler.summary === fallback.summary ? fallback : handler
+            succeeded.set(group, (succeeded.get(group) ?? 0) + 1)
+        }
         if (status === 'error') failed += 1
         if (status === 'interrupted') interrupted += 1
     }

@@ -132,7 +132,7 @@ class AgentHarness(HarnessService):
 def _history_message(message: HistoryMessage) -> ChatMessage:
     if message.role == MessageRole.USER:
         return UserMessage(content=message.content)
-    return AssistantMessage(content=message.content)
+    return AssistantMessage(content=message.model_content())
 
 
 def _total_usage(usages: list[TokenUsage | None]) -> TokenUsage | None:

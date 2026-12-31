@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
+import * as registry from './activities/tool-registry'
+import { ToolHandler } from './activities/activity-handler'
 import {
     buildHistory,
     chatReducer,
@@ -23,6 +25,52 @@ const pending = (state: ChatState, id: string) =>
     chatReducer(state, { type: 'start', key: 'a', retry: false, turn: turn(id, 'pending', '') })
 
 describe('buildHistory', () => {
+    it('sends only selected successful tool context and keeps the answer when context cannot fit', () => {
+        const previous = turn('1', 'completed')
+        previous.activities = [
+            {
+                type: 'tool',
+                name: 'example',
+                callId: '1',
+                result: { isError: false, content: 'raw private content' },
+            },
+            {
+                type: 'tool',
+                name: 'example',
+                callId: '2',
+                result: { isError: true, content: 'error' },
+            },
+            { type: 'tool', name: 'example', callId: '3' },
+            { type: 'reasoning', content: 'reasoning' },
+        ]
+        expect(buildHistory([previous], 'Now')?.[1]).toEqual({
+            role: 'assistant',
+            content: 'Answer 1',
+        })
+        const handler = new ToolHandler()
+        handler.toHistory = (activity, current) => ({ id: activity.callId, turn: current.id })
+        const spy = vi.spyOn(registry, 'toolHandlerFor').mockReturnValue(handler)
+        try {
+            expect(buildHistory([previous], 'Now')?.[1]).toEqual({
+                role: 'assistant',
+                content: 'Answer 1',
+                tool_context: [{ name: 'example', data: { id: '1', turn: '1' } }],
+            })
+            const full = { ...previous, answer: 'x'.repeat(32000) }
+            expect(buildHistory([full], 'Now')?.[1]).not.toHaveProperty('tool_context')
+            handler.toHistory = () => ({ text: 'x'.repeat(30_000) })
+            const older = {
+                ...turn('0', 'completed', 'x'.repeat(32_000)),
+                question: 'x'.repeat(3_000),
+            }
+            const history = buildHistory([older, previous], 'x'.repeat(32_000))
+            expect(history).toHaveLength(4)
+            expect(history?.[3]).toEqual({ role: 'assistant', content: previous.answer })
+        } finally {
+            spy.mockRestore()
+        }
+    })
+
     it('sends only completed pairs with their original question, oldest first', () => {
         const turns = [turn('1', 'completed'), turn('2', 'failed'), turn('3', 'completed')]
         expect(buildHistory(turns, 'Now')).toEqual([

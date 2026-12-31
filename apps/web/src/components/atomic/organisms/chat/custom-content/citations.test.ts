@@ -19,15 +19,31 @@ describe('citedIds', () => {
 
 describe('isKnownSource', () => {
     it('matches only record ids in successful tool results', () => {
-        const turn = (content: string, isError = false) =>
+        const turn = (content: string, isError = false, name = 'retrieve_facts') =>
             ({
-                activities: [{ type: 'tool', callId: '1', result: { content, isError } }],
+                activities: [{ type: 'tool', callId: '1', name, result: { content, isError } }],
             }) as unknown as ChatTurn
         const history = [
             turn('{"facts": [{"id": 12, "record_id": "abc"}], "not_found": ["gone"]}'),
-            turn('"err"', true),
+            turn('{"facts":[{"record_id":"err"}]}', true),
+            turn('{"@id":"root","part":{"@id":"part"}}', false, 'get_record'),
+            turn(
+                '{"machines":[{"id":"machine","root_assembly_group_id":"group"}]}',
+                false,
+                'get_machines',
+            ),
+            turn(
+                '{"records":[{"record_id":"target","items":[{"id":"knowledge"}]}]}',
+                false,
+                'get_knowledge',
+            ),
+            turn('{"id":"p1","record_id":"fake"}', false, 'unknown'),
         ]
-        expect(isKnownSource(history, 'abc')).toBe(true)
+        for (const id of ['abc', 'root', 'part', 'machine', 'group', 'target', 'knowledge']) {
+            expect(isKnownSource(history, id)).toBe(true)
+        }
+        expect(isKnownSource(history, 'p1')).toBe(false)
+        expect(isKnownSource(history, 'fake')).toBe(false)
         expect(isKnownSource(history, '12')).toBe(false)
         expect(isKnownSource(history, 'gone')).toBe(false)
         expect(isKnownSource(history, 'err')).toBe(false)

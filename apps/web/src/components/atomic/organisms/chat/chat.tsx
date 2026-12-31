@@ -28,6 +28,7 @@ import { visibleActivities } from './activities/registry'
 import { CitationContext } from './custom-content/citation'
 import { useCitationNumbers } from './custom-content/citations'
 import { answerToCopy } from './custom-content/copy-answer'
+import { ChatAnswerContext, useChatAnswer } from './custom-content/answer-context'
 import { answerComponents } from './custom-content/registry'
 import type { ChatTurn } from './chat-model'
 import { ChatModelSelect } from './chat-model-select'
@@ -236,12 +237,11 @@ function AnswerDetails({ turn }: { turn: ChatTurn }) {
 }
 
 function Turn({ turn, history, retry }: { turn: ChatTurn; history: ChatTurn[]; retry: ReactNode }) {
-    const citations = useCitationNumbers(turn.answer, history)
     const errorTitle = ERROR_TITLES[turn.status]
     const isCompleted = turn.status === 'completed'
     const [isLive] = useState(() => turn.status === 'pending')
     return (
-        <>
+        <ChatAnswerContext value={{ turn, history }}>
             <Bubble
                 align="end"
                 className={cn(
@@ -257,16 +257,7 @@ function Turn({ turn, history, retry }: { turn: ChatTurn; history: ChatTurn[]; r
             <div className="grid min-w-0 gap-2 py-2.5 text-sm">
                 <span className="sr-only">Assistant: </span>
                 <ChatActivities turn={turn} isLive={isLive} />
-                {turn.answer.trim() ? (
-                    <CitationContext value={citations}>
-                        <Markdown
-                            className={cn(isLive && 'reveal-children')}
-                            components={answerComponents}
-                        >
-                            {turn.answer}
-                        </Markdown>
-                    </CitationContext>
-                ) : null}
+                {turn.answer.trim() ? <ChatAnswer isLive={isLive} /> : null}
                 {turn.status === 'pending' && visibleActivities(turn.activities).length === 0 ? (
                     <p className="text-muted-foreground flex items-center gap-2">
                         <Spinner className="[animation-duration:600ms]" aria-hidden />
@@ -300,6 +291,18 @@ function Turn({ turn, history, retry }: { turn: ChatTurn; history: ChatTurn[]; r
                 ) : null}
                 {isCompleted ? <AnswerDetails turn={turn} /> : null}
             </div>
-        </>
+        </ChatAnswerContext>
+    )
+}
+
+function ChatAnswer({ isLive }: { isLive: boolean }) {
+    const { turn, history } = useChatAnswer()
+    const citations = useCitationNumbers(turn.answer, history)
+    return (
+        <CitationContext value={citations}>
+            <Markdown className={cn(isLive && 'reveal-children')} components={answerComponents}>
+                {turn.answer}
+            </Markdown>
+        </CitationContext>
     )
 }

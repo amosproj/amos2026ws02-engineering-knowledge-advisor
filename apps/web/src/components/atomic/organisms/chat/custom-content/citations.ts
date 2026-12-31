@@ -7,11 +7,10 @@ import {
     type RecordAncestors,
 } from '@pages/machines/query/machine-api'
 
-import { parseJson } from '../activities/activity-handler'
+import { toolHandlerFor } from '../activities/tool-registry'
 import type { ChatTurn, ToolActivity } from '../chat-model'
 
 const CITATION = /<fact-cite>([^<]*)<\/fact-cite>/g
-const ID_KEYS = ['id', '@id', 'record_id', 'root_assembly_group_id']
 const PART_TYPES = ['AssemblyGroup', 'AssemblyInstance']
 
 export const citationIds = (content: string) =>
@@ -41,26 +40,12 @@ export function citedIds(answer: string) {
     return [...new Set(ids)]
 }
 
-function collectIds(value: unknown, ids: Set<string>) {
-    if (Array.isArray(value)) {
-        for (const item of value) collectIds(item, ids)
-    } else if (value && typeof value === 'object') {
-        for (const [key, item] of Object.entries(value)) {
-            if (typeof item !== 'string') collectIds(item, ids)
-            else if (ID_KEYS.includes(key)) ids.add(item)
-        }
-    }
-}
-
 const resultIds = new WeakMap<ToolActivity, ReadonlySet<string>>()
 
 function idsOf(activity: ToolActivity) {
     const cached = resultIds.get(activity)
     if (cached) return cached
-    const ids = new Set<string>()
-    if (activity.result && !activity.result.isError) {
-        collectIds(parseJson(activity.result.content), ids)
-    }
+    const ids = new Set(toolHandlerFor(activity).sourceIds?.(activity))
     resultIds.set(activity, ids)
     return ids
 }

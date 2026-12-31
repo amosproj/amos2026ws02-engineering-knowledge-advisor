@@ -2,12 +2,27 @@ import { z } from 'zod'
 
 const message = z.string().min(1).max(32_000)
 
+const toolContext = z.object({
+    name: z.string().min(1),
+    data: z.record(z.string(), z.json()),
+})
+export type ToolContext = z.output<typeof toolContext>
+
 export const requestSchema = z.object({
     message,
     provider: z.string().min(1).max(40),
     model: z.string().min(1).max(200),
     history: z
-        .array(z.object({ role: z.enum(['user', 'assistant']), content: message }))
+        .array(
+            z.discriminatedUnion('role', [
+                z.object({ role: z.literal('user'), content: message }),
+                z.object({
+                    role: z.literal('assistant'),
+                    content: message,
+                    tool_context: z.array(toolContext).optional(),
+                }),
+            ]),
+        )
         .max(40)
         .optional(),
 })
