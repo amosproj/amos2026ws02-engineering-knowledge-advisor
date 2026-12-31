@@ -12,7 +12,9 @@ import { DecodeError, HttpError } from '@queries/query-errors'
 import { Badge } from '../../../atoms/badge'
 import { Button } from '../../../atoms/button'
 import { Skeleton } from '../../../atoms/skeleton'
-import { parseJson } from '../activities/activity-handler'
+import type { ChatActivity } from '../chat-model'
+import { getMachinesHandler } from '../activities/get-machines-handler'
+import { parseJson, toolResults } from '../activities/activity-handler'
 
 const machineCardSchema = z.object({
     id: z.string().trim().min(1),
@@ -24,6 +26,18 @@ type MachineCard = z.infer<typeof machineCardSchema>
 export function parseMachineCard(code: string) {
     const parsed = machineCardSchema.safeParse(parseJson(code))
     return parsed.success ? parsed.data : undefined
+}
+
+export function copyMachineCard(code: string, activities: ChatActivity[]) {
+    const card = parseMachineCard(code)
+    if (!card) return ''
+    let name: string | undefined
+    for (const result of toolResults(activities, getMachinesHandler)) {
+        for (const machine of result.machines) {
+            if (machine.id === card.id && machine.name) name = machine.name
+        }
+    }
+    return [name && `**${name}**`, card.summary].filter(Boolean).join(': ')
 }
 
 export function MachineCardBlock({ code }: { code: string }) {

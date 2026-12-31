@@ -26,6 +26,7 @@ import { Markdown } from '../markdown'
 import { ChatActivities } from './activities/chat-activities'
 import { visibleActivities } from './activities/registry'
 import { answerToCopy } from './custom-content/copy-answer'
+import { ChatAnswerContext } from './custom-content/answer-context'
 import { answerComponents } from './custom-content/registry'
 import type { ChatTurn } from './chat-model'
 import { ChatModelSelect } from './chat-model-select'
@@ -237,7 +238,7 @@ function Turn({ turn, retry }: { turn: ChatTurn; retry: ReactNode }) {
     const isCompleted = turn.status === 'completed'
     const [isLive] = useState(() => turn.status === 'pending')
     return (
-        <>
+        <ChatAnswerContext value={turn}>
             <Bubble
                 align="end"
                 className={cn(
@@ -294,6 +295,6 @@ function Turn({ turn, retry }: { turn: ChatTurn; retry: ReactNode }) {
                 ) : null}
                 {isCompleted ? <AnswerDetails turn={turn} /> : null}
             </div>
-        </>
+        </ChatAnswerContext>
     )
 }

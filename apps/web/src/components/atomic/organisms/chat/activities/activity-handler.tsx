@@ -92,10 +92,15 @@ export class ToolHandler<Args = unknown, Result = unknown> extends ActivityHandl
         return parsed?.success ? parsed.data : undefined
     }
 
+    private readonly parsed = new WeakMap<ToolActivity, Result | undefined>()
+
     result(activity: ToolActivity) {
         if (!activity.result || activity.result.isError) return undefined
+        if (this.parsed.has(activity)) return this.parsed.get(activity)
         const parsed = this.resultSchema?.safeParse(parseJson(activity.result.content))
-        return parsed?.success ? parsed.data : undefined
+        const data = parsed?.success ? parsed.data : undefined
+        this.parsed.set(activity, data)
+        return data
     }
 
     visible() {
@@ -169,4 +174,17 @@ export class ToolHandler<Args = unknown, Result = unknown> extends ActivityHandl
             </>
         )
     }
+}
+
+export function toolResults<Args, Result>(
+    activities: readonly ChatActivity[],
+    handler: ToolHandler<Args, Result>,
+): Result[] {
+    const results: Result[] = []
+    for (const activity of activities) {
+        if (activity.type !== 'tool' || activity.name !== handler.name) continue
+        const result = handler.result(activity)
+        if (result !== undefined) results.push(result)
+    }
+    return results
 }
