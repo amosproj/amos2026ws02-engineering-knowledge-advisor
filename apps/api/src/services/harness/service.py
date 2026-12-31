@@ -34,7 +34,7 @@ from services import (
 from services.harness.system_prompt import build_system_prompt
 
 # The maximum number of steps the harness will take before giving up. A step is a tool call and its result, or a final answer.
-MAX_STEPS: int = 8
+MAX_STEPS: int = 32
 LOG_HARNESS_FAILED: str = "The harness failed while answering"
 MAX_STEPS_DETAIL: str = "The answer needed too many tool calls."
 

@@ -51,6 +51,11 @@ export function indexAssembly(root: AssemblyNode): AssemblyIndex {
     return { root, byId, byOccurrence, parentIds, inModel: nodesInModel(root) }
 }
 
+/** The instance ``id``, or the first instance of the group ``id`` in tree order. */
+export function findPart({ byId }: AssemblyIndex, id: string) {
+    return byId.get(id) ?? [...byId.values()].find((node) => node.groupId === id)
+}
+
 /** Ids of the nodes above ``id``, nearest first. */
 export function ancestorIds(parentIds: ReadonlyMap<string, string>, id: string) {
     const ids: string[] = []
