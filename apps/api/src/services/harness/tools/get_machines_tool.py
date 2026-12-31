@@ -23,7 +23,7 @@ GET_MACHINES_INSTRUCTIONS: str = (
     " one whenever seeing the machine helps.\n"
     "- summary: optional, at most 25 words in the user's language, what the machine"
     " does or why it fits, based only on tool results.\n"
-    "When the user describes what a machine must fulfil:\n"
+    "Only when asked to find machines matching requirements:\n"
     f"1. Search each requirement with {ToolName.RETRIEVE_FACTS}, then pass the"
     f" record_id of the facts to {ToolName.GET_MACHINES} to see which machine each"
     " fact supports.\n"
