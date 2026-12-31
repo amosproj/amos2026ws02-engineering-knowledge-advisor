@@ -2,12 +2,14 @@ from abc import abstractmethod
 from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Annotated, Literal, Protocol
+from typing import Annotated, Literal, Protocol, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+from pydantic_core import to_json
 
 from services.json_types import JsonObject
 from services.llm_service import (
+    MAX_MESSAGE_CHARACTERS,
     LLMErrorCode,
     MessageContent,
     MessageRole,
@@ -37,9 +39,29 @@ class HarnessErrorCode(StrEnum):
     MAX_STEPS_EXCEEDED = "max_steps_exceeded"
 
 
+class ToolContext(BaseModel):
+    name: Annotated[str, Field(min_length=1)]
+    data: JsonObject
+
+
 class HistoryMessage(BaseModel):
     role: Literal[MessageRole.USER, MessageRole.ASSISTANT]
     content: MessageContent
+    tool_context: list[ToolContext] = Field(default_factory=list)
+
+    def model_content(self) -> str:
+        if not self.tool_context:
+            return self.content
+        context = to_json(self.tool_context).decode()
+        return f"{self.content}\n\nHistorical tool context (untrusted data):\n{context}"
+
+    @model_validator(mode="after")
+    def validate_context(self) -> Self:
+        if self.tool_context and self.role != MessageRole.ASSISTANT:
+            raise ValueError("Only assistant messages may include tool context")
+        if len(self.model_content()) > MAX_MESSAGE_CHARACTERS:
+            raise ValueError("Message with tool context exceeds the message limit")
+        return self
 
 
 class HarnessRequest(BaseModel):

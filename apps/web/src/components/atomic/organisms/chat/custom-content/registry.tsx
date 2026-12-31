@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { ChatActivity } from '../chat-model'
 import type { MarkdownComponents } from '../../markdown'
+import { Citations } from './citation'
 import { copyMachineCard, MachineCardBlock } from './machine-card'
 import { PartLink } from './part-link'
 
@@ -17,7 +18,7 @@ export const contentBlocks = new Map<string, ContentBlock>([
 
 export const answerComponents: MarkdownComponents = {
     blocks: Object.fromEntries([...contentBlocks].map(([name, block]) => [name, block.render])),
-    tags: { 'fact-cite': hidden },
+    tags: { 'fact-cite': (content) => <Citations content={content} /> },
     links: { part: (id, label) => (id ? <PartLink id={id}>{label}</PartLink> : label) },
 }
 

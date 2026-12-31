@@ -10,9 +10,8 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
     ScrollArea,
+    truncateMiddle,
 } from '@components'
-
-import { shortenTabName } from '../models/part-tabs-model'
 
 const EDGE_FADE = cn(
     'before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-6',
@@ -138,7 +137,7 @@ export function PartTabs({
                                 closeLabel={`Close ${tab.name}`}
                             >
                                 <span className={cn('truncate', tab.preview && 'pr-0.5 italic')}>
-                                    {shortenTabName(tab.name)}
+                                    {truncateMiddle(tab.name, 5)}
                                 </span>
                             </Tab>
                         ))}

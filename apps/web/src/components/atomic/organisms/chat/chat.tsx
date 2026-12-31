@@ -25,8 +25,10 @@ import { ConfirmationPopup } from '../confirmation-popup'
 import { Markdown } from '../markdown'
 import { ChatActivities } from './activities/chat-activities'
 import { visibleActivities } from './activities/registry'
+import { CitationContext } from './custom-content/citation'
+import { useCitationNumbers } from './custom-content/citations'
 import { answerToCopy } from './custom-content/copy-answer'
-import { ChatAnswerContext } from './custom-content/answer-context'
+import { ChatAnswerContext, useChatAnswer } from './custom-content/answer-context'
 import { answerComponents } from './custom-content/registry'
 import type { ChatTurn } from './chat-model'
 import { ChatModelSelect } from './chat-model-select'
@@ -83,10 +85,11 @@ export function Chat({
                     </div>
                 ) : (
                     <BubbleGroup>
-                        {turns.map((turn) => (
+                        {turns.map((turn, index) => (
                             <Turn
                                 key={turn.id}
                                 turn={turn}
+                                history={turns.slice(0, index + 1)}
                                 retry={
                                     turn === last &&
                                     turn.status !== 'pending' &&
@@ -233,12 +236,12 @@ function AnswerDetails({ turn }: { turn: ChatTurn }) {
     )
 }
 
-function Turn({ turn, retry }: { turn: ChatTurn; retry: ReactNode }) {
+function Turn({ turn, history, retry }: { turn: ChatTurn; history: ChatTurn[]; retry: ReactNode }) {
     const errorTitle = ERROR_TITLES[turn.status]
     const isCompleted = turn.status === 'completed'
     const [isLive] = useState(() => turn.status === 'pending')
     return (
-        <ChatAnswerContext value={turn}>
+        <ChatAnswerContext value={{ turn, history }}>
             <Bubble
                 align="end"
                 className={cn(
@@ -254,14 +257,7 @@ function Turn({ turn, retry }: { turn: ChatTurn; retry: ReactNode }) {
             <div className="grid min-w-0 gap-2 py-2.5 text-sm">
                 <span className="sr-only">Assistant: </span>
                 <ChatActivities turn={turn} isLive={isLive} />
-                {turn.answer.trim() ? (
-                    <Markdown
-                        className={cn(isLive && 'reveal-children')}
-                        components={answerComponents}
-                    >
-                        {turn.answer}
-                    </Markdown>
-                ) : null}
+                {turn.answer.trim() ? <ChatAnswer isLive={isLive} /> : null}
                 {turn.status === 'pending' && visibleActivities(turn.activities).length === 0 ? (
                     <p className="text-muted-foreground flex items-center gap-2">
                         <Spinner className="[animation-duration:600ms]" aria-hidden />
@@ -296,5 +292,17 @@ function Turn({ turn, retry }: { turn: ChatTurn; retry: ReactNode }) {
                 {isCompleted ? <AnswerDetails turn={turn} /> : null}
             </div>
         </ChatAnswerContext>
+    )
+}
+
+function ChatAnswer({ isLive }: { isLive: boolean }) {
+    const { turn, history } = useChatAnswer()
+    const citations = useCitationNumbers(turn.answer, history)
+    return (
+        <CitationContext value={citations}>
+            <Markdown className={cn(isLive && 'reveal-children')} components={answerComponents}>
+                {turn.answer}
+            </Markdown>
+        </CitationContext>
     )
 }

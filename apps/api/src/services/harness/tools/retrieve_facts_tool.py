@@ -3,15 +3,9 @@ from collections.abc import Awaitable, Callable
 from pydantic_core import to_json
 
 from services import EmbeddingError, Retrieval, Tool, ToolDefinition, ToolError
-from services.harness.tools.common.names import FACT_CITE_TAG, ToolArgument, ToolName
+from services.harness.tools.common.names import ToolArgument, ToolName
 from services.json_types import JsonObject, JsonValue
 
-RETRIEVE_FACTS_INSTRUCTIONS: str = (
-    f"Cite every fact from {ToolName.RETRIEVE_FACTS} you use with"
-    f" <{FACT_CITE_TAG}>id</{FACT_CITE_TAG}> right after the sentence that uses it,"
-    f" one tag per fact. Only cite fact ids returned by {ToolName.RETRIEVE_FACTS},"
-    " never record ids."
-)
 INVALID_QUERY: str = f"{ToolArgument.QUERY} must be a non-empty string"
 SEARCH_UNAVAILABLE: str = (
     "Search is unavailable right now, try again later. Answer without stored"
@@ -21,13 +15,10 @@ SEARCH_UNAVAILABLE: str = (
 RETRIEVE_FACTS: ToolDefinition = ToolDefinition(
     name=ToolName.RETRIEVE_FACTS,
     description=(
-        "Searches the stored knowledge about machines, assembly groups, parts and"
-        " knowledge items by meaning and by spelling. Returns facts, each with its"
-        " id and the id of the record it comes from, and whether the index is"
-        " complete. An empty list means no indexed fact"
-        " is close to the query. With index_complete false, relevant knowledge may"
-        " not be indexed yet. Use it to search stored knowledge by meaning. For a"
-        f" known record id use {ToolName.GET_RECORD} instead."
+        "Finds matching records across the knowledge base by meaning or spelling."
+        " Skip for known IDs and duplicate checks. Each fact includes its"
+        " record_id. Empty results mean no indexed match."
+        " If index_complete is false, some records may be missing."
     ),
     input_schema={
         "type": "object",
@@ -57,8 +48,8 @@ class RetrieveFactsTool(Tool):
         return RETRIEVE_FACTS
 
     @property
-    def instructions(self) -> str:
-        return RETRIEVE_FACTS_INSTRUCTIONS
+    def instructions(self) -> str | None:
+        return None
 
     async def run(self, arguments: JsonObject) -> str:
         query: JsonValue = arguments.get(ToolArgument.QUERY)
@@ -74,7 +65,6 @@ class RetrieveFactsTool(Tool):
                 "index_complete": index_complete,
                 "facts": [
                     {
-                        "id": fact.id,
                         "record_id": fact.record_id,
                         "text": fact.text,
                     }

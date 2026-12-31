@@ -4,7 +4,8 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { cn } from 'cn'
 import type { z } from 'zod'
 
-import type { ChatActivity, ToolActivity, TurnStatus } from '../chat-model'
+import type { ToolContext } from '@queries/stream/stream-schema'
+import type { ChatActivity, ChatTurn, ToolActivity, TurnStatus } from '../chat-model'
 
 export type ActivityStatus = 'running' | 'success' | 'error' | 'interrupted'
 
@@ -102,6 +103,10 @@ export class ToolHandler<Args = unknown, Result = unknown> extends ActivityHandl
         this.parsed.set(activity, data)
         return data
     }
+
+    toHistory?(activity: ToolActivity, turn: ChatTurn): ToolContext['data'] | undefined
+
+    sourceIds?(activity: ToolActivity): string[]
 
     visible() {
         return true

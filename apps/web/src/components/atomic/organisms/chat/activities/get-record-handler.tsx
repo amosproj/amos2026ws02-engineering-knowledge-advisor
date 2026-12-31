@@ -42,6 +42,19 @@ export class GetRecordHandler extends ToolHandler<GetRecordArgs, JsonLdNode> {
     protected override readonly argsSchema = argsSchema
     protected override readonly resultSchema = recordSchema
 
+    override sourceIds(activity: ToolActivity) {
+        const ids: string[] = []
+        function collect(node: unknown) {
+            if (Array.isArray(node)) node.forEach(collect)
+            else if (node && typeof node === 'object') {
+                if ('@id' in node && typeof node['@id'] === 'string') ids.push(node['@id'])
+                Object.values(node).forEach(collect)
+            }
+        }
+        collect(this.result(activity))
+        return ids
+    }
+
     activeLabel(activity: ToolActivity) {
         const id = this.args(activity)?.record_id
         return id ? `Reading record ${id}` : 'Reading a record'

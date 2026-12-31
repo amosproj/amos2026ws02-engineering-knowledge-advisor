@@ -1,18 +1,11 @@
-import { getMachinesHandler } from './get-machines-handler'
 import type { ChatActivity, TurnStatus } from '../chat-model'
-import { ToolHandler, type ActivityHandler } from './activity-handler'
-import { GetRecordHandler } from './get-record-handler'
+import type { ActivityHandler } from './activity-handler'
+import { fallback, toolHandlerFor } from './tool-registry'
 import { ReasoningHandler } from './reasoning-handler'
 
 const reasoning = new ReasoningHandler()
-const fallback = new ToolHandler()
-const tools = new Map<string | undefined, ToolHandler>(
-    [new GetRecordHandler(), getMachinesHandler].map((handler) => [handler.name, handler]),
-)
-
 export function handlerFor(activity: ChatActivity) {
-    const handler =
-        activity.type === 'reasoning' ? reasoning : (tools.get(activity.name) ?? fallback)
+    const handler = activity.type === 'reasoning' ? reasoning : toolHandlerFor(activity)
     return handler as ActivityHandler<ChatActivity>
 }
 

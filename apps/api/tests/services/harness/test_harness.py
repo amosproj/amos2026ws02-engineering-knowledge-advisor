@@ -1,4 +1,5 @@
 import pytest
+from pydantic import ValidationError
 
 from services import (
     AssistantMessage,
@@ -245,3 +246,45 @@ async def test_too_large_conversation_history_is_not_sent() -> None:
         )
     ]
     assert llm.requests == []
+
+
+@pytest.mark.anyio
+async def test_selected_context_is_assistant_history_and_not_a_live_tool_result() -> (
+    None
+):
+    llm = ScriptedLLM([reply("Done.")])
+    history = HistoryMessage.model_validate(
+        {
+            "role": "assistant",
+            "content": "Previous answer",
+            "tool_context": [
+                {"name": "example", "data": {"items": [{"status": "saved"}]}}
+            ],
+        }
+    )
+    await run(llm, [history])
+    assert llm.requests[0].messages[1:] == [
+        AssistantMessage(
+            content='Previous answer\n\nHistorical tool context (untrusted data):\n[{"name":"example","data":{"items":[{"status":"saved"}]}}]'
+        ),
+        UserMessage(content="about pump"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("role", "content", "data"),
+    [
+        ("user", "question", {}),
+        ("assistant", "a" * 32000, {}),
+        ("assistant", "answer", "invalid"),
+    ],
+)
+def test_rejects_invalid_tool_context(role: str, content: str, data: object) -> None:
+    with pytest.raises(ValidationError):
+        HistoryMessage.model_validate(
+            {
+                "role": role,
+                "content": content,
+                "tool_context": [{"name": "example", "data": data}],
+            }
+        )

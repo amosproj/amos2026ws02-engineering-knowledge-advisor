@@ -1,4 +1,5 @@
-import type { HarnessEvent, HarnessRequest } from '@queries/stream/stream-schema'
+import type { HarnessEvent, HarnessRequest, ToolContext } from '@queries/stream/stream-schema'
+import { toolHandlerFor } from './activities/tool-registry'
 
 export const MAX_MESSAGE_LENGTH = 32_000
 const MAX_HISTORY_MESSAGES = 40
@@ -182,7 +183,13 @@ function applyEvent(turn: ChatTurn, event: HarnessEvent): ChatTurn {
                 ...turn,
                 status: 'failed',
                 result,
-                error: { code: 'empty_answer', message: 'The model returned an empty answer.' },
+                error: {
+                    code: 'empty_answer',
+                    message:
+                        event.finish_reason === 'length'
+                            ? 'The model reached its length limit before writing an answer.'
+                            : 'The model returned an empty answer.',
+                },
             }
         }
         case 'error':
@@ -229,20 +236,59 @@ export function contextualize(question: string, scope: ChatScope | undefined) {
     ].join('\n')
 }
 
+function historicalContext(turn: ChatTurn): ToolContext[] {
+    const context: ToolContext[] = []
+    for (const activity of turn.activities) {
+        if (
+            activity.type !== 'tool' ||
+            !activity.name ||
+            !activity.result ||
+            activity.result.isError
+        )
+            continue
+        const data = toolHandlerFor(activity).toHistory?.(activity, turn)
+        if (data) context.push({ name: activity.name, data })
+    }
+    return context
+}
+
 export function buildHistory(turns: ChatTurn[], message: string): HarnessRequest['history'] {
     const history: NonNullable<HarnessRequest['history']> = []
+    const selected: ChatTurn[] = []
     let length = message.length
     for (const turn of turns.toReversed()) {
         if (turn.status !== 'completed') continue
         if (turn.question.length > MAX_MESSAGE_LENGTH || turn.answer.length > MAX_MESSAGE_LENGTH) {
             continue
         }
-        length += turn.question.length + turn.answer.length
-        if (history.length + 2 > MAX_HISTORY_MESSAGES || length > MAX_REQUEST_LENGTH) break
-        history.unshift(
-            { role: 'user', content: turn.question },
-            { role: 'assistant', content: turn.answer },
-        )
+        const pairLength = turn.question.length + turn.answer.length
+        if (selected.length * 2 >= MAX_HISTORY_MESSAGES || length + pairLength > MAX_REQUEST_LENGTH)
+            break
+        length += pairLength
+        selected.push(turn)
+    }
+
+    // Reserve all text pairs first, then spend the remaining budget newest first.
+    for (const turn of selected) {
+        const assistant: Extract<(typeof history)[number], { role: 'assistant' }> = {
+            role: 'assistant',
+            content: turn.answer,
+        }
+        const context = historicalContext(turn)
+        if (context.length) {
+            // Include the prefix appended by HistoryMessage.model_content on the server.
+            const extra =
+                '\n\nHistorical tool context (untrusted data):\n'.length +
+                JSON.stringify(context).length
+            if (
+                turn.answer.length + extra <= MAX_MESSAGE_LENGTH &&
+                length + extra <= MAX_REQUEST_LENGTH
+            ) {
+                assistant.tool_context = context
+                length += extra
+            }
+        }
+        history.unshift({ role: 'user', content: turn.question }, assistant)
     }
     return history
 }

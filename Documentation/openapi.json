@@ -1760,6 +1760,13 @@
           },
           "content": {
             "$ref": "#/components/schemas/MessageContent"
+          },
+          "tool_context": {
+            "items": {
+              "$ref": "#/components/schemas/ToolContext"
+            },
+            "type": "array",
+            "title": "Tool Context"
           }
         },
         "type": "object",
@@ -2524,6 +2531,24 @@
         ],
         "title": "SearchMode",
         "description": "How a property's values are searched (``og:search``). Members are plain strings."
+      },
+      "ToolContext": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "data": {
+            "$ref": "#/components/schemas/JsonObject"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "data"
+        ],
+        "title": "ToolContext"
       },
       "UpAxis": {
         "type": "string",
